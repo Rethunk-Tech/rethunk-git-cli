@@ -630,7 +630,7 @@ func TestLandWorktreeBlocker(t *testing.T) {
 		t.Errorf("stash: %q", got)
 	}
 	gitOut(t, wt, "stash", "drop", "-q")
-	cmd := exec.Command("sleep", "30")
+	cmd := exec.CommandContext(t.Context(), "sleep", "30")
 	cmd.Dir = wt
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)

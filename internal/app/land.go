@@ -1728,7 +1728,7 @@ func landWorktreeBlocker(prep landBranchPrep, d landDeps) string {
 		return "uncommitted changes: " + strings.Join(strings.Fields(strings.ReplaceAll(strings.TrimSpace(out), "\n", ",")), " ")
 	}
 	if out, _ := d.git.run(prep.repo, "stash", "list"); out != "" {
-		for _, l := range strings.Split(out, "\n") {
+		for _, l := range strings.SplitSeq(out, "\n") {
 			if strings.Contains(l, " on "+prep.branch+":") {
 				return "stash for " + prep.branch + ": " + strings.SplitN(l, ":", 2)[0]
 			}
