@@ -464,6 +464,8 @@ line ends `<direct|PR|queue>`. Without `--branch`, `--push` is usage
 | Condition | What happens |
 | --- | --- |
 | BR pushed and its worktree clean | Linked worktree removed (`git worktree remove`); local BR deleted (`git branch -d`); stdout `removed worktree PATH`, `deleted branch BR` |
+| BR's pre-existing worktree holds ignored files | Removed with `git worktree remove --force` only when BR is an ancestor of the default branch (local or remote) and the worktree has no tracked or untracked changes, no stash for BR, and no process (`/proc/*/cwd`, this one included) has its cwd in it. Otherwise kept, and stderr names the reason |
+| `--keep-worktree` | Neither the worktree nor BR is removed |
 | Dirty worktree, red gate, rebase conflict, or queued-not-merged PR | Worktree and branch left in place |
 | Dirty main | Default (local): fast-forwarded when the dirty files are not ones BR changes; otherwise exit 13 naming the overlap. `--push`: left alone; BR rebased onto `origin/<default>` in BR's worktree and pushed from there |
 | Clean main | Must be on the default branch; BR rebased onto it, fast-forwarded, and (with `--push`) pushed |

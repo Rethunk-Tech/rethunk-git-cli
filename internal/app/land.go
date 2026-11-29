@@ -22,7 +22,7 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/gitx"
 )
 
-const landUsageLine = "usage: rgit land [--repos DIR...] [--sha SHA] [--no-gate] [--dry-run] [--wait] [--json] [--install] | rgit land --branch BR [--repos DIR] [--push] [--wait] [--json] [--install]"
+const landUsageLine = "usage: rgit land [--repos DIR...] [--sha SHA] [--no-gate] [--dry-run] [--wait] [--json] [--install] | rgit land --branch BR [--repos DIR] [--push] [--keep-worktree] [--wait] [--json] [--install]"
 
 const landHelp = landUsageLine + `
 
@@ -42,6 +42,11 @@ changes during the gate, nothing is pushed.
 without catch-up, gating or pushing. It takes only --repos, --no-gate and --json.
 A repo that pins another run repo's unpushed commit by git+ssh SHA (package.json,
 go.mod) runs after it, and is skipped if that repo went red.
+
+After a successful --branch land, BR's worktree is removed and BR deleted; a
+worktree holding only ignored files (node_modules, tmp/) goes too, unless it has
+tracked or untracked changes, a stash for BR, or a process with its cwd in it
+(the message names which). --keep-worktree leaves both in place.
 
 --sha SHA lands that ahead commit (an ancestor of HEAD) instead of HEAD:
 the same direct, PR or queue route, no rebase, dirty tree allowed, local
@@ -83,6 +88,7 @@ Flags:
   --dry-run       print each repo's order, route, gate status and ahead commits; change nothing
   --branch BR     land local branch BR onto the local default branch (no push)
   --push          with --branch: also push through the repo's branch rules
+  --keep-worktree with --branch: leave BR's worktree and branch in place after the land
   --wait          poll each open PR until it merges or the cap is hit
   --json          one JSON object on stdout
   --install       after a direct push, make install from that HEAD
@@ -382,7 +388,9 @@ type landDeps struct {
 	pid         int
 	sha         string
 	noGate      bool
-	asJSON      bool
+	// keepWorktree is --keep-worktree: a successful --branch land removes neither BR's worktree nor BR.
+	keepWorktree bool
+	asJSON       bool
 	// fetched is set when catchUp has just fetched origin for the repo landOne is about to read.
 	fetched bool
 	stdout  io.Writer
@@ -481,6 +489,8 @@ func runLandWith(ctx context.Context, dir string, args []string, d landDeps) exi
 			dryRun = true
 		case a == "--no-gate":
 			d.noGate = true
+		case a == "--keep-worktree":
+			d.keepWorktree = true
 		case a == "--json":
 			argJSON = true
 		case a == "--repos":
@@ -565,6 +575,11 @@ func landDispatch(ctx context.Context, repos []string, branch string, push, wait
 			_ = json.NewEncoder(d.stdout).Encode(out)
 		}
 		return code
+	}
+	if d.keepWorktree {
+		fmt.Fprintln(d.stderr, "rgit land: --keep-worktree needs --branch")
+		fmt.Fprintln(d.stderr, landUsageLine)
+		return exitcode.InvalidUsage
 	}
 	if push {
 		fmt.Fprintln(d.stderr, "rgit land: --push needs --branch")
@@ -1373,7 +1388,7 @@ func landByRules(repo, def string, d landDeps, opts landPushOpts) landResult {
 type landBranchPrep struct {
 	repo, branch, def, wt string
 	dirty, noPush         bool
-	// wtCreated is true when land made wt itself; a worktree that was already there is removed only while it holds no ignored files.
+	// wtCreated is true when land made wt itself; a worktree that was already there with ignored files is removed only when landWorktreeBlocker finds nothing.
 	wtCreated bool
 	// gated is the worktree HEAD the gate ran on.
 	gated string
@@ -1671,11 +1686,18 @@ func cleanupLandBranch(prep landBranchPrep, res *landResult, local bool, d landD
 	if res.Kind == landPR && res.PRState != "merged" {
 		return
 	}
-	if !prep.wtCreated && hasIgnoredFiles(prep.wt, d) {
-		fmt.Fprintf(d.stderr, "worktree %s has ignored files; keeping it\n", prep.wt)
+	if d.keepWorktree {
 		return
 	}
-	if _, err := d.git.run(prep.repo, "worktree", "remove", prep.wt); err != nil {
+	remove := []string{"worktree", "remove", prep.wt}
+	if !prep.wtCreated && hasIgnoredFiles(prep.wt, d) {
+		if why := landWorktreeBlocker(prep, d); why != "" {
+			fmt.Fprintf(d.stderr, "worktree %s has ignored files; keeping it: %s\n", prep.wt, why)
+			return
+		}
+		remove = []string{"worktree", "remove", "--force", prep.wt}
+	}
+	if _, err := d.git.run(prep.repo, remove...); err != nil {
 		fmt.Fprintf(d.stderr, "worktree remove refused; keeping %s\n", prep.wt)
 		return
 	}
@@ -1691,6 +1713,43 @@ func cleanupLandBranch(prep landBranchPrep, res *landResult, local bool, d landD
 		return
 	}
 	fmt.Fprintf(d.info(), "deleted branch %s\n", prep.branch)
+}
+
+// landWorktreeBlocker names why prep.wt cannot be force-removed: a branch not yet in the default branch, tracked or untracked
+// changes, a stash made on the branch, or a process whose cwd is inside it. Empty means only ignored files would be lost.
+func landWorktreeBlocker(prep landBranchPrep, d landDeps) string {
+	remote := upstreamRemote(prep.repo, prep.def, d)
+	_, errLocal := d.git.run(prep.repo, "merge-base", "--is-ancestor", prep.branch, prep.def)
+	_, errRemote := d.git.run(prep.repo, "merge-base", "--is-ancestor", prep.branch, remote+"/"+prep.def)
+	if errLocal != nil && errRemote != nil {
+		return "branch " + prep.branch + " is not an ancestor of " + prep.def
+	}
+	if out, _ := d.git.run(prep.wt, "status", "--porcelain", "--untracked-files=normal"); strings.TrimSpace(out) != "" {
+		return "uncommitted changes: " + strings.Join(strings.Fields(strings.ReplaceAll(strings.TrimSpace(out), "\n", ",")), " ")
+	}
+	if out, _ := d.git.run(prep.repo, "stash", "list"); out != "" {
+		for _, l := range strings.Split(out, "\n") {
+			if strings.Contains(l, " on "+prep.branch+":") {
+				return "stash for " + prep.branch + ": " + strings.SplitN(l, ":", 2)[0]
+			}
+		}
+	}
+	return cwdInside(prep.wt)
+}
+
+// cwdInside reports the first process (including this one) whose cwd is dir or below it, or "" when none.
+func cwdInside(dir string) string {
+	if r, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = r
+	}
+	links, _ := filepath.Glob("/proc/[0-9]*/cwd")
+	for _, l := range links {
+		cwd, err := os.Readlink(l)
+		if err == nil && (cwd == dir || strings.HasPrefix(cwd, dir+string(filepath.Separator))) {
+			return "process " + strings.Split(l, "/")[2] + " has its cwd in it"
+		}
+	}
+	return ""
 }
 
 // hasIgnoredFiles reports ignored files in dir, which `git worktree remove` would delete as if clean.

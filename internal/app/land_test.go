@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -549,17 +550,23 @@ func TestLandBranchCleanMainFFPush(t *testing.T) {
 	assertNoFleetTouch(t, d)
 }
 
-func TestLandBranchKeepsWorktreeWithIgnoredFiles(t *testing.T) {
-	t.Parallel()
-	dir, _ := repoWithOrigin(t)
+// ignoredWorktree adds a pre-existing worktree for branch feat with one commit and an ignored node_modules.
+func ignoredWorktree(t *testing.T, dir string) string {
+	t.Helper()
 	wt := filepath.Join(t.TempDir(), "wt")
 	gitOut(t, dir, "worktree", "add", "-b", "feat", wt)
-	gittest.Write(t, wt, ".gitignore", "*.local\n")
+	gittest.Write(t, wt, ".gitignore", "node_modules/\n")
 	gittest.Write(t, wt, "feat.txt", "feat\n")
 	gitOut(t, wt, "add", ".gitignore", "feat.txt")
 	gitOut(t, wt, "commit", "-q", "-m", "feat")
-	gittest.Write(t, wt, "secrets.local", "s\n")
+	gittest.Write(t, wt, "node_modules/x.js", "s\n")
+	return wt
+}
 
+func TestLandBranchRemovesWorktreeWithOnlyIgnoredFiles(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	wt := ignoredWorktree(t, dir)
 	d := testLandDeps(t)
 	var stdout, stderr strings.Builder
 	d.stdout = &stdout
@@ -567,8 +574,70 @@ func TestLandBranchKeepsWorktreeWithIgnoredFiles(t *testing.T) {
 	if code := runLandWith(t.Context(), dir, []string{"--branch", "feat", "--push"}, d); code != exitcode.Success {
 		t.Fatalf("code = %v stderr=%q", code, stderr.String())
 	}
-	if _, err := os.Stat(filepath.Join(wt, "secrets.local")); err != nil {
-		t.Errorf("ignored file deleted: %v", err)
+	if _, err := os.Stat(wt); !os.IsNotExist(err) {
+		t.Errorf("worktree kept: %v stderr=%q", err, stderr.String())
+	}
+	if _, err := d.git.run(dir, "show-ref", "--verify", "--quiet", "refs/heads/feat"); err == nil {
+		t.Error("branch feat kept")
+	}
+}
+
+func TestLandBranchKeepWorktreeFlag(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	wt := ignoredWorktree(t, dir)
+	d := testLandDeps(t)
+	var stdout, stderr strings.Builder
+	d.stdout = &stdout
+	d.stderr = &stderr
+	if code := runLandWith(t.Context(), dir, []string{"--branch", "feat", "--push", "--keep-worktree"}, d); code != exitcode.Success {
+		t.Fatalf("code = %v stderr=%q", code, stderr.String())
+	}
+	if _, err := os.Stat(filepath.Join(wt, "node_modules", "x.js")); err != nil {
+		t.Errorf("worktree removed: %v", err)
+	}
+	if _, err := d.git.run(dir, "show-ref", "--verify", "--quiet", "refs/heads/feat"); err != nil {
+		t.Error("branch feat deleted")
+	}
+}
+
+func TestLandWorktreeBlocker(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	wt := ignoredWorktree(t, dir)
+	d := testLandDeps(t)
+	def := strings.TrimSpace(gitOut(t, dir, "rev-parse", "--abbrev-ref", "HEAD"))
+	prep := landBranchPrep{repo: dir, branch: "feat", def: def, wt: wt}
+
+	if got := landWorktreeBlocker(prep, d); !strings.Contains(got, "not an ancestor") {
+		t.Errorf("unmerged: %q", got)
+	}
+	gitOut(t, dir, "merge", "-q", "--ff-only", "feat")
+	if got := landWorktreeBlocker(prep, d); got != "" {
+		t.Errorf("ignored only: %q", got)
+	}
+	gittest.Write(t, wt, "new.txt", "n\n")
+	if got := landWorktreeBlocker(prep, d); !strings.Contains(got, "new.txt") {
+		t.Errorf("untracked: %q", got)
+	}
+	_ = os.Remove(filepath.Join(wt, "new.txt"))
+	gittest.Write(t, wt, "feat.txt", "changed\n")
+	if got := landWorktreeBlocker(prep, d); !strings.Contains(got, "feat.txt") {
+		t.Errorf("tracked: %q", got)
+	}
+	gitOut(t, wt, "stash", "-q")
+	if got := landWorktreeBlocker(prep, d); !strings.Contains(got, "stash@{0}") {
+		t.Errorf("stash: %q", got)
+	}
+	gitOut(t, wt, "stash", "drop", "-q")
+	cmd := exec.Command("sleep", "30")
+	cmd.Dir = wt
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	if got := landWorktreeBlocker(prep, d); !strings.Contains(got, "process "+strconv.Itoa(cmd.Process.Pid)) {
+		t.Errorf("cwd: %q", got)
 	}
 }
 
