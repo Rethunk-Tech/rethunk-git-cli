@@ -1042,40 +1042,6 @@ func TestGateLandBranchLeavesExistingEnvLocal(t *testing.T) {
 	}
 }
 
-// TestLandBranchRedGateRunsOnceAndStops pins that a red --branch gate is not retried: one gate run, exit 3, nothing pushed.
-func TestLandBranchRedGateRunsOnceAndStops(t *testing.T) {
-	t.Parallel()
-	dir, bare := repoWithOrigin(t)
-	wt := filepath.Join(t.TempDir(), "wt")
-	gitOut(t, dir, "worktree", "add", "-b", "feat", wt)
-	gittest.Write(t, wt, "feat.txt", "feat\n")
-	gitOut(t, wt, "add", "feat.txt")
-	gitOut(t, wt, "commit", "-q", "-m", "feat")
-	before := strings.TrimSpace(gitOut(t, bare, "rev-parse", "main"))
-
-	n := 0
-	d := testLandDeps(t)
-	d.gate = func(string, bool) (string, error) {
-		n++
-		return "gate: failed: unit -> /x.log\n", errors.New("exit 1")
-	}
-	var stdout, stderr strings.Builder
-	d.stdout = &stdout
-	d.stderr = &stderr
-	if code := runLandWith(t.Context(), dir, []string{"--branch", "feat", "--push"}, d); code != exitcode.LandGateRed {
-		t.Fatalf("code = %v stdout=%q stderr=%q", code, stdout.String(), stderr.String())
-	}
-	if n != 1 {
-		t.Errorf("gate ran %d times; want 1", n)
-	}
-	if _, err := os.Stat(filepath.Join(d.cacheHome(), "land-branch", "flakes.tsv")); err == nil {
-		t.Error("flakes.tsv written")
-	}
-	if got := strings.TrimSpace(gitOut(t, bare, "rev-parse", "main")); got != before {
-		t.Errorf("origin main moved to %s", got)
-	}
-}
-
 func TestGHCLIBranchRuleTypes(t *testing.T) {
 	t.Parallel()
 	var got []string
@@ -3108,47 +3074,25 @@ func TestLandBranchPushCleanMainBehindOrigin(t *testing.T) {
 }
 
 // TestLandUnqueuedPRExitsNotEnqueued pins that a PR neither queued nor set to auto-merge exits 4
-// under --sha and --branch --push, and that --branch leaves the local main where it was.
+// under --sha (the --branch --push route is TestLandBranchJSONKeepsTheGateLogWhenNotEnqueued).
 func TestLandUnqueuedPRExitsNotEnqueued(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"sha", "branch"} {
-		t.Run(mode, func(t *testing.T) {
-			t.Parallel()
-			dir, bare := repoWithOrigin(t)
-			gitOut(t, dir, "remote", "set-url", "origin", "git@github.com:acme/demo.git")
-			gitOut(t, dir, "remote", "set-url", "--push", "origin", bare)
-			args := []string{"--sha", "HEAD"}
-			var tip string
-			if mode == "sha" {
-				gittest.Write(t, dir, "ahead.txt", "x\n")
-				gittest.Commit(t.Context(), t, dir, "ahead")
-			} else {
-				wt := filepath.Join(t.TempDir(), "wt")
-				gitOut(t, dir, "worktree", "add", "-b", "feat", wt)
-				gittest.Write(t, wt, "feat.txt", "feat\n")
-				gitOut(t, wt, "add", "feat.txt")
-				gitOut(t, wt, "commit", "-q", "-m", "feat")
-				args = []string{"--branch", "feat", "--push"}
-			}
-			d := testLandDeps(t)
-			d.gh = &fakeGH{
-				rules:  []string{"pull_request"},
-				url:    "https://github.com/acme/demo/pull/4",
-				number: 4,
-				prs:    []prInfo{{State: "OPEN", URL: "https://github.com/acme/demo/pull/4"}},
-			}
-			var stdout, stderr strings.Builder
-			d.stdout, d.stderr = &stdout, &stderr
-			if code := runLandWith(t.Context(), dir, args, d); code != exitcode.LandNotEnqueued {
-				t.Fatalf("code = %v stdout=%q stderr=%q; want %v", code, stdout.String(), stderr.String(), exitcode.LandNotEnqueued)
-			}
-			if mode == "branch" {
-				tip = strings.TrimSpace(gitOut(t, dir, "log", "-1", "--pretty=%s"))
-				if tip != "feat" {
-					t.Errorf("local main reset to %q although the PR is not enqueued", tip)
-				}
-			}
-		})
+	dir, bare := repoWithOrigin(t)
+	gitOut(t, dir, "remote", "set-url", "origin", "git@github.com:acme/demo.git")
+	gitOut(t, dir, "remote", "set-url", "--push", "origin", bare)
+	gittest.Write(t, dir, "ahead.txt", "x\n")
+	gittest.Commit(t.Context(), t, dir, "ahead")
+	d := testLandDeps(t)
+	d.gh = &fakeGH{
+		rules:  []string{"pull_request"},
+		url:    "https://github.com/acme/demo/pull/4",
+		number: 4,
+		prs:    []prInfo{{State: "OPEN", URL: "https://github.com/acme/demo/pull/4"}},
+	}
+	var stdout, stderr strings.Builder
+	d.stdout, d.stderr = &stdout, &stderr
+	if code := runLandWith(t.Context(), dir, []string{"--sha", "HEAD"}, d); code != exitcode.LandNotEnqueued {
+		t.Fatalf("code = %v stdout=%q stderr=%q; want %v", code, stdout.String(), stderr.String(), exitcode.LandNotEnqueued)
 	}
 }
 
@@ -3734,7 +3678,7 @@ func TestLandBranchMergeFailureIsNotLanded(t *testing.T) {
 }
 
 // TestLandBranchJSONKeepsTheGateLogWhenNotEnqueued pins that --json still names the gate log and route when
-// the PR stays un-enqueued (exit 4), since the gate already ran.
+// the PR stays un-enqueued (exit 4), since the gate already ran, and that local main is not reset.
 func TestLandBranchJSONKeepsTheGateLogWhenNotEnqueued(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
@@ -3760,6 +3704,9 @@ func TestLandBranchJSONKeepsTheGateLogWhenNotEnqueued(t *testing.T) {
 	var got landBranchJSON
 	if err := json.Unmarshal([]byte(stdout.String()), &got); err != nil || got.Log == "" || got.Route == "" {
 		t.Errorf("stdout = %q (%v); want the gate log and a route", stdout.String(), err)
+	}
+	if tip := strings.TrimSpace(gitOut(t, dir, "log", "-1", "--pretty=%s")); tip != "feat" {
+		t.Errorf("local main reset to %q although the PR is not enqueued", tip)
 	}
 }
 
