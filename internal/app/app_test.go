@@ -315,7 +315,7 @@ func TestRun_ChdirBeforeCommand(t *testing.T) {
 func TestRun_ChdirRefusals(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(dir, "a.go"), nil, 0o644)))
+	qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(dir, "a.go"), nil, 0o600)))
 
 	for _, tc := range []struct {
 		name string
@@ -347,6 +347,7 @@ func TestRun_ChdirRefusals(t *testing.T) {
 		code: exitcode.GitFailure,
 	}} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			_, stderr, code := runApp(t, tc.args...)
 			qt.Assert(t, qt.Equals(code, tc.code))
 			qt.Assert(t, qt.StringContains(stderr, tc.want))
