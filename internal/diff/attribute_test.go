@@ -153,6 +153,9 @@ func TestNarrowMultiDeclarator(t *testing.T) {
 // (buildRegionTree). The bound is a ratio, taking the minimum of several
 // runs, so a loaded machine inflating both measurements cancels out.
 func TestAttributeSymbols_ScalesLinearlyInDeclarations(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-run scaling measurement (~4 s under -race); the full lane runs it")
+	}
 	t.Parallel()
 	lang, ok := resolve.ForExtension(".go")
 	if !ok {
