@@ -293,6 +293,10 @@ func runGH(ctx context.Context, dir string, args ...string) (string, error) {
 func (g *ghCLI) branchRuleTypes(slug, branch string) ([]string, error) {
 	out, err := g.runFn("", []string{"api", "repos/" + slug + "/rules/branches/" + branch, "-q", ".[].type"}...)
 	if err != nil {
+		// Private repos on a free plan answer 403 for every rules call: there are no rules to find.
+		if strings.Contains(out, "Upgrade to GitHub Pro") {
+			return nil, nil
+		}
 		return nil, err
 	}
 	return parseRuleTypes(out), nil

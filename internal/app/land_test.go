@@ -1086,6 +1086,12 @@ func TestGHCLIBranchRuleTypes(t *testing.T) {
 	if _, err := g.branchRuleTypes("acme/demo", "main"); err == nil {
 		t.Error("error not propagated")
 	}
+	g.runFn = func(string, ...string) (string, error) {
+		return `{"message":"Upgrade to GitHub Pro or make this repository public to enable this feature.","status":"403"}`, errors.New("exit status 1")
+	}
+	if types, err := g.branchRuleTypes("acme/demo", "main"); err != nil || types != nil {
+		t.Errorf("plan-unavailable 403 = %v, %v; want no rules, no error", types, err)
+	}
 }
 
 func TestGHCLIMergeFlags(t *testing.T) {
