@@ -786,6 +786,41 @@ func TestLandBranchRefusesDefaultBranch(t *testing.T) {
 	}
 }
 
+// noHeadRevParse fails `rev-parse HEAD` inside one directory.
+type noHeadRevParse struct {
+	gitRunner
+	in string
+}
+
+func (n noHeadRevParse) run(dir string, args ...string) (string, error) {
+	if dir == n.in && len(args) == 2 && args[0] == "rev-parse" && args[1] == "HEAD" {
+		return "", errors.New("exit status 128")
+	}
+	return n.gitRunner.run(dir, args...)
+}
+
+func TestLandBranchUnresolvableHeadIsGitFailure(t *testing.T) {
+	t.Parallel()
+	dir, bare := repoWithOrigin(t)
+	wt := filepath.Join(t.TempDir(), "wt")
+	gitOut(t, dir, "worktree", "add", "-b", "feat", wt)
+	gittest.Write(t, wt, "feat.txt", "feat\n")
+	gitOut(t, wt, "add", "feat.txt")
+	gitOut(t, wt, "commit", "-q", "-m", "feat")
+	originBefore := strings.TrimSpace(gitOut(t, bare, "rev-parse", "main"))
+	d := testLandDeps(t)
+	d.git = noHeadRevParse{d.git, wt}
+	var stdout, stderr strings.Builder
+	d.stdout, d.stderr = &stdout, &stderr
+	code := runLandWith(t.Context(), dir, []string{"--branch", "feat", "--push"}, d)
+	if code != exitcode.GitFailure || !strings.Contains(stderr.String(), "cannot resolve HEAD") {
+		t.Errorf("code = %v stderr=%q; want GitFailure naming the HEAD step", code, stderr.String())
+	}
+	if got := strings.TrimSpace(gitOut(t, bare, "rev-parse", "main")); got != originBefore {
+		t.Errorf("origin main moved to %s", got)
+	}
+}
+
 func TestLandBranchRedGateExit3(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)

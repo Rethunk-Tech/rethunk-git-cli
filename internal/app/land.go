@@ -1044,6 +1044,11 @@ func landOne(r string, d landDeps) landResult {
 	}
 
 	gated := strings.TrimSpace(mustGit(repo, d, "rev-parse", "HEAD"))
+	if gated == "" {
+		res.Kind = landRed
+		res.Lines = []string{summaryRed(repo, "cannot resolve HEAD to gate; nothing pushed")}
+		return res
+	}
 	if line, log, ok := gateHead(repo, d); !ok {
 		res.Kind = landRed
 		res.Lines = []string{line}
@@ -1407,6 +1412,10 @@ func landBranch(ctx context.Context, repoArg, branch string, wait, install, noPu
 		return code
 	}
 	prep.gated = strings.TrimSpace(mustGit(prep.wt, d, "rev-parse", "HEAD"))
+	if prep.gated == "" {
+		fmt.Fprintf(d.stderr, "error: cannot resolve HEAD of %s to gate; nothing landed\n", prep.wt)
+		return exitcode.GitFailure
+	}
 	logPath, code := gateLandBranch(prep, d)
 	if code != exitcode.Success {
 		if d.branchJSON != nil {
@@ -1636,10 +1645,8 @@ func finishLandBranch(ctx context.Context, prep landBranchPrep, logPath string, 
 		}
 		return exitcode.Success
 	}
-	if prep.gated != "" {
-		prep.opts.pushRef = prep.gated
-		prep.opts.prRef = prep.gated
-	}
+	prep.opts.pushRef = prep.gated
+	prep.opts.prRef = prep.gated
 	res := landByRules(prep.repo, prep.def, d, prep.opts)
 	if res.Kind == landRed {
 		out := d.info()
@@ -1949,15 +1956,8 @@ func dirtyTracked(repo string, d landDeps) bool {
 // origin moved rather than rebasing onto it and pushing an unverified commit.
 // done is false only when a protected branch sends the caller to the PR route.
 func pushDirect(repo, pushDir, remote string, d landDeps, opts landPushOpts, res landResult) (landResult, bool) {
-	var out string
-	var err error
 	pushed := opts.pushRef
-	if pushed != "" {
-		out, err = d.git.run(pushDir, "push", "--recurse-submodules=check", remote, pushed+":refs/heads/"+opts.pushTo)
-	} else {
-		out, err = pushOnce(pushDir, remote, opts.pushTo, d)
-		pushed = strings.TrimSpace(mustGit(pushDir, d, "rev-parse", "HEAD"))
-	}
+	out, err := d.git.run(pushDir, "push", "--recurse-submodules=check", remote, pushed+":refs/heads/"+opts.pushTo)
 	if err != nil {
 		dropSettingsOnHint(d.gh, opts.slug, out)
 	}
@@ -1998,13 +1998,6 @@ func remoteHolds(dir string, d landDeps, remote, pushed, to string) bool {
 	out, err := d.git.run(dir, "ls-remote", remote, "refs/heads/"+to)
 	f := strings.Fields(out)
 	return err == nil && len(f) > 0 && f[0] == strings.TrimSpace(want)
-}
-
-func pushOnce(repo, remote, to string, d landDeps) (string, error) {
-	if to == "" {
-		return d.git.run(repo, "push")
-	}
-	return d.git.run(repo, "push", "--recurse-submodules=check", remote, "HEAD:"+to)
 }
 
 // upstreamRemote is the remote the default branch tracks, so the rules, the push and
