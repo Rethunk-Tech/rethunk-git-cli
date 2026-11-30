@@ -1339,7 +1339,7 @@ func landByRules(repo, def string, d landDeps, opts landPushOpts) landResult {
 		res.Lines = []string{summaryRed(repo, err.Error())}
 		return res
 	}
-	pushOut, err := d.git.run(repo, "push", "--recurse-submodules=check", "-u", remote, br)
+	pushOut, err := pushRetryingDrop(d, repo, "push", "--recurse-submodules=check", "-u", remote, br)
 	if err != nil {
 		dropSettingsOnHint(d.gh, slug, pushOut)
 		res.Kind = landRed
@@ -1961,7 +1961,7 @@ func dirtyTracked(repo string, d landDeps) bool {
 // done is false only when a protected branch sends the caller to the PR route.
 func pushDirect(repo, pushDir, remote string, d landDeps, opts landPushOpts, res landResult) (landResult, bool) {
 	pushed := opts.pushRef
-	out, err := d.git.run(pushDir, "push", "--recurse-submodules=check", remote, pushed+":refs/heads/"+opts.pushTo)
+	out, err := pushRetryingDrop(d, pushDir, "push", "--recurse-submodules=check", remote, pushed+":refs/heads/"+opts.pushTo)
 	if err != nil {
 		dropSettingsOnHint(d.gh, opts.slug, out)
 	}
@@ -2012,6 +2012,26 @@ func upstreamRemote(repo, def string, d landDeps) string {
 		return "origin"
 	}
 	return r
+}
+
+// pushDropped is a transport that died while the pre-push hook ran: git opens the connection
+// before the hook, so a hook of many minutes outlives the ssh session and the push fails after it passed.
+func pushDropped(out string) bool {
+	return strings.Contains(out, "unexpected disconnect") ||
+		strings.Contains(out, "hung up unexpectedly") ||
+		strings.Contains(out, "Broken pipe") ||
+		strings.Contains(out, "Connection reset") ||
+		strings.Contains(out, "Connection closed")
+}
+
+// pushRetryingDrop pushes, and once more when the connection dropped: the hook's pass is then
+// stamped, so the second push connects fresh and the hook returns at once.
+func pushRetryingDrop(d landDeps, dir string, args ...string) (string, error) {
+	out, err := d.git.run(dir, args...)
+	if err != nil && pushDropped(out) {
+		return d.git.run(dir, args...)
+	}
+	return out, err
 }
 
 func pushRetryable(out string) bool {

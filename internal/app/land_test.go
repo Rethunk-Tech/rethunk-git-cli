@@ -3775,3 +3775,33 @@ func TestPullRebaseAbortKeepsSiblingTrackedEdit(t *testing.T) {
 		t.Errorf("other.txt = %q (%v); want the sibling edit kept", got, err)
 	}
 }
+
+func TestPushRetryingDropRetriesOnlyADroppedConnection(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name  string
+		first string
+		calls int
+	}{
+		{"dropped after a long hook", "send-pack: unexpected disconnect while reading sideband packet\nfatal: the remote end hung up unexpectedly", 2},
+		{"rejected", "! [rejected] main -> main (fetch first)", 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			n := 0
+			d := testLandDeps(t)
+			d.git = &fakeGitRunner{respond: func(string, []string) (string, error) {
+				n++
+				if n == 1 {
+					return tc.first, errors.New("exit 1")
+				}
+				return "", nil
+			}}
+			_, err := pushRetryingDrop(d, "/r", "push")
+			if n != tc.calls || (tc.calls == 2) != (err == nil) {
+				t.Errorf("calls = %d err = %v; want %d calls", n, err, tc.calls)
+			}
+		})
+	}
+}
