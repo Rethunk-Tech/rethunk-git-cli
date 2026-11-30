@@ -19,7 +19,8 @@ import (
 
 // TestRunCommit_RefusesSymbolAnchorOnStructuredData pins the end-to-end
 // behaviour of the structured-data guard: a FILE:SYMBOL anchor into a
-// JSON, JSONC, JSON5, YAML, or TOML file is refused at exit 12 naming the file, and the
+// structured-data file is refused at exit 12 naming the file (which extensions count is
+// pinned in internal/resolve/structured_test.go), and the
 // identical change committed by path still works -- the guard must never make
 // a structured-data file uncommittable, only unaddressable by symbol.
 func TestRunCommit_RefusesSymbolAnchorOnStructuredData(t *testing.T) {
@@ -36,41 +37,6 @@ func TestRunCommit_RefusesSymbolAnchorOnStructuredData(t *testing.T) {
 			path:       "package.json",
 			before:     `{"name": "before"}` + "\n",
 			after:      `{"name": "after"}` + "\n",
-			anchorName: "name",
-		},
-		{
-			name:       "YAML",
-			path:       "config.yaml",
-			before:     "name: before\n",
-			after:      "name: after\n",
-			anchorName: "name",
-		},
-		{
-			name:       "YML",
-			path:       "config.yml",
-			before:     "name: before\n",
-			after:      "name: after\n",
-			anchorName: "name",
-		},
-		{
-			name:       "TOML",
-			path:       "config.toml",
-			before:     "title = \"before\"\n",
-			after:      "title = \"after\"\n",
-			anchorName: "title",
-		},
-		{
-			name:       "JSONC",
-			path:       "config.jsonc",
-			before:     `{"name": "before"}` + "\n",
-			after:      `{"name": "after"}` + "\n",
-			anchorName: "name",
-		},
-		{
-			name:       "JSON5",
-			path:       "config.json5",
-			before:     `{name: "before"}` + "\n",
-			after:      `{name: "after"}` + "\n",
 			anchorName: "name",
 		},
 	} {
