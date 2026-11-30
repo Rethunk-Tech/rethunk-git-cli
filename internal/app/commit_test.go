@@ -23,6 +23,7 @@ import (
 // identical change committed by path still works -- the guard must never make
 // a structured-data file uncommittable, only unaddressable by symbol.
 func TestRunCommit_RefusesSymbolAnchorOnStructuredData(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name       string
 		path       string
@@ -74,13 +75,13 @@ func TestRunCommit_RefusesSymbolAnchorOnStructuredData(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			dir, _ := gittest.RepoWithFile(t.Context(), t, tc.path, tc.before, "chore: add structured data")
 			gittest.Write(t, dir, tc.path, tc.after)
-			t.Chdir(dir)
 
 			var stdout, stderr strings.Builder
 			anchor := tc.path + ":" + tc.anchorName
-			code := runCommit(t.Context(), "", []string{"-m", "chore: bump", anchor}, &stdout, &stderr)
+			code := runCommit(t.Context(), dir, []string{"-m", "chore: bump", anchor}, &stdout, &stderr)
 			if code != exitcode.StructuredDataAnchorRefused {
 				t.Fatalf("runCommit FILE:SYMBOL = %v; want exitcode.StructuredDataAnchorRefused; stderr: %s", code, stderr.String())
 			}
@@ -94,7 +95,7 @@ func TestRunCommit_RefusesSymbolAnchorOnStructuredData(t *testing.T) {
 
 			stdout.Reset()
 			stderr.Reset()
-			code = runCommit(t.Context(), "", []string{"-m", "chore: bump", tc.path}, &stdout, &stderr)
+			code = runCommit(t.Context(), dir, []string{"-m", "chore: bump", tc.path}, &stdout, &stderr)
 			if code != exitcode.Success {
 				t.Fatalf("runCommit by path = %v; want exitcode.Success; stderr: %s", code, stderr.String())
 			}
