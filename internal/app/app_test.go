@@ -313,7 +313,9 @@ func TestRun_ChdirBeforeCommand(t *testing.T) {
 // chdirs before it dispatches, so `doctor` cannot be the one invocation
 // where a broken -C passes silently.
 func TestRun_ChdirRefusals(t *testing.T) {
-	dir := chdirTempRepo(t)
+	t.Parallel()
+	dir := t.TempDir()
+	qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(dir, "a.go"), nil, 0o644)))
 
 	for _, tc := range []struct {
 		name string
