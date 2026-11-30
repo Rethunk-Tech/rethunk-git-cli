@@ -811,16 +811,19 @@ func TestLandBranchRedPushJSONKeepsGateLog(t *testing.T) {
 
 func TestLandBranchRedGateExit3(t *testing.T) {
 	t.Parallel()
-	dir, _ := repoWithOrigin(t)
+	dir, bare := repoWithOrigin(t)
 	wt := filepath.Join(t.TempDir(), "wt")
 	gitOut(t, dir, "worktree", "add", "-b", "feat", wt)
 	gittest.Write(t, wt, "feat.txt", "feat\n")
 	gitOut(t, wt, "add", "feat.txt")
 	gitOut(t, wt, "commit", "-q", "-m", "feat")
 	before := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	originBefore := strings.TrimSpace(gitOut(t, bare, "rev-parse", "main"))
 
+	n := 0
 	d := testLandDeps(t)
 	d.gate = func(string, bool) (string, error) {
+		n++
 		return "stub-gate-fail\ngate: failed: unit -> /x.log\n", errors.New("exit 1")
 	}
 	var stdout, stderr strings.Builder
@@ -838,6 +841,15 @@ func TestLandBranchRedGateExit3(t *testing.T) {
 	}
 	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != before {
 		t.Error("red gate moved main")
+	}
+	if n != 1 {
+		t.Errorf("gate ran %d times; want 1", n)
+	}
+	if _, err := os.Stat(filepath.Join(d.cacheHome(), "land-branch", "flakes.tsv")); err == nil {
+		t.Error("flakes.tsv written")
+	}
+	if got := strings.TrimSpace(gitOut(t, bare, "rev-parse", "main")); got != originBefore {
+		t.Errorf("origin main moved to %s", got)
 	}
 	if _, err := d.git.run(dir, "show-ref", "--verify", "--quiet", "refs/heads/feat"); err != nil {
 		t.Error("red gate deleted branch feat")
