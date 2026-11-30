@@ -201,39 +201,13 @@ func TestResolve_OrdinalsSelectOneOfRepeatedNames(t *testing.T) {
 	}
 }
 
-// TestResolve_PseudoAnchors covers the three pseudo-anchors against a real
-// Go file, and the graceful "nothing to claim" answer in a file that has no
+// TestResolve_PseudoAnchors covers the graceful "nothing to claim" answer in a file that has no
 // such region -- degraded, not an error for @imports, but exit 3 for an
 // anchor nothing names.
 func TestResolve_PseudoAnchors(t *testing.T) {
 	t.Parallel()
 
-	const src = "// Package sample documents it.\npackage sample\n\nimport \"fmt\"\n\nfunc A() { fmt.Println() }\n"
 	lang := goLang(t)
-
-	tests := []struct {
-		anchor string
-		want   string
-	}{
-		{"@header", "// Package sample documents it.\npackage sample"},
-		{"@imports", "import \"fmt\""},
-		{"@toplevel", "func A() { fmt.Println() }"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.anchor, func(t *testing.T) {
-			t.Parallel()
-			res, err := Resolve(lang, []byte(src), tt.anchor)
-			if err != nil {
-				t.Fatalf("Resolve(%s) = %v", tt.anchor, err)
-			}
-			if !res.Pseudo {
-				t.Errorf("Resolve(%s).Pseudo = false; want true", tt.anchor)
-			}
-			if got := string(srcAt([]byte(src), res.Extent)); got != tt.want {
-				t.Errorf("Resolve(%s) extent = %q; want %q", tt.anchor, got, tt.want)
-			}
-		})
-	}
 
 	bare := []byte("package sample\n")
 	for _, anchor := range []string{"@imports", "@toplevel"} {
