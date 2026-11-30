@@ -1,6 +1,9 @@
 package gitx
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // SetBeforeOnlyCommit runs f between Commit's HEAD check and git commit
 // starting, the window a writer outside rgit's commit lock can land in.
@@ -16,6 +19,14 @@ func SetAfterOnlyGitCommit(f func()) (restore func()) {
 	prev := afterOnlyGitCommit
 	afterOnlyGitCommit = f
 	return func() { afterOnlyGitCommit = prev }
+}
+
+// SetCommitLockNoticeAfter changes how long LockCommits waits before its
+// notice; a test that needs the notice runs without the 2 s wait.
+func SetCommitLockNoticeAfter(d time.Duration) (restore func()) {
+	prev := commitLockNoticeAfter
+	commitLockNoticeAfter = d
+	return func() { commitLockNoticeAfter = prev }
 }
 
 // FinishOnlyCommit exposes finishOnlyCommit so a test can drive its

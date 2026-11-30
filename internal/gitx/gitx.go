@@ -1171,8 +1171,11 @@ func (r *Repo) UpdateIndexInfo(ctx context.Context, info io.Reader) error {
 // crashed holder releases it. Writers other than rgit are not held off;
 // Commit detects one that moved HEAD in between.
 func (r *Repo) LockCommits(ctx context.Context) (unlock func(), err error) {
-	return r.lockCommits(ctx, os.Stderr, 2*time.Second)
+	return r.lockCommits(ctx, os.Stderr, commitLockNoticeAfter)
 }
+
+// commitLockNoticeAfter is how long LockCommits waits before it says so.
+var commitLockNoticeAfter = 2 * time.Second
 
 // lockCommits waits without a timeout, but says so on notice once the wait
 // passes after, naming the holder's pid, so a hung hook in one session does

@@ -22,6 +22,7 @@ func TestIndexCommitWaitsForOnlyCommit(t *testing.T) {
 	gittest.Git(t.Context(), t, dir, "add", "b.txt")
 	gittest.Write(t, dir, "a.txt", "a changed\n")
 	t.Chdir(dir)
+	defer gitx.SetCommitLockNoticeAfter(0)()
 
 	defer gitx.SetAfterOnlyGitCommit(func() {
 		pr, pw, err := os.Pipe()
