@@ -10,11 +10,14 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"time"
 	"unicode"
 
@@ -32,10 +35,13 @@ PR, and merge (or merge-queue) request when it is not. One summary line per
 repo; exit 1 if any repo is red, 4 if a PR is neither queued nor set to auto-merge,
 5 if an install or catch-up install failed, 14 if a repo was skipped because it
 needs action (dirty tracked files, wrong branch, behind origin, no upstream, not
-a repo; see docs/CODES.md). Each repo's full gate (gate in the repo
+a repo, or not started after SIGUSR1; see docs/CODES.md). Each repo's full gate (gate in the repo
 directory) runs on HEAD first; a red gate pushes nothing for that repo, and
 its line names the failing gates and the log path. If HEAD or the tree
 changes during the gate, nothing is pushed.
+
+SIGUSR1 drains: the repo in flight finishes and each later one is skipped
+("skipped (draining)"); SIGINT and SIGTERM stop the step in flight.
 
 --dry-run prints, in run order, each repo's route (push, PR or queue), gate status
 ("would run", "would reuse pass" or skipped) and ahead commits, then exits 0
@@ -379,11 +385,13 @@ type landDeps struct {
 	// ctx is cancelled by SIGINT/SIGTERM; the poll loops stop on it. Nil never cancels.
 	ctx context.Context //nolint:containedctx // per-run dependency bag, bound to the run's signal context
 	// step is the named land step running when a signal arrives (gate, git, gh, wait).
-	step  *string
-	git   gitRunner
-	gh    gitHub
-	clock landClock
-	gate  func(dir string, pushFollows bool) (string, error)
+	step *string
+	// draining is set by SIGUSR1: the repo in flight finishes and the rest are skipped. Nil never drains.
+	draining *atomic.Bool
+	git      gitRunner
+	gh       gitHub
+	clock    landClock
+	gate     func(dir string, pushFollows bool) (string, error)
 	// passed reports whether gate's result record shows a clean pass of exactly head in dir.
 	passed func(dir, head string) bool
 	// failedGates lists the gates gate's result record in dir marks failed and not excused; nil when there is no record.
@@ -423,12 +431,20 @@ type landBranchJSON struct {
 
 func defaultLandDeps(ctx context.Context, stdout, stderr io.Writer) landDeps {
 	step := new(string)
+	draining := new(atomic.Bool)
+	usr1 := make(chan os.Signal, 1)
+	signal.Notify(usr1, syscall.SIGUSR1)
+	go func() {
+		<-usr1
+		draining.Store(true)
+	}()
 	return landDeps{
-		ctx:   ctx,
-		step:  step,
-		git:   execGit{ctx: ctx, step: step},
-		gh:    newGHSettingsCache(newGHCLI(ctx, step), githubSettingsPath()),
-		clock: realClock{ctx},
+		ctx:      ctx,
+		step:     step,
+		draining: draining,
+		git:      execGit{ctx: ctx, step: step},
+		gh:       newGHSettingsCache(newGHCLI(ctx, step), githubSettingsPath()),
+		clock:    realClock{ctx},
 		gate: func(dir string, pushFollows bool) (string, error) {
 			setLandStep(step, "gate")
 			return runGateCmd(ctx, dir, pushFollows)
@@ -624,6 +640,10 @@ func landRepos(ctx context.Context, repos []string, wait, asJSON, install bool, 
 	var results []landResult
 	red, subRed, caughtUpFail, blocked, notEnqueued := false, false, false, false, false
 	for _, r := range ordered {
+		if d.draining != nil && d.draining.Load() {
+			results = append(results, landResult{Repo: r, Kind: landSkipped, Lines: []string{r + ": skipped (draining)"}})
+			continue
+		}
 		od := d
 		if d.sha == "" {
 			failed, fetched := catchUp(ctx, r, d)

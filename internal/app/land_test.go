@@ -3805,3 +3805,33 @@ func TestPushRetryingDropRetriesOnlyADroppedConnection(t *testing.T) {
 		})
 	}
 }
+
+func TestLandDrainSkipsReposNotStarted(t *testing.T) {
+	t.Parallel()
+	first, _ := repoWithOrigin(t)
+	second, secondBare := repoWithOrigin(t)
+	for _, dir := range []string{first, second} {
+		gittest.Write(t, dir, "ahead.txt", "x\n")
+		gittest.Commit(t.Context(), t, dir, "ahead")
+	}
+	before := strings.TrimSpace(gitOut(t, secondBare, "rev-parse", "HEAD"))
+
+	d := testLandDeps(t)
+	d.draining = new(atomic.Bool)
+	gated := 0
+	d.gate = func(string, bool) (string, error) {
+		gated++
+		d.draining.Store(true)
+		return "", nil
+	}
+	var stdout strings.Builder
+	d.stdout = &stdout
+	landRepos(t.Context(), []string{first, second}, false, false, false, d)
+	out := stdout.String()
+	if gated != 1 || !strings.Contains(out, ": pushed ") || !strings.Contains(out, ": skipped (draining)") {
+		t.Fatalf("gated=%d stdout=%q", gated, out)
+	}
+	if after := strings.TrimSpace(gitOut(t, secondBare, "rev-parse", "HEAD")); after != before && strings.Contains(out, second+": skipped") {
+		t.Errorf("skipped repo's origin moved to %s", after)
+	}
+}
