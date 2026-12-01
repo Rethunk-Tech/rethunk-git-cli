@@ -10,14 +10,12 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"time"
 	"unicode"
 
@@ -432,12 +430,7 @@ type landBranchJSON struct {
 func defaultLandDeps(ctx context.Context, stdout, stderr io.Writer) landDeps {
 	step := new(string)
 	draining := new(atomic.Bool)
-	usr1 := make(chan os.Signal, 1)
-	signal.Notify(usr1, syscall.SIGUSR1)
-	go func() {
-		<-usr1
-		draining.Store(true)
-	}()
+	notifyDrain(draining)
 	return landDeps{
 		ctx:      ctx,
 		step:     step,
