@@ -166,7 +166,7 @@ package.json<TAB><TAB>4<TAB>1
 emits `H`.
 
 A pathspec produces **one record per file it stages**. A directory lists
-each file; only tracked files under it (a file named directly is still added); a rename is listed at its
+each file, untracked (not ignored) included, as `git add DIR` does (a glob or `.` at the root stays tracked-only); a rename is listed at its
 new path; a binary has zero counts; a pathspec that matches nothing keeps
 one record naming the pathspec. No `STATUS` column — unchanged targets
 are omitted (stderr warning). `--porcelain` replaces `git commit`'s

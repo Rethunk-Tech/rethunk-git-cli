@@ -1218,26 +1218,18 @@ func opLineCounts(fp *filePlan, op editOp) (added, deleted int) {
 	return added, deleted
 }
 
-// isLiteralFile is true for a plain path naming one existing non-directory (or submodule): the only pathspec that
-// may add an untracked file, as `git commit --only` takes untracked files only when named.
+// isLiteralFile is true for a plain path naming an existing file, submodule or directory below the root:
+// the pathspecs that add untracked files, as `git add` does (ignored files stay out). Globs, magic and
+// the root itself stay tracked-only.
 func isLiteralFile(root, spec string) bool {
 	if strings.HasPrefix(spec, ":") || strings.ContainsAny(spec, "*?[\\") {
 		return false
 	}
 	p := filepath.Join(root, spec)
-	fi, err := os.Lstat(p)
-	if err != nil {
+	if _, err := os.Lstat(p); err != nil {
 		return false
 	}
-	if !fi.IsDir() {
-		return true
-	}
-	if filepath.Clean(p) == filepath.Clean(root) {
-		return false
-	}
-	// A submodule root is one gitlink, not a directory of files.
-	_, err = os.Lstat(filepath.Join(p, ".git"))
-	return err == nil
+	return filepath.Clean(p) != filepath.Clean(root)
 }
 
 // pathFile is one file a pathspec stages, with its own line counts.

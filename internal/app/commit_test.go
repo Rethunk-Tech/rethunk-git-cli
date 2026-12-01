@@ -500,15 +500,26 @@ func TestCommitDryRunNeedsNoMessage(t *testing.T) {
 	}
 }
 
-// TestCommit_UntrackedOnlyDirectoryIsNothingToCommit pins that a directory holding only untracked files
-// is an unchanged target at apply time, as its preview says, not git add -u's raw pathspec error.
-func TestCommit_UntrackedOnlyDirectoryIsNothingToCommit(t *testing.T) {
+// TestCommit_DirectoryTargetStagesUntrackedFiles pins that a directory (dotdir included) stages its
+// untracked files as git add would, beside its tracked edits, and leaves ignored files out.
+func TestCommit_DirectoryTargetStagesUntrackedFiles(t *testing.T) {
 	t.Parallel()
-	dir, _ := gittest.RepoWithFile(t.Context(), t, "base.txt", "base\n", "init")
-	gittest.Write(t, dir, "d/f.txt", "a\nb\n")
-	_, stderr, code := runApp(t, "-C", dir, "commit", "-m", "chore: add d", "d")
-	if code != exitcode.NothingToCommit || strings.Contains(stderr, "git add") {
-		t.Errorf("code = %v stderr = %q; want NothingToCommit and no git add error", code, stderr)
+	dir, _ := gittest.RepoWithFile(t.Context(), t, "t/old.txt", "one\n", "init")
+	gittest.Write(t, dir, ".gitignore", "*.log\n")
+	gittest.Git(t.Context(), t, dir, "add", ".gitignore")
+	gittest.Git(t.Context(), t, dir, "commit", "-q", "-m", "chore: ignore")
+	gittest.Write(t, dir, "t/old.txt", "two\n")
+	gittest.Write(t, dir, "crates/x/f.rs", "a\n")
+	gittest.Write(t, dir, ".cargo/config.toml", "b\n")
+	gittest.Write(t, dir, ".cargo/skip.log", "c\n")
+	if _, stderr, code := runApp(t, "-C", dir, "commit", "-m", "chore: dirs", "t", "crates", ".cargo"); code != exitcode.Success {
+		t.Fatalf("code = %v stderr = %q", code, stderr)
+	}
+	if got := strings.TrimSpace(gitOut(t, dir, "status", "--porcelain")); got != "" {
+		t.Errorf("status = %q; want clean (ignored files hidden)", got)
+	}
+	if got := gitOut(t, dir, "ls-files"); !strings.Contains(got, "crates/x/f.rs") || !strings.Contains(got, ".cargo/config.toml") || strings.Contains(got, "skip.log") {
+		t.Errorf("ls-files = %q", got)
 	}
 }
 
