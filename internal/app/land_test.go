@@ -3472,6 +3472,30 @@ func TestLandDryRunJSONAheadEmptyAtUpstream(t *testing.T) {
 	}
 }
 
+func TestLandNoGateBehindSkipsInsteadOfRebasing(t *testing.T) {
+	t.Parallel()
+	dir, bare := repoWithOrigin(t)
+	pushToOrigin(t, bare, "theirs.txt", "theirs\n", "theirs")
+	gittest.Write(t, dir, "ours.txt", "ours\n")
+	gittest.Commit(t.Context(), t, dir, "ours")
+	originBefore := strings.TrimSpace(gitOut(t, bare, "rev-parse", "HEAD"))
+	headBefore := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+
+	d := testLandDeps(t)
+	d.noGate = true
+	var stdout strings.Builder
+	d.stdout = &stdout
+	if code := landRepos(t.Context(), []string{dir}, false, false, false, d); code != exitcode.LandSkipped || !strings.Contains(stdout.String(), "skipped (behind 1; --no-gate") {
+		t.Fatalf("code = %v stdout=%q; want 14 with the no-gate skip", code, stdout.String())
+	}
+	if got := strings.TrimSpace(gitOut(t, bare, "rev-parse", "HEAD")); got != originBefore {
+		t.Errorf("origin moved to %s", got)
+	}
+	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != headBefore {
+		t.Errorf("HEAD rebased to %s", got)
+	}
+}
+
 func TestLandBehindWithConflictingRebaseIsAborted(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)

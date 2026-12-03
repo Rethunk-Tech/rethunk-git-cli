@@ -1042,6 +1042,11 @@ func landOne(r string, d landDeps) landResult {
 		res.Lines = []string{repo + ": skipped (not ahead)"}
 		return res
 	}
+	if behind > 0 && d.noGate {
+		res.Kind = landSkipped
+		res.Lines = []string{fmt.Sprintf("%s: skipped (behind %d; --no-gate lands only the commit the caller gated)", repo, behind)}
+		return res
+	}
 	if behind > 0 {
 		if !pullRebase(repo, d) {
 			res.Kind = landSkipped
