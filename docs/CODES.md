@@ -8,10 +8,10 @@ Authoritative exit codes and machine-readable output. Flags:
 | Exit | Condition |
 | --- | --- |
 | 0 | Success (stderr warnings for unchanged targets allowed). `land --dry-run` always exits 0 once its arguments parse; skips show in the plan, not the exit code |
-| 1 | `diff` only, under `--exit-code`/`--quiet`: something is committable. `land` (plain and `--sha`): a repo is red, including a red gate or push; `--branch`: the push is red or origin moved (a red gate is 3). `find`: no match |
+| 1 | `diff` only, under `--exit-code`/`--quiet`: something is committable. `land` (plain and `--sha`): a repo is red, including a red gate or push, or `--wait` saw the merged PR's CI fail; `--branch`: the push is red or origin moved (a red gate is 3). `find`: no match |
 | 2 | `land --branch`: the rebase conflicted |
 | 3 | Anchor unresolvable — missing in worktree and HEAD; candidates listed. `land --branch`: the gate was red |
-| 4 | Ambiguous anchor — candidates listed. `land` (plain, `--sha`, `--branch --push`): a PR is neither queued nor set to auto-merge, or its state is unknown |
+| 4 | Ambiguous anchor — candidates listed. `land` (plain, `--sha`, `--branch --push`): a PR is neither queued nor set to auto-merge, or its state is unknown; with `--wait`, the PR closed unmerged, the wait timed out or it was cancelled |
 | 5 | One path named both as a path and as a symbol anchor. `land`: `--install` (or a catch-up install) failed; also `land --branch --install` |
 | 6 | Normalized LSP ↔ tree-sitter extent mismatch (`commit` only) |
 | 7 | Gitignored and untracked |

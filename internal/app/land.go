@@ -687,6 +687,8 @@ func finishLandRepos(ctx context.Context, results []landResult, wait, asJSON, in
 		if wait {
 			fin := watchUntilDone(job, d)
 			results[i].Watch = &fin
+			red = red || fin.CI == "failure"
+			notEnqueued = notEnqueued || (fin.State != "merged" && fin.CI != "failure")
 			results[i].Lines = append(append([]string{}, res.Lines...), finalWaitLine(res, fin))
 		}
 	}

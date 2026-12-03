@@ -2713,6 +2713,34 @@ func TestLandWaitKeepsPRLine(t *testing.T) {
 	}
 }
 
+// TestLandWaitExit pins that --wait's outcome reaches the exit code: red CI is 1; a PR that closed, timed out or was cancelled is 4.
+func TestLandWaitExit(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		pr   prInfo
+		run  workflowRun
+		want exitcode.Code
+	}{
+		{"merged green", prInfo{State: "MERGED", MergeSHA: "abc"}, workflowRun{Status: "completed", Conclusion: "success"}, exitcode.Success},
+		{"merged red", prInfo{State: "MERGED", MergeSHA: "abc"}, workflowRun{Status: "completed", Conclusion: "failure"}, exitcode.LandRed},
+		{"closed", prInfo{State: "CLOSED"}, workflowRun{}, exitcode.LandNotEnqueued},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := testLandDeps(t)
+			d.gh = &fakeGH{prs: []prInfo{tc.pr}, run: tc.run}
+			res := landResult{
+				Repo: t.TempDir(), Kind: landPR, PRState: "queued", PRNumber: 4, Slug: "acme/demo", Default: "main",
+				URL: "https://github.com/acme/demo/pull/4",
+			}
+			if got := finishLandRepos(t.Context(), []landResult{res}, true, false, false, false, false, false, false, d); got != tc.want {
+				t.Errorf("exit = %v; want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestLandBranchJSON(t *testing.T) {
 	t.Parallel()
 	dir, _ := repoWithOrigin(t)
