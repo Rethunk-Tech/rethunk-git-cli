@@ -1611,7 +1611,7 @@ func (r *Repo) mergeStagedBlob(ctx context.Context, baseTree, path string, stage
 	if err != nil {
 		return indexEntry{}, false
 	}
-	defer os.RemoveAll(dir)
+	defer func() { _ = os.RemoveAll(dir) }()
 	var files [3]string
 	for i, sha := range []string{staged.sha, base, committed.sha} {
 		content, err := r.checked(ctx, "cat-file", "blob", sha)
