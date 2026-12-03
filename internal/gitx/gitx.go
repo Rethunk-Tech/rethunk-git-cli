@@ -1585,9 +1585,53 @@ func (r *Repo) syncCommittedEntries(ctx context.Context, committed *Repo, baseTr
 	for path, entry := range current {
 		if changed[path] == entry {
 			delete(changed, path)
+			continue
+		}
+		// Work already staged in the same file stays: replay the commit's change onto it.
+		if merged, ok := r.mergeStagedBlob(ctx, baseTree, path, entry, changed[path]); ok {
+			changed[path] = merged
 		}
 	}
 	return r.writeEntries(ctx, changed)
+}
+
+// mergeStagedBlob three-way merges the committed blob into the real index's staged blob of path, with
+// baseTree's blob as the common ancestor. ok is false when either side is a deletion, the path is new,
+// or the changes overlap; the caller then takes the committed entry.
+func (r *Repo) mergeStagedBlob(ctx context.Context, baseTree, path string, staged, committed indexEntry) (merged indexEntry, ok bool) {
+	zero := func(e indexEntry) bool { return strings.Trim(e.mode, "0") == "" }
+	if zero(staged) || zero(committed) {
+		return indexEntry{}, false
+	}
+	base, err := r.checkedLine(ctx, "rev-parse", "--verify", "--quiet", baseTree+":"+path)
+	if err != nil {
+		return indexEntry{}, false
+	}
+	dir, err := os.MkdirTemp("", "rgit-merge-")
+	if err != nil {
+		return indexEntry{}, false
+	}
+	defer os.RemoveAll(dir)
+	var files [3]string
+	for i, sha := range []string{staged.sha, base, committed.sha} {
+		content, err := r.checked(ctx, "cat-file", "blob", sha)
+		if err != nil {
+			return indexEntry{}, false
+		}
+		files[i] = filepath.Join(dir, strconv.Itoa(i))
+		if os.WriteFile(files[i], content, 0o600) != nil {
+			return indexEntry{}, false
+		}
+	}
+	out, err := r.checked(ctx, "merge-file", "-p", files[0], files[1], files[2])
+	if err != nil {
+		return indexEntry{}, false
+	}
+	sha, err := r.HashObject(ctx, path, out)
+	if err != nil {
+		return indexEntry{}, false
+	}
+	return indexEntry{mode: committed.mode, sha: sha}, true
 }
 
 // writeEntries applies entries to r's index in one update-index call. A
