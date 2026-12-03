@@ -1254,6 +1254,7 @@ func gateHead(repo string, d landDeps) (line, logPath string, ok bool) {
 		logBody = gateErr.Error() + "\n"
 	}
 	if err := os.MkdirAll(logdir, 0o750); err == nil {
+		pruneGateLogs(logdir, d.clock.Now())
 		_ = os.WriteFile(logPath, []byte(logBody), 0o600)
 	}
 	if gateErr != nil {
@@ -1548,12 +1549,29 @@ func prepareLandBranch(repoArg, branch string, noPush bool, d landDeps) (landBra
 	return prep, exitcode.Success
 }
 
+const gateLogMaxAge = 14 * 24 * time.Hour
+
+// pruneGateLogs removes gate logs in dir that are older than gateLogMaxAge.
+func pruneGateLogs(dir string, now time.Time) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		info, err := e.Info()
+		if err == nil && e.Type().IsRegular() && strings.HasSuffix(e.Name(), ".log") && now.Sub(info.ModTime()) > gateLogMaxAge {
+			_ = os.Remove(filepath.Join(dir, e.Name()))
+		}
+	}
+}
+
 func gateLandBranch(prep landBranchPrep, d landDeps) (string, exitcode.Code) {
 	logdir := filepath.Join(d.cacheHome(), "land-branch")
 	if err := os.MkdirAll(logdir, 0o750); err != nil {
 		fmt.Fprintf(d.stderr, "error: %v\n", err)
 		return "", exitcode.GitFailure
 	}
+	pruneGateLogs(logdir, d.clock.Now())
 	safe := strings.ReplaceAll(prep.branch, "/", "_")
 	logPath := filepath.Join(logdir, filepath.Base(prep.repo)+"-"+safe+"-"+strconv.Itoa(d.pid)+".log")
 	// Linked worktrees omit gitignored env files the main checkout uses for the build.

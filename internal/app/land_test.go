@@ -3887,3 +3887,24 @@ func TestLandDrainSkipsReposNotStarted(t *testing.T) {
 		t.Errorf("skipped repo's origin moved to %s", after)
 	}
 }
+
+func TestPruneGateLogs(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
+	for name, age := range map[string]time.Duration{"old.log": 15 * 24 * time.Hour, "new.log": 24 * time.Hour, "old.txt": 15 * 24 * time.Hour} {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, now.Add(-age), now.Add(-age)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pruneGateLogs(dir, now)
+	for name, want := range map[string]bool{"old.log": false, "new.log": true, "old.txt": true} {
+		if _, err := os.Stat(filepath.Join(dir, name)); (err == nil) != want {
+			t.Errorf("%s exists = %v; want %v", name, err == nil, want)
+		}
+	}
+}
