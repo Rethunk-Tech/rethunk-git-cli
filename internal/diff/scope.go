@@ -240,7 +240,7 @@ func (c *blobCache) lookup(rev, path string) (gitx.BatchCatFileResult, bool) {
 func prefetchBlobs(ctx context.Context, repo *gitx.Repo, scope Scope, oldPaths, newPaths []string) (*blobCache, error) {
 	var requests []gitx.BatchCatFileRequest
 	var unmerged map[string]bool
-	if scope.Old.kind == sideIndex || scope.New.kind == sideIndex {
+	if scope.Old.kind != sideRev || scope.New.kind != sideRev {
 		var err error
 		if unmerged, err = repo.UnmergedPaths(ctx); err != nil {
 			return nil, err

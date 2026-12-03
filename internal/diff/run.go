@@ -118,6 +118,16 @@ func Run(ctx context.Context, repo *gitx.Repo, root string, opts Options) (*Repo
 	for i := range trackedFiles {
 		trackedFiles[i].OldPath = renamedFrom[trackedFiles[i].Path]
 	}
+	// git's numstat lists a conflicted path once per side.
+	seenUnmerged := map[string]bool{}
+	trackedFiles = slices.DeleteFunc(trackedFiles, func(f FileReport) bool {
+		if len(f.Rows) != 1 || f.Rows[0].Status != StatusUnmerged {
+			return false
+		}
+		dup := seenUnmerged[f.Path]
+		seenUnmerged[f.Path] = true
+		return dup
+	})
 	report.Files = append(report.Files, trackedFiles...)
 	report.Warnings = append(report.Warnings, trackedWarnings...)
 	report.TSOnly = report.TSOnly || trackedTSOnly
@@ -229,6 +239,10 @@ func parallelFileReports(n int, build func(i int) (*FileReport, []string, bool, 
 // concurrent callers cannot) -- the caller merges every call's own return
 // values back into the one Report once all of them have finished.
 func buildFileReport(ctx context.Context, repo *gitx.Repo, root string, scope Scope, oldPath, newPath, addedStr, deletedStr string, sess *lsp.Session, symFiltered bool, cache *blobCache) (fr *FileReport, warnings []string, tsOnly bool, err error) {
+	// The worktree copy of a conflicted path is conflict markers, not code.
+	if cache != nil && cache.unmerged[newPath] {
+		return &FileReport{Path: newPath, Rows: []Row{{Status: StatusUnmerged, Added: "0", Deleted: "0"}}}, nil, false, nil
+	}
 	if addedStr == "-" && deletedStr == "-" {
 		return &FileReport{Path: newPath, Rows: []Row{{Status: StatusBinary, Added: "-", Deleted: "-"}}}, nil, false, nil
 	}

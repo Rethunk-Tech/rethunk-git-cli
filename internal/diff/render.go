@@ -53,6 +53,8 @@ func rowLabel(row Row) string {
 		return "(mode " + row.ModeNote + ")"
 	case StatusBinary:
 		return "(binary)"
+	case StatusUnmerged:
+		return "(unmerged)"
 	case StatusNoSymbols:
 		return "(no symbols)"
 	case StatusMod, StatusDeleted:
@@ -97,7 +99,7 @@ func rowHint(path, lang string, row Row) string {
 		return "-> use --file " + path
 	case StatusMode:
 		return "-> use rgit commit " + path
-	case StatusMod, StatusDeleted, StatusBinary, StatusNoSymbols:
+	case StatusMod, StatusDeleted, StatusBinary, StatusNoSymbols, StatusUnmerged:
 		return ""
 	}
 	return ""
@@ -160,7 +162,7 @@ func pathOnlyRow(rows []Row) Row {
 				break
 			}
 		}
-		if same && (s == StatusUntracked || s == StatusDeleted || s == StatusBinary || s == StatusMode) {
+		if same && (s == StatusUntracked || s == StatusDeleted || s == StatusBinary || s == StatusMode || s == StatusUnmerged) {
 			status = s
 		}
 	}

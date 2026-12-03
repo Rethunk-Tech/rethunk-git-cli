@@ -26,6 +26,7 @@ const (
 	StatusMode
 	StatusBinary
 	StatusNoSymbols
+	StatusUnmerged
 )
 
 // Porcelain returns the exact status token docs/CODES.md § Output records
@@ -42,6 +43,8 @@ func (s Status) Porcelain() string {
 		return "MODE"
 	case StatusBinary:
 		return "BINARY"
+	case StatusUnmerged:
+		return "UNMERGED"
 	case StatusMod, StatusNoSymbols:
 		return "MOD"
 	}

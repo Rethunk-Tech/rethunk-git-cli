@@ -116,6 +116,7 @@ logo.png<TAB><TAB>BINARY<TAB>-<TAB>-
 | `DELETED` | In `HEAD`, gone from the worktree |
 | `UNANCHORABLE` | Hunks no symbol owns |
 | `UNTRACKED` | Untracked and unattributable (binary, or no grammar) |
+| `UNMERGED` | Conflicted in the index; one row per path, counts `0`/`0`, no symbols (the worktree copy is conflict markers) |
 | `MODE` | Permission change, no content edit |
 | `BINARY` | Both counts `-` |
 

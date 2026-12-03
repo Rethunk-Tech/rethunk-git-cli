@@ -162,8 +162,11 @@ func TestRun_UnmergedPathUsesWorktreeConflictContent(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 	file, ok := findFile(report.Files, "conflict.txt")
-	if !ok || len(file.Rows) == 0 {
-		t.Fatalf("report.Files = %+v; want conflict.txt with rows", report.Files)
+	if !ok || len(file.Rows) != 1 || file.Rows[0].Status != StatusUnmerged || file.Rows[0].Symbol != "" {
+		t.Fatalf("report.Files = %+v; want conflict.txt as one UNMERGED row", report.Files)
+	}
+	if got := RenderPorcelain(report); got != "conflict.txt\t\tUNMERGED\t0\t0\n" {
+		t.Errorf("porcelain = %q", got)
 	}
 	if !strings.Contains(string(report.Patch), "<<<<<<< ours") || !strings.Contains(string(report.Patch), "worktree") {
 		t.Errorf("Report.Patch = %q; want worktree conflict content", report.Patch)
