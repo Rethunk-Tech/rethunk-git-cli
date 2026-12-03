@@ -447,16 +447,25 @@ func (r *commitRun) positionals(fs *pflag.FlagSet) ([]string, exitcode.Code) {
 	return append(given, pathspecs...), exitcode.Success
 }
 
+// concludableSequencer reports the merge, cherry-pick, or revert in progress, if any.
+func (r *commitRun) concludableSequencer(ctx context.Context, repo *gitx.Repo) (op string, ok bool, code exitcode.Code) {
+	op, ok, err := repo.SequencerOp(ctx)
+	if err != nil {
+		fmt.Fprintf(r.stderr, "rgit: %v\n", err)
+		return "", false, exitcode.GitFailure
+	}
+	return op, ok && (op == "merge" || op == "cherry-pick" || op == "revert"), exitcode.Success
+}
+
 // requireSequencerMessage covers a commit with no message of its own: an
 // in-progress merge, cherry-pick, or revert supplies git's generated one
 // (noEdit true); anything else is a usage error.
 func (r *commitRun) requireSequencerMessage(ctx context.Context, repo *gitx.Repo) (noEdit bool, code exitcode.Code) {
-	op, ok, err := repo.SequencerOp(ctx)
-	if err != nil {
-		fmt.Fprintf(r.stderr, "rgit: %v\n", err)
-		return false, exitcode.GitFailure
+	_, ok, code := r.concludableSequencer(ctx, repo)
+	if code != exitcode.Success {
+		return false, code
 	}
-	if ok && (op == "merge" || op == "cherry-pick" || op == "revert") {
+	if ok {
 		return true, exitcode.Success
 	}
 	return false, r.usage("commit requires a message (-m or -F)")
@@ -469,12 +478,11 @@ func (r *commitRun) refuseOnlyDuringSequencer(ctx context.Context, repo *gitx.Re
 	if !r.f.only {
 		return exitcode.Success
 	}
-	op, ok, err := repo.SequencerOp(ctx)
-	if err != nil {
-		fmt.Fprintf(r.stderr, "rgit: %v\n", err)
-		return exitcode.GitFailure
+	op, ok, code := r.concludableSequencer(ctx, repo)
+	if code != exitcode.Success {
+		return code
 	}
-	if ok && (op == "merge" || op == "cherry-pick" || op == "revert") {
+	if ok {
 		return r.usage("cannot do a partial commit during a " + op + ": to conclude it, stage everything and run `rgit commit -m MSG` with no targets")
 	}
 	return exitcode.Success
@@ -633,12 +641,11 @@ func (r *commitRun) concludeSequencer(ctx context.Context, repo *gitx.Repo, pref
 	if !targetless && !wholeTree {
 		return exitcode.Success
 	}
-	op, ok, err := repo.SequencerOp(ctx)
-	if err != nil {
-		fmt.Fprintf(r.stderr, "rgit: %v\n", err)
-		return exitcode.GitFailure
+	_, ok, code := r.concludableSequencer(ctx, repo)
+	if code != exitcode.Success {
+		return code
 	}
-	if ok && (op == "merge" || op == "cherry-pick" || op == "revert") {
+	if ok {
 		*positionals, *targetCount = nil, 0
 		return exitcode.Success
 	}
