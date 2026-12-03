@@ -218,6 +218,11 @@ func runGateCmd(ctx context.Context, dir string, pushFollows bool) (string, erro
 func gatePassRecorded(ctx context.Context, dir, head string) bool {
 	cmd := exec.CommandContext(ctx, "gate", "-C", dir, "--json", "record") //nolint:gosec // gate argv is constructed by rgit, never a shell string
 	out, _ := cmd.Output()
+	return passOf(out, head)
+}
+
+// passOf judges `gate --json record` output: a fresh, complete, exit-0 pass of head on a clean tree.
+func passOf(out []byte, head string) bool {
 	var rec struct {
 		Head    string `json:"head"`
 		Dirty   bool   `json:"dirty"`

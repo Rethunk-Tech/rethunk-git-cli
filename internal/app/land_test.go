@@ -3908,3 +3908,26 @@ func TestPruneGateLogs(t *testing.T) {
 		}
 	}
 }
+
+func TestPassOf(t *testing.T) {
+	t.Parallel()
+	const good = `{"head":"h","dirty":false,"partial":false,"exit":0,"fresh":true,"current":{"head":"h","dirty":false}}`
+	for _, tc := range []struct {
+		name, json string
+		want       bool
+	}{
+		{"fresh pass", good, true},
+		{"not fresh", strings.Replace(good, `"fresh":true`, `"fresh":false`, 1), false},
+		{"partial", strings.Replace(good, `"partial":false`, `"partial":true`, 1), false},
+		{"dirty", strings.Replace(good, `"dirty":false,"partial"`, `"dirty":true,"partial"`, 1), false},
+		{"current dirty", strings.Replace(good, `"current":{"head":"h","dirty":false}`, `"current":{"head":"h","dirty":true}`, 1), false},
+		{"head mismatch", strings.Replace(good, `"head":"h","dirty":false,"partial"`, `"head":"x","dirty":false,"partial"`, 1), false},
+		{"current head mismatch", strings.Replace(good, `"current":{"head":"h"`, `"current":{"head":"x"`, 1), false},
+		{"exit 1", strings.Replace(good, `"exit":0`, `"exit":1`, 1), false},
+		{"bad json", "not json", false},
+	} {
+		if got := passOf([]byte(tc.json), "h\n"); got != tc.want {
+			t.Errorf("%s: passOf = %v; want %v", tc.name, got, tc.want)
+		}
+	}
+}
