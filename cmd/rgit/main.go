@@ -33,10 +33,12 @@ func main() {
 	info, ok := debug.ReadBuildInfo()
 	resolved := resolveVersion(version, info, ok)
 
-	// Ignored, not notified: a SIGPIPE from any fd (a language-server socket, a
+	// Notified, not ignored: a SIGPIPE from any fd (a language-server socket, a
 	// git child that closed stdin) must surface as an EPIPE write error, and
-	// only a closed stdout or stderr ends the run.
-	signal.Ignore(syscall.SIGPIPE)
+	// only a closed stdout or stderr ends the run. An ignored disposition
+	// survives exec, so hooks and git would start with SIGPIPE off; a handled
+	// one resets to the default in the child.
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	ctx, cancel := context.WithCancel(ctx)
 	pipe := &pipeState{cancel: cancel}

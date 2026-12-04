@@ -18,7 +18,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/go-quicktest/qt"
@@ -1607,4 +1610,29 @@ func TestCommit_NewFileWithGlobCharsInPath(t *testing.T) {
 	qt.Assert(t, qt.Equals(got.ExitCode, 0))
 	files := gittest.Git(t.Context(), t, repo, "show", "--name-only", "--format=", "HEAD")
 	qt.Assert(t, qt.Equals(files, "app/[id]/page.tsx\n"))
+}
+
+func TestGitChildRunsWithDefaultSIGPIPE(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("reads /proc")
+	}
+	t.Parallel()
+	requireBinary(t)
+	realGit, err := exec.LookPath("git")
+	qt.Assert(t, qt.IsNil(err))
+	repo, _ := gittest.New(t.Context(), t)
+	bin := t.TempDir()
+	out := filepath.Join(bin, "sigign")
+	gittest.Write(t, bin, "git", "#!/bin/sh\ngrep '^SigIgn' /proc/$$/status >"+out+"\nexec "+realGit+" \"$@\"\n")
+	qt.Assert(t, qt.IsNil(os.Chmod(filepath.Join(bin, "git"), 0o700))) //nolint:gosec // a test-temp executable stub
+	// `go test` ignores SIGPIPE, which its children inherit; env restores the default so rgit alone decides.
+	cmd := exec.CommandContext(t.Context(), "env", "--default-signal=PIPE", "PATH="+bin+":"+os.Getenv("PATH"), rgitBin, "diff") //nolint:gosec // e2e invokes the test-built binary with fixed arguments
+	cmd.Dir = repo
+	o, err := cmd.CombinedOutput()
+	qt.Assert(t, qt.IsNil(err), qt.Commentf("%s", o))
+	b, err := os.ReadFile(out)
+	qt.Assert(t, qt.IsNil(err))
+	mask, err := strconv.ParseUint(strings.TrimSpace(strings.TrimPrefix(string(b), "SigIgn:")), 16, 64)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.Equals(mask&(1<<(syscall.SIGPIPE-1)), 0))
 }
