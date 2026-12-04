@@ -1,6 +1,9 @@
 package resolve
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // TestIsStructuredData pins the guard `rgit commit FILE:SYMBOL` applies before
 // staging: the grammars whose spliced extent may disagree with their own
@@ -48,5 +51,21 @@ func TestGatedTag_UnknownExtension(t *testing.T) {
 
 	if tag, ok := GatedTag(".rb"); ok {
 		t.Errorf("GatedTag(\".rb\") = (%q, true); want ok=false", tag)
+	}
+}
+
+func TestResolve_ParenthesisedKeyBeatsReceiverRewrite(t *testing.T) {
+	t.Parallel()
+	lang, ok := ForExtension(".json")
+	if !ok {
+		t.Fatal(".json is not registered")
+	}
+	src := []byte("{\n  \"(a)\": 1,\n  \"a\": 2\n}\n")
+	res, err := Resolve(lang, src, "(a)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(src[res.Extent.Start:res.Extent.End]); !strings.Contains(got, `"(a)"`) {
+		t.Errorf("(a) extent = %q; want the \"(a)\" key", got)
 	}
 }

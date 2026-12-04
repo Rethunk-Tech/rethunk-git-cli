@@ -334,7 +334,13 @@ func rawHeadingFallback(anchor string) (string, bool) {
 // the caller should use: AnchorAmbiguous when a bare name matches more than
 // one symbol, AnchorUnresolvable otherwise.
 func (idx *index) resolve(anchor string) (*Symbol, error) {
-	anchor = normalizeAnchorInput(anchor)
+	// A declared name wins over the receiver rewrite: a JSON key "(a)" is not
+	// the receiver spelling of "a".
+	_, rawQualified := idx.byQualified[anchor]
+	_, rawBare := idx.byBare[anchor]
+	if !rawQualified && !rawBare {
+		anchor = normalizeAnchorInput(anchor)
+	}
 
 	if s, ok := idx.byQualified[anchor]; ok {
 		return s, nil
