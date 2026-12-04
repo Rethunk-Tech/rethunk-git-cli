@@ -1389,3 +1389,41 @@ func TestResetCommand(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+// TestNew_DisablesCredentialPromptWithoutTerminal pins the USAGE.md promise:
+// with stdin not a terminal, git runs with GIT_TERMINAL_PROMPT=0 unless the
+// caller set the variable.
+func TestNew_DisablesCredentialPromptWithoutTerminal(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		set  *string
+		want string
+	}{
+		{name: "unset", want: "0"},
+		{name: "caller value kept", set: new("1"), want: "1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("GIT_TERMINAL_PROMPT", "")
+			if tc.set != nil {
+				t.Setenv("GIT_TERMINAL_PROMPT", *tc.set)
+			} else if err := os.Unsetenv("GIT_TERMINAL_PROMPT"); err != nil {
+				t.Fatal(err)
+			}
+			log := filepath.Join(t.TempDir(), "env.log")
+			t.Setenv("PATH", gittest.GitShim(t, `printf '%s\n' "${GIT_TERMINAL_PROMPT-unset}" >> '`+log+`'`))
+			dir, repo := gittest.New(t.Context(), t)
+			_ = dir
+			if _, err := repo.IgnoreCase(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := os.ReadFile(log)
+			if err != nil {
+				t.Fatal(err)
+			}
+			lines := strings.Fields(string(raw))
+			if len(lines) == 0 || lines[len(lines)-1] != tc.want {
+				t.Errorf("git saw GIT_TERMINAL_PROMPT=%v; want last %q", lines, tc.want)
+			}
+		})
+	}
+}
