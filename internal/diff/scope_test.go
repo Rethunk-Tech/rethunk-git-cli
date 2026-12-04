@@ -275,12 +275,13 @@ func TestContentSideRead_UnmergedFallsBackToWorktree(t *testing.T) {
 func TestExtractRangeToken_DetectsRangeNotAPath(t *testing.T) {
 	t.Parallel()
 	dir, repo := gittest.New(t.Context(), t)
-	checker := &cli.GitPathChecker{Root: dir, Repo: repo}
+	// ExtractRangeToken appends to the checker's ExtraRevs, so each parallel subtest takes its own.
+	checker := func() *cli.GitPathChecker { return &cli.GitPathChecker{Root: dir, Repo: repo} }
 	ctx := t.Context()
 
 	t.Run("range token pulled out, non-range args left in rest", func(t *testing.T) {
 		t.Parallel()
-		token, rest, err := ExtractRangeToken(ctx, []string{"a.go", "HEAD..HEAD~1"}, checker)
+		token, rest, err := ExtractRangeToken(ctx, []string{"a.go", "HEAD..HEAD~1"}, checker())
 		if err != nil {
 			t.Fatalf("ExtractRangeToken: %v", err)
 		}
@@ -298,7 +299,7 @@ func TestExtractRangeToken_DetectsRangeNotAPath(t *testing.T) {
 	t.Run("-- stops the range scan", func(t *testing.T) {
 		t.Parallel()
 		args := []string{"a.go", "--", "HEAD..HEAD~1"}
-		token, rest, err := ExtractRangeToken(ctx, args, checker)
+		token, rest, err := ExtractRangeToken(ctx, args, checker())
 		if err != nil {
 			t.Fatalf("ExtractRangeToken: %v", err)
 		}
@@ -316,7 +317,7 @@ func TestExtractRangeToken_DetectsRangeNotAPath(t *testing.T) {
 	// one.
 	t.Run("multiple range-shaped arguments is an error", func(t *testing.T) {
 		t.Parallel()
-		_, _, err := ExtractRangeToken(ctx, []string{"main..feature", "HEAD..HEAD~1"}, checker)
+		_, _, err := ExtractRangeToken(ctx, []string{"main..feature", "HEAD..HEAD~1"}, checker())
 		want := `multiple revision-range-shaped arguments given: "main..feature" and "HEAD..HEAD~1"`
 		if err == nil || err.Error() != want {
 			t.Errorf("err = %v; want %q", err, want)
