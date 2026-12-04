@@ -332,7 +332,7 @@ func writeDiffJSON(w io.Writer, porcelain string) error {
 				return fmt.Errorf("malformed diff record %q", line)
 			}
 			rows = append(rows, diffJSONRow{
-				File:    fields[0],
+				File:    diffpkg.UnquotePath(fields[0]),
 				Symbol:  fields[1],
 				Status:  fields[2],
 				Added:   fields[3],

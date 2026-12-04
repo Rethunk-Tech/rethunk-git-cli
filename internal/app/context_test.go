@@ -554,3 +554,28 @@ func TestRun_ContextBriefOnUnbornRepoKeepsTheBRecord(t *testing.T) {
 	qt.Assert(t, qt.StringContains(jsonOut, `"untracked": "1"`))
 	qt.Assert(t, qt.StringContains(jsonOut, `"dirty": "0"`))
 }
+
+// A path holding a tab or newline must not break the record streams, and the
+// JSON forms carry the real path.
+func TestRun_JSONHandlesTabAndNewlineInPath(t *testing.T) {
+	t.Parallel()
+	dir := tempRepo(t)
+	for _, name := range []string{"a\tb.go", "n\nl.go"} {
+		writeAppFile(t, dir, name, "package a\n\nfunc A() {}\n")
+		for _, cmd := range []string{"diff", "context"} {
+			stdout, stderr, code := runApp(t, "-C", dir, cmd, "--json")
+			qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s stderr: %s", cmd, stderr))
+			var got struct {
+				Diffs   []map[string]string `json:"diffs"`
+				Records []map[string]string `json:"records"`
+			}
+			qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(stdout), &got)))
+			found := false
+			for _, r := range append(got.Diffs, got.Records...) {
+				found = found || r["file"] == name
+			}
+			qt.Assert(t, qt.IsTrue(found), qt.Commentf("%s: %q not in %s", cmd, name, stdout))
+		}
+		qt.Assert(t, qt.IsNil(os.Remove(filepath.Join(dir, name))))
+	}
+}

@@ -451,7 +451,7 @@ func contextRecord(line string) (map[string]string, error) {
 		if len(fields) != 6 {
 			return nil, fmt.Errorf("f record has %d fields", len(fields))
 		}
-		rec["file"] = fields[1]
+		rec["file"] = diffpkg.UnquotePath(fields[1])
 		rec["symbol"] = fields[2]
 		rec["status"] = fields[3]
 		rec["added"] = fields[4]
@@ -460,7 +460,7 @@ func contextRecord(line string) (map[string]string, error) {
 		if len(fields) != 3 {
 			return nil, fmt.Errorf("t record has %d fields", len(fields))
 		}
-		rec["file"] = fields[1]
+		rec["file"] = diffpkg.UnquotePath(fields[1])
 		rec["where"] = fields[2]
 	case "C":
 		if len(fields) < 3 {
@@ -551,7 +551,7 @@ func stageRecords(report *diffpkg.Report, staged, unstaged []string) []string {
 		case inUnstaged:
 			where = "unstaged"
 		}
-		out = append(out, fmt.Sprintf("T\t%s\t%s\n", f.Path, where))
+		out = append(out, fmt.Sprintf("T\t%s\t%s\n", diffpkg.QuotePath(f.Path), where))
 	}
 	return out
 }
