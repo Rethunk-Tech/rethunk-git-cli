@@ -94,11 +94,11 @@ jobs:
       # publishing binaries without the tarball SHA256SUMS promises.
       - name: verify completions and man page tarball
         run: |
-          tar -tzf dist/rgit-completions-man.tar.gz | grep -qx rgit.bash
-          tar -tzf dist/rgit-completions-man.tar.gz | grep -qx _rgit
-          tar -tzf dist/rgit-completions-man.tar.gz | grep -qx rgit.fish
-          tar -tzf dist/rgit-completions-man.tar.gz | grep -qx rgit.ps1
-          tar -tzf dist/rgit-completions-man.tar.gz | grep -qx rgit.1
+          grep -qx rgit.bash <<<"$(tar -tzf dist/rgit-completions-man.tar.gz)"
+          grep -qx _rgit <<<"$(tar -tzf dist/rgit-completions-man.tar.gz)"
+          grep -qx rgit.fish <<<"$(tar -tzf dist/rgit-completions-man.tar.gz)"
+          grep -qx rgit.ps1 <<<"$(tar -tzf dist/rgit-completions-man.tar.gz)"
+          grep -qx rgit.1 <<<"$(tar -tzf dist/rgit-completions-man.tar.gz)"
           grep -q ' rgit-completions-man.tar.gz$' dist/SHA256SUMS
 
       # Fail loudly rather than publishing a release whose binaries quietly
@@ -108,7 +108,7 @@ jobs:
           bin=$(find dist -name '*-linux-amd64' -type f)
           chmod +x "$bin"
           "$bin" --version
-          "$bin" languages | grep -q '^sql' || {
+          grep -q '^sql' <<<"$("$bin" languages)" || {
             echo "::error::release artifact has no sql grammar"; exit 1;
           }
 
@@ -143,8 +143,9 @@ jobs:
           chmod +x "$work/rgit"
           docker run --rm --platform=linux/arm64 -v "$work:/artifact:ro" "$DEBIAN_BOOKWORM_SLIM" \
             /artifact/rgit --version
-          docker run --rm --platform=linux/arm64 -v "$work:/artifact:ro" "$DEBIAN_BOOKWORM_SLIM" \
-            /artifact/rgit languages | grep -q '^sql' || {
+          langs=$(docker run --rm --platform=linux/arm64 -v "$work:/artifact:ro" "$DEBIAN_BOOKWORM_SLIM" \
+            /artifact/rgit languages)
+          grep -q '^sql' <<<"$langs" || {
             echo "::error::release artifact has no sql grammar"; exit 1;
           }
 
@@ -174,7 +175,7 @@ jobs:
         run: |
           bin=$(find dist -name '*-windows-amd64.exe' -type f)
           wine "$bin" --version
-          wine "$bin" languages | grep -q '^sql' || {
+          grep -q '^sql' <<<"$(wine "$bin" languages)" || {
             echo "::error::release artifact has no sql grammar"; exit 1;
           }
 
