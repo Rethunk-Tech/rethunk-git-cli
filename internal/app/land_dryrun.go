@@ -65,7 +65,7 @@ func dryRunRepo(r string, d landDeps) landDryRunRepo {
 	if !ok {
 		return skip("cannot determine default branch")
 	}
-	if why, _, _ := landPreconditions(repo, def, d); why != "" {
+	if why, _ := landPreconditions(repo, def, d); why != "" {
 		return skip(why)
 	}
 	log, err := d.git.run(repo, "log", "--format=%h %s", "@{u}..HEAD")
