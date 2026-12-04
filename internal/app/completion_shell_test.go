@@ -29,7 +29,7 @@ func runCompletionShell(t *testing.T, shell, script, body string) string {
 	}
 	full := strings.NewReplacer("@SCRIPT@", scriptPath, "@REPO@", repo).Replace(body)
 	cmd := exec.CommandContext(t.Context(), path, "-c", full) //nolint:gosec // fixed shell binary, test-built script
-	cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	cmd.Env = append(os.Environ(), "HOME="+dir, "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%s: %v\n%s", shell, err, out)
@@ -43,6 +43,8 @@ func TestBashCompletion_SymbolAfterReadlineSplitsAtColon(t *testing.T) {
 		{"split word, -C", "rgit -C @REPO@ show a.go : B", "6", "Bar Baz"},
 		{"split at the colon, -C", "rgit -C @REPO@ show a.go :", "5", "Bar Baz"},
 		{"unsplit word, -C", "rgit -C @REPO@ show a.go:B", "4", "a.go:Bar a.go:Baz"},
+		{"tilde, -C", "rgit -C '~/repo' show a.go:B", "4", "a.go:Bar a.go:Baz"},
+		{"quoted, -C", "rgit -C \"'@REPO@'\" show a.go:B", "4", "a.go:Bar a.go:Baz"},
 	} {
 		got := runCompletionShell(t, "bash", bashCompletionScript,
 			". @SCRIPT@; COMP_WORDS=("+tc.words+"); COMP_CWORD="+tc.cword+"; _rgit_completion; echo \"${COMPREPLY[*]}\"")
@@ -54,18 +56,22 @@ func TestBashCompletion_SymbolAfterReadlineSplitsAtColon(t *testing.T) {
 
 func TestZshCompletion_SymbolHonoursDashC(t *testing.T) {
 	t.Parallel()
-	got := runCompletionShell(t, "zsh", zshCompletionScript,
-		"compadd() { print -r -- \"$@\" }; . @SCRIPT@; words=(rgit -C @REPO@ show a.go:B); CURRENT=5; _rgit")
-	if !strings.Contains(got, "Bar Baz") {
-		t.Errorf("zsh offered %q; want the stand-in's symbols", got)
+	for _, dir := range []string{"@REPO@", "'~/repo'", "\"'@REPO@'\""} {
+		got := runCompletionShell(t, "zsh", zshCompletionScript,
+			"compadd() { print -r -- \"$@\" }; . @SCRIPT@; words=(rgit -C "+dir+" show a.go:B); CURRENT=5; _rgit")
+		if !strings.Contains(got, "Bar Baz") {
+			t.Errorf("zsh -C %s offered %q; want the stand-in's symbols", dir, got)
+		}
 	}
 }
 
 func TestFishCompletion_SymbolHonoursDashC(t *testing.T) {
 	t.Parallel()
-	got := runCompletionShell(t, "fish", fishCompletionScript,
-		"source @SCRIPT@; function commandline; if test \"$argv[1]\" = -opc; printf '%s\\n' rgit -C @REPO@ show; else; echo a.go:B; end; end; __rgit_complete")
-	if got != "a.go:Bar\na.go:Baz" {
-		t.Errorf("fish offered %q; want a.go:Bar and a.go:Baz", got)
+	for _, dir := range []string{"@REPO@", "'~/repo'", "\"'@REPO@'\""} {
+		got := runCompletionShell(t, "fish", fishCompletionScript,
+			"source @SCRIPT@; function commandline; if test \"$argv[1]\" = -opc; printf '%s\\n' rgit -C "+dir+" show; else; echo a.go:B; end; end; __rgit_complete")
+		if got != "a.go:Bar\na.go:Baz" {
+			t.Errorf("fish -C %s offered %q; want a.go:Bar and a.go:Baz", dir, got)
+		}
 	}
 }

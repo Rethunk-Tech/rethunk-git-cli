@@ -164,24 +164,35 @@ _rgit_land_flags="` + rgitLandFlags + `"
 
 # Symbol candidates come from rgit symbols FILE (commit uses --for-commit).
 _rgit_symbols() {
+    local file="$1" cmd="$2" d
     local -a c=()
-    [[ -n "$3" ]] && c=(-C "$3")
-    if [[ "$2" == "commit" ]]; then
-        rgit "${c[@]}" symbols --for-commit "$1" 2>/dev/null
+    shift 2
+    for d in "$@"; do c+=(-C "$d"); done
+    if [[ "$cmd" == "commit" ]]; then
+        rgit "${c[@]}" symbols --for-commit "$file" 2>/dev/null
     else
-        rgit "${c[@]}" symbols "$1" 2>/dev/null
+        rgit "${c[@]}" symbols "$file" 2>/dev/null
     fi
 }
 
 _rgit_completion() {
-    local cur cmd i cdir=""
+    local cur cmd i d
+    local -a cdirs=()
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
 
     # The global "-C <path>" options sit before the command, so the command
     # is not at a fixed index -- walk past each pair to find it.
     i=1
-    while [[ "${COMP_WORDS[i]}" == "-C" ]]; do cdir="${COMP_WORDS[i+1]}"; i=$((i+2)); done
+    # The words are as typed: drop one layer of quotes and expand a leading ~,
+    # as the shell will before rgit sees the path.
+    while [[ "${COMP_WORDS[i]}" == "-C" ]]; do
+        d="${COMP_WORDS[i+1]}"
+        case "$d" in \"*\"|\'*\') d="${d:1:${#d}-2}" ;; esac
+        d="${d//\\ / }"
+        cdirs+=("${d/#\~/$HOME}")
+        i=$((i+2))
+    done
     cmd="${COMP_WORDS[i]}"
 
     if [[ $COMP_CWORD -le $i ]]; then
@@ -243,9 +254,9 @@ _rgit_completion() {
         case "$cmd" in
             diff|commit|show|blame|log)
                 if (( bare )); then
-                    COMPREPLY=( $(compgen -W "$(_rgit_symbols "$file" "$cmd" "$cdir")" -- "$symprefix") )
+                    COMPREPLY=( $(compgen -W "$(_rgit_symbols "$file" "$cmd" "${cdirs[@]}")" -- "$symprefix") )
                 else
-                    COMPREPLY=( $(compgen -P "${file}:" -W "$(_rgit_symbols "$file" "$cmd" "$cdir")" -- "$symprefix") )
+                    COMPREPLY=( $(compgen -P "${file}:" -W "$(_rgit_symbols "$file" "$cmd" "${cdirs[@]}")" -- "$symprefix") )
                 fi
                 return 0
                 ;;
@@ -284,23 +295,26 @@ _rgit_land_flags=(` + rgitLandFlags + `)
 
 # Symbol candidates come from rgit symbols FILE (commit uses --for-commit).
 _rgit_symbols() {
+    local file="$1" cmd="$2" d
     local -a c=()
-    [[ -n "$3" ]] && c=(-C "$3")
-    if [[ "$2" == "commit" ]]; then
-        rgit "${c[@]}" symbols --for-commit "$1" 2>/dev/null
+    shift 2
+    for d in "$@"; do c+=(-C "$d"); done
+    if [[ "$cmd" == "commit" ]]; then
+        rgit "${c[@]}" symbols --for-commit "$file" 2>/dev/null
     else
-        rgit "${c[@]}" symbols "$1" 2>/dev/null
+        rgit "${c[@]}" symbols "$file" 2>/dev/null
     fi
 }
 
 _rgit() {
-    local cur cmd cdir=""
+    local cur cmd d
+    local -a cdirs=()
     local -i i
     cur="${words[CURRENT]}"
 
     # Same walk past the global "-C <path>" options as the bash script's.
     i=2
-    while [[ "${words[i]}" == "-C" ]]; do cdir="${words[i+1]}"; (( i += 2 )); done
+    while [[ "${words[i]}" == "-C" ]]; do d="${(Q)words[i+1]}"; cdirs+=("${d/#\~/$HOME}"); (( i += 2 )); done
     cmd="${words[i]}"
 
     if (( CURRENT <= i )); then
@@ -351,7 +365,7 @@ _rgit() {
             diff|commit|show|blame|log)
                 local file="${cur%:*}"
                 local out
-                out="$(_rgit_symbols "$file" "$cmd" "$cdir")"
+                out="$(_rgit_symbols "$file" "$cmd" "${cdirs[@]}")"
                 # Splitting "" with (f) still yields one empty element, not
                 # zero -- guard it, or a file with no candidates offers a
                 # bare "FILE:". Narrowing candidates against what's already
@@ -407,7 +421,9 @@ function __rgit_land_flags; string split ' ' -- '` + rgitLandFlags + `'; end
 # Symbol candidates come from rgit symbols FILE (commit uses --for-commit).
 function __rgit_symbols
     set -l c
-    test -n "$argv[3]"; and set c -C "$argv[3]"
+    for d in $argv[3..-1]
+        set c $c -C "$d"
+    end
     if test "$argv[2]" = commit
         rgit $c symbols --for-commit "$argv[1]" 2>/dev/null
     else
@@ -426,9 +442,9 @@ function __rgit_complete
     set -l cur (commandline -ct)
 
     set -l i 2
-    set -l cdir
+    set -l cdirs
     while test $i -le (count $tokens); and test "$tokens[$i]" = "-C"; and test (count $tokens) -ge (math $i + 1)
-        set cdir $tokens[(math $i + 1)]
+        set cdirs $cdirs (string replace -r -- '^~' "$HOME" (string unescape -- $tokens[(math $i + 1)]))
         set i (math $i + 2)
     end
 
@@ -492,7 +508,7 @@ function __rgit_complete
     # bash and zsh scripts' own restriction.
     if string match -q -- '*:*' $cur; and contains $cmd diff commit show blame log
         set -l file (string split -m1 -r ':' -- $cur)[1]
-        for s in (__rgit_symbols "$file" "$cmd" "$cdir")
+        for s in (__rgit_symbols "$file" "$cmd" $cdirs)
             printf '%s:%s\n' $file $s
         end
         return
