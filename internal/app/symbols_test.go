@@ -52,6 +52,17 @@ func TestRun_SymbolsUnsupportedLanguage(t *testing.T) {
 	}
 }
 
+func TestRun_SymbolsRefusesBinaryFile(t *testing.T) {
+	t.Parallel()
+	dir := tempRepo(t)
+	writeAppFile(t, dir, "nul.go", "package a\n\nfunc A() {}\x00\n")
+
+	stdout, stderr, code := runApp(t, "-C", dir, "symbols", "nul.go")
+	if code != exitcode.SpecialPathRefused || stdout != "" {
+		t.Fatalf("symbols nul.go = %d, %q, %q; want exit %d and no listing", code, stdout, stderr, exitcode.SpecialPathRefused)
+	}
+}
+
 func TestRunSymbolsListsCleanWorktreeDeclarations(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()

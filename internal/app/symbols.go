@@ -12,6 +12,7 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/exitcode"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/gitx"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/resolve"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/util"
 )
 
 const symbolsHelp = `usage: rgit symbols [--for-commit] [--with-lines] [--with-filename] [--limit N] [--match REGEX] [--porcelain | --json] <file>... (parsers: use --porcelain for NUL-terminated records)
@@ -324,6 +325,11 @@ func symbolLines(ctx context.Context, root, prefix string, repo *gitx.Repo, igno
 			fmt.Fprintf(stderr, "rgit: cannot read %q: %v\n", positional, err)
 			return nil, exitcode.GitFailure
 		}
+	}
+
+	if util.LooksBinary(src) {
+		fmt.Fprintf(stderr, "rgit: %q is binary; no symbols to list\n", positional)
+		return nil, exitcode.SpecialPathRefused
 	}
 
 	lang, ok, _, err := resolve.LanguageForPathFolding(root, path, ignoreCase, func() ([]byte, bool, error) {
