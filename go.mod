@@ -39,4 +39,4 @@ require (
 // v0.63.5's binding test imports this path. No module publishes it.
 replace github.com/tree-sitter/tree-sitter-zsh => ./internal/resolve/third_party/tree-sitter-zsh
 
-replace github.com/tree-sitter/go-tree-sitter => ./third_party/go-tree-sitter
+replace github.com/tree-sitter/go-tree-sitter => ./internal/resolve/third_party/go-tree-sitter
