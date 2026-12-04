@@ -4000,7 +4000,7 @@ func TestExecGit_DisablesCredentialPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	hasPrePushHook(t.Context(), dir)
-	raw, err := os.ReadFile(log)
+	raw, err := os.ReadFile(log) //nolint:gosec // log is under the test's temp dir
 	if err != nil {
 		t.Fatal(err)
 	}

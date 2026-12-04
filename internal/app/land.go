@@ -2134,10 +2134,9 @@ func slugFromOrigin(origin string) string {
 			host = host[at+1:]
 		}
 		host, _, _ = strings.Cut(host, ":")
-	} else if at := strings.Index(slug, "@"); at >= 0 {
+	} else if _, rest, ok := strings.Cut(slug, "@"); ok {
 		// scp-like git@host:owner/repo
-		var ok bool
-		if host, path, ok = strings.Cut(slug[at+1:], ":"); !ok {
+		if host, path, ok = strings.Cut(rest, ":"); !ok {
 			return ""
 		}
 	}

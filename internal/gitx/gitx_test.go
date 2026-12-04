@@ -1416,7 +1416,7 @@ func TestNew_DisablesCredentialPromptWithoutTerminal(t *testing.T) {
 			if _, err := repo.IgnoreCase(t.Context()); err != nil {
 				t.Fatal(err)
 			}
-			raw, err := os.ReadFile(log)
+			raw, err := os.ReadFile(log) //nolint:gosec // log is under the test's temp dir
 			if err != nil {
 				t.Fatal(err)
 			}

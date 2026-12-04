@@ -381,7 +381,7 @@ func hintRepoForTargets(ctx context.Context, stderr io.Writer, cmdName, dir stri
 		}
 		path, suffix := t, ""
 		if i := strings.LastIndexByte(t, ':'); i > 0 {
-			if _, err := os.Lstat(t); err != nil {
+			if _, err := os.Lstat(t); err != nil { //nolint:gosec,nolintlint // t is a target the user named; gosec's G703 taint pass flags it only on some runs
 				path, suffix = t[:i], t[i:]
 			}
 		}
@@ -390,7 +390,7 @@ func hintRepoForTargets(ctx context.Context, stderr io.Writer, cmdName, dir stri
 			return
 		}
 		probe, base := abs, ""
-		if info, err := os.Stat(abs); err != nil || !info.IsDir() {
+		if info, err := os.Stat(abs); err != nil || !info.IsDir() { //nolint:gosec,nolintlint // abs is a target the user named; gosec's G703 taint pass flags it only on some runs
 			probe, base = filepath.Dir(abs), filepath.Base(abs)
 		}
 		root, prefix, err := gitx.New(probe).RootAndPrefix(ctx)
