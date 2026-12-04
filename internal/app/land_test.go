@@ -1215,7 +1215,6 @@ func TestGHCLIPullRequestAndWorkflow(t *testing.T) {
 	if _, err := g.pullRequest("acme", "demo", 7); err == nil {
 		t.Error("pullRequest error not propagated")
 	}
-
 }
 
 func TestCacheHome(t *testing.T) {
@@ -1711,26 +1710,6 @@ func TestLandFlagsNeedValues(t *testing.T) {
 			t.Errorf("%s stderr = %q", flag, stderr.String())
 		}
 	}
-}
-
-type ghSeq struct {
-	infos []prInfo
-	i     int
-}
-
-func (g *ghSeq) branchRuleTypes(string, string) ([]string, error) { return nil, nil }
-func (g *ghSeq) squashMergeAllowed(string) (bool, error)          { return false, nil }
-func (g *ghSeq) mergeCommitAllowed(string) (bool, error)          { return false, nil }
-func (g *ghSeq) createPR(string, string, string) (string, error)  { return "", nil }
-func (g *ghSeq) mergePR(string, string, bool, string) error       { return nil }
-func (g *ghSeq) prNumber(string, string) (int, error)             { return 0, nil }
-func (g *ghSeq) pullRequest(string, string, int) (prInfo, error) {
-	if g.i >= len(g.infos) {
-		return g.infos[len(g.infos)-1], nil
-	}
-	info := g.infos[g.i]
-	g.i++
-	return info, nil
 }
 
 type fakeClock struct{ now time.Time }
