@@ -1526,7 +1526,7 @@ func TestCommit_ClosedStdoutReleasesPrivateIndex(t *testing.T) {
 	defer pw.Close() //nolint:errcheck // the child owns the write end's use
 
 	tmp := t.TempDir()
-	cmd := exec.CommandContext(t.Context(), rgitBin, "commit", "auth.go:A", "-m", "feat(auth): give A a real value") //nolint:gosec // e2e invokes the test-built binary directly with fixture CLI arguments
+	cmd := exec.CommandContext(t.Context(), rgitBin, "commit", "auth.go:A", "-m", "feat(auth): give A a real value")
 	cmd.Dir = repo
 	cmd.Stdout = pw
 	cmd.Env = append(os.Environ(), "TMPDIR="+tmp)

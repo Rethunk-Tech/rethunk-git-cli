@@ -1046,7 +1046,15 @@ type OnlyIndex struct {
 	// already staged in the real index. A whole-file target replaces the
 	// entry, as git commit --only does.
 	SymbolPaths map[string]bool
-	live       *os.File // flock held for the commit's life; the sweep skips a locked dir
+	live        *os.File // flock held for the commit's life; the sweep skips a locked dir
+}
+
+// SetSymbolPaths records the paths committed by symbol; nil-safe for a commit
+// with no private index.
+func (o *OnlyIndex) SetSymbolPaths(paths map[string]bool) {
+	if o != nil {
+		o.SymbolPaths = paths
+	}
 }
 
 // NewOnlyIndex seeds a private index from HEAD's tree, or the empty tree on

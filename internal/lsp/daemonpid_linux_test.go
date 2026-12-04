@@ -126,8 +126,8 @@ func TestDialSocket_HandshakeFailureStopsStrandedDaemon(t *testing.T) {
 		t.Error("dialSocket() degraded = false; want true after a handshake failure")
 	}
 
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
+	done := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(done) }()
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):

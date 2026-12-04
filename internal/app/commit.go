@@ -276,9 +276,7 @@ func runCommit(ctx context.Context, dir string, args []string, stdout, stderr io
 		return r.dryRunOutput(nil, false)
 	}
 
-	if only != nil {
-		only.SymbolPaths = symbolOnlyPaths(targetResults)
-	}
+	only.SetSymbolPaths(symbolOnlyPaths(targetResults))
 	opts, code := r.commitOptions(noEdit, only)
 	if code != exitcode.Success {
 		return code
