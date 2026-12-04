@@ -571,13 +571,17 @@ func resolveAnchorExtent(ctx context.Context, dir string, stderr io.Writer, open
 // (internal/synth/stage.go's plan.Ordinals, surfaced by runCommit) on any
 // other command that resolves a single explicit anchor -- blame, log, and
 // diff's --sym. Advisory only: never fails the command, matching commit's
-// own [warning] rather than an error. Fires only for an anchor whose own
-// text is ordinal-shaped ("Foo#2"), never for a bare or container-qualified
-// name that merely happened to resolve to the same symbol.
-func warnIfOrdinalAnchor(stderr io.Writer, file, anchorName string) {
-	if _, _, ok := resolve.ParseOrdinal(anchorName); ok {
-		fmt.Fprintf(stderr, "[warning] anchor '%s:%s' is positional; inserting a symbol above it repoints it -- qualify it where the language allows\n", file, anchorName)
+// own [warning] rather than an error. Fires only when the anchor
+// resolved by position (Resolution.IsOrdinal), so a declaration whose own name
+// ends in #N (an HTML div#1) stays quiet.
+func warnIfOrdinalAnchor(stderr io.Writer, file, anchorName string, res *resolve.Resolution) {
+	if res.IsOrdinal() {
+		warnOrdinalAnchor(stderr, file, anchorName)
 	}
+}
+
+func warnOrdinalAnchor(stderr io.Writer, file, anchorName string) {
+	fmt.Fprintf(stderr, "[warning] anchor '%s:%s' is positional; inserting a symbol above it repoints it -- qualify it where the language allows\n", file, anchorName)
 }
 
 // unsupportedLanguageHint returns a rebuild suggestion for ext when it is a

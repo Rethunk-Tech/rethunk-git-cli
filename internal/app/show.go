@@ -85,7 +85,7 @@ func runShow(ctx context.Context, dir string, args []string, stdout, stderr io.W
 		if code != exitcode.Success {
 			return code
 		}
-		warnIfOrdinalAnchor(stderr, file, anchorName)
+		warnIfOrdinalAnchor(stderr, file, anchorName, res)
 		ext := src[res.Extent.Start:res.Extent.End]
 		if followRename {
 			startRev := "HEAD"

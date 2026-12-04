@@ -412,7 +412,7 @@ func (p *Plan) planSymbol(fp *filePlan, t Target, named map[string]map[string]bo
 		named[fp.path] = map[string]bool{}
 	}
 	named[fp.path][t.Symbol.Anchor] = true
-	if isOrdinalAnchor(t.Symbol.Anchor) {
+	if fp.resolvesByPosition(t.Symbol.Anchor) {
 		p.Ordinals = append(p.Ordinals, fp.path+":"+t.Symbol.Anchor)
 	}
 	outcome := Staged
@@ -583,12 +583,19 @@ func (fp *filePlan) addPreamble(named map[string]bool) (pairs []autoOp) {
 	return pairs
 }
 
-// isOrdinalAnchor reports whether anchor uses docs/ANCHORS.md's positional
-// "Bare#N" form (n > 0, non-empty bare), delegating to resolve.ParseOrdinal,
-// the one parse of this shape.
-func isOrdinalAnchor(anchor string) bool {
-	_, _, ok := resolve.ParseOrdinal(anchor)
-	return ok
+// resolvesByPosition reports whether anchor resolved through a positional
+// Bare#N suffix on either side, not by a declaration whose own name ends in
+// #N (an HTML tag#id).
+func (fp *filePlan) resolvesByPosition(anchor string) bool {
+	for _, f := range []*resolve.File{fp.workFile, fp.headFile} {
+		if f == nil {
+			continue
+		}
+		if res, err := f.Resolve(anchor); err == nil && res.IsOrdinal() {
+			return true
+		}
+	}
+	return false
 }
 
 // openFilePlanFrom performs every pure read a file's anchors need before any

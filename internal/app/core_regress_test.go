@@ -134,6 +134,12 @@ func TestRun_HTMLIDAnchorIsNotAnOrdinal(t *testing.T) {
 	_, stderr, code := runApp(t, "-C", dir, "commit", "-m", "fix: one", "p.html:div#1")
 	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr: %s", stderr))
 	qt.Assert(t, qt.StringContains(gitOut(t, dir, "show", "HEAD:p.html"), "uno"))
+	qt.Assert(t, qt.Not(qt.StringContains(stderr, "positional")))
+	writeAppFile(t, dir, "p.html", "<div id=\"1\">dos</div>\n<div id=\"2\">two</div>\n")
+	for _, args := range [][]string{{"diff", "--sym", "p.html:div#1"}, {"show", "p.html:div#1"}, {"blame", "p.html:div#1"}} {
+		_, stderr, _ := runApp(t, append([]string{"-C", dir}, args...)...)
+		qt.Assert(t, qt.Not(qt.StringContains(stderr, "positional")), qt.Commentf("%v: %s", args, stderr))
+	}
 }
 
 // A member inserted after a blank line in an indented container keeps that blank line.

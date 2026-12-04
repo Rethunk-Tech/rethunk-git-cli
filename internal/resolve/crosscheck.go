@@ -408,11 +408,7 @@ func implTypeOf(container string) string {
 // suffix is the ordinal. ok=false means no such suffix (no "#", empty bare,
 // or a non-positive / non-integer tail) -- bare/n are meaningless then.
 //
-// Exported so internal/synth's own ordinal check (stage.go's
-// isOrdinalAnchor) can share this one parse instead of maintaining a
-// second copy with its own, slightly different rules -- the divergence
-// this replaces: isOrdinalAnchor required n > 0 and a non-empty bare name,
-// matchLSPSymbol's own former splitOrdinal checked neither.
+// Text-only: whether the anchor resolved by position is Resolution.IsOrdinal.
 func ParseOrdinal(anchor string) (bare string, n int, ok bool) {
 	i := strings.LastIndexByte(anchor, '#')
 	if i <= 0 {

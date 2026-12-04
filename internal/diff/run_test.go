@@ -191,8 +191,8 @@ func TestValidateSym_PrefersNewSideThenFallsBackToOld(t *testing.T) {
 	// canonical spelling since "existing" is already canonical.
 	if name, err := validateSym(ctx, repo, dir, scope, SymRef{File: "b.py", Name: "existing"}); err != nil {
 		t.Errorf("worktree resolution: %v", err)
-	} else if name != "existing" {
-		t.Errorf("canonical anchor = %q; want %q", name, "existing")
+	} else if name.Anchor != "existing" {
+		t.Errorf("canonical anchor = %q; want %q", name.Anchor, "existing")
 	}
 
 	// Delete the worktree file but keep it in HEAD: New has nothing, Old
@@ -254,8 +254,8 @@ func TestRun_ExtensionlessShebangEnumeratesSymbols(t *testing.T) {
 	if err != nil {
 		t.Fatalf("validateSym(%q): %v", got.Rows[0].Symbol, err)
 	}
-	if canonical != "foo" {
-		t.Errorf("canonical anchor = %q; want %q", canonical, "foo")
+	if canonical.Anchor != "foo" {
+		t.Errorf("canonical anchor = %q; want %q", canonical.Anchor, "foo")
 	}
 
 	// A deleted extensionless script has no worktree copy left to peek, so the

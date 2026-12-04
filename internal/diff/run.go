@@ -27,7 +27,7 @@ func Run(ctx context.Context, repo *gitx.Repo, root string, opts Options) (*Repo
 		return nil, err
 	}
 
-	canonicalSyms, err := validateSyms(ctx, repo, root, scope, opts.Syms)
+	canonicalSyms, ordinals, err := validateSyms(ctx, repo, root, scope, opts.Syms)
 	if err != nil {
 		return nil, err
 	}
@@ -58,7 +58,7 @@ func Run(ctx context.Context, repo *gitx.Repo, root string, opts Options) (*Repo
 		return nil, err
 	}
 
-	report := &Report{}
+	report := &Report{Ordinals: ordinals}
 	if opts.Patch {
 		// Same scope.NumstatArgs + pathspecs DiffNumstat above just used, so
 		// the patch body is guaranteed to cover the identical comparison and
@@ -528,31 +528,35 @@ func withPathspecs(args, pathspecs []string) []string {
 // has no opinion): a --file/bare-pathspec naming a file that does not exist
 // keeps matching plain `git diff -- nosuch.py`'s own silent exit 0
 // (AGENTS.md's one invariant).
-func validateSyms(ctx context.Context, repo *gitx.Repo, root string, scope Scope, syms []SymRef) ([]SymRef, error) {
+func validateSyms(ctx context.Context, repo *gitx.Repo, root string, scope Scope, syms []SymRef) ([]SymRef, []SymRef, error) {
 	canonical := make([]SymRef, len(syms))
+	var ordinals []SymRef
 	for i, s := range syms {
-		name, err := validateSym(ctx, repo, root, scope, s)
+		res, err := validateSym(ctx, repo, root, scope, s)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		canonical[i] = SymRef{File: s.File, Name: name}
+		canonical[i] = SymRef{File: s.File, Name: res.Anchor}
+		if res.IsOrdinal() {
+			ordinals = append(ordinals, s)
+		}
 	}
-	return canonical, nil
+	return canonical, ordinals, nil
 }
 
 // validateSym resolves one anchor against whichever side of scope actually
 // has the file, preferring New (the side a caller is normally asking "what
 // changed" about) and falling back to Old for an anchor that only exists on
-// a since-deleted side, and returns the canonical anchor it resolved to. A
+// a since-deleted side, and returns its resolution. A
 // file present on neither side reads the same as an empty source: resolving
 // any name against it fails exactly the way a real but absent symbol would,
 // with the identical "unresolved" message rgit commit already produces for
 // the same anchor (internal/resolve.ResolveError), so a missing file and a
 // missing symbol need no separate message shape.
-func validateSym(ctx context.Context, repo *gitx.Repo, root string, scope Scope, s SymRef) (string, error) {
+func validateSym(ctx context.Context, repo *gitx.Repo, root string, scope Scope, s SymRef) (*resolve.Resolution, error) {
 	ignoreCase, err := repo.IgnoreCase(ctx)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
 	// Same shared shebang fallback as buildFileReport: a --sym anchor
@@ -561,7 +565,7 @@ func validateSym(ctx context.Context, repo *gitx.Repo, root string, scope Scope,
 		return repo.CatFileSample(ctx, "HEAD", s.File, resolve.ShebangPeekBytes)
 	})
 	if langErr != nil {
-		return "", langErr
+		return nil, langErr
 	}
 	if !ok {
 		// No grammar to resolve against at all -- rgit commit's own exit 9
@@ -572,7 +576,7 @@ func validateSym(ctx context.Context, repo *gitx.Repo, root string, scope Scope,
 		// ResolveError.Anchor's bare name back against its own --sym list --
 		// the fragile lookup that broke whenever two files shared a bare
 		// symbol name (resolve.ResolveError's own doc comment).
-		return "", &resolve.ResolveError{Code: exitcode.UnsupportedLanguage, Anchor: s.Name, Path: s.File}
+		return nil, &resolve.ResolveError{Code: exitcode.UnsupportedLanguage, Anchor: s.Name, Path: s.File}
 	}
 
 	// Unbatched: this validates the (typically few) explicit --sym targets
@@ -589,12 +593,12 @@ func validateSym(ctx context.Context, repo *gitx.Repo, root string, scope Scope,
 	}
 	src, exists, err := readSrc(scope.New)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if !exists {
 		src, _, err = readSrc(scope.Old)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 	}
 
@@ -608,9 +612,9 @@ func validateSym(ctx context.Context, repo *gitx.Repo, root string, scope Scope,
 		if rerr, ok := errors.AsType[*resolve.ResolveError](err); ok {
 			rerr.Path = s.File
 		}
-		return "", err
+		return nil, err
 	}
-	return res.Anchor, nil
+	return res, nil
 }
 
 // applyFilters implements docs/USAGE.md's "--sym and --file filter output

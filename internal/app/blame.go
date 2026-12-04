@@ -97,7 +97,7 @@ func runBlame(ctx context.Context, dir string, args []string, stdout, stderr io.
 	if code != exitcode.Success {
 		return code
 	}
-	warnIfOrdinalAnchor(stderr, file, anchorName)
+	warnIfOrdinalAnchor(stderr, file, anchorName, res)
 
 	start, end := lineRange(src, res.Extent)
 

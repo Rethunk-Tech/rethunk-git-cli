@@ -111,6 +111,10 @@ type Report struct {
 	// saying so here (docs/CODES.md § Exit codes, exit 6).
 	Warnings []string
 
+	// Ordinals are the --sym anchors that resolved by position among
+	// same-named declarations, as typed.
+	Ordinals []SymRef
+
 	// TSOnly reports that at least one file had symbols to cross-check and
 	// no live language server was reached to check them, the same condition
 	// rgit commit announces via synth.Plan.TSOnly. It is deliberately not

@@ -290,7 +290,7 @@ func runLogAnchor(ctx context.Context, dir string, opened *openedRepo, args []st
 	if code != exitcode.Success {
 		return code
 	}
-	warnIfOrdinalAnchor(stderr, file, anchorName)
+	warnIfOrdinalAnchor(stderr, file, anchorName, res)
 
 	extra := logDateArgs(opts.since, opts.until, opts.maxCount, opts.maxCountSet, logFormatArgs(opts.patch, opts.porcelain || opts.asJSON))
 

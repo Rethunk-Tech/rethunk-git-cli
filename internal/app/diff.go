@@ -110,8 +110,8 @@ func runDiff(ctx context.Context, dir string, args []string, stdout, stderr io.W
 	// diffpkg.Run above already resolved every entry in allSyms successfully
 	// (a failure returned above instead), so any that is ordinal-shaped is
 	// commit's own advisory, surfaced here too rather than only at stage time.
-	for _, s := range opts.Syms {
-		warnIfOrdinalAnchor(stderr, s.File, s.Name)
+	for _, s := range report.Ordinals {
+		warnOrdinalAnchor(stderr, s.File, s.Name)
 	}
 
 	dirty := report.Dirty()
