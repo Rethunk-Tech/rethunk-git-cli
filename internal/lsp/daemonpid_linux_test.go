@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -10,6 +11,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/lsptest"
 )
 
 // standInSpec launches sh as a stand-in daemon whose argv names sockPath,
@@ -98,5 +101,36 @@ func TestStopStrandedDaemon_RecycledPIDIsLeftAlone(t *testing.T) {
 	}
 	if _, err := os.Stat(pidPath(sockPath)); !os.IsNotExist(err) {
 		t.Errorf("pidfile = %v; want removed", err)
+	}
+}
+
+// A handshake that fails on the managed socket stops the daemon behind it,
+// not only the socket file.
+func TestDialSocket_HandshakeFailureStopsStrandedDaemon(t *testing.T) {
+	// cannot Parallel because t.Setenv("XDG_RUNTIME_DIR", ...) below
+	t.Setenv("XDG_RUNTIME_DIR", shortTempDir(t))
+	spec := standInSpec(false)
+	spec.name = "test-handshake-stop"
+
+	sockPath, ok := defaultSocketPath(spec.name)
+	if !ok {
+		t.Fatal("defaultSocketPath() ok = false; want true for a fresh, owned temp dir")
+	}
+	lsptest.Listen(t, sockPath, lsptest.HangUp)
+	cmd := startStandIn(t, spec, sockPath)
+	writePIDFile(sockPath, cmd.Process.Pid)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	if _, degraded := dialSocket(ctx, spec, t.TempDir()); !degraded {
+		t.Error("dialSocket() degraded = false; want true after a handshake failure")
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("daemon behind the failed handshake is still running")
 	}
 }
