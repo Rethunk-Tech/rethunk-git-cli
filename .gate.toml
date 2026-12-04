@@ -29,7 +29,7 @@ env = { GOFLAGS = "-race" }
 [gates.xcheck]
 timeout = "5m"
 needs = ["build"]
-run = "go vet -tags rgit_xcheck ./cmd/xcheck/..."
+run = "go vet -tags rgit_xcheck ./cmd/xcheck/... && go test -tags rgit_xcheck ./cmd/xcheck/..."
 
 # CI cross-compiles in its own job with zig installed; the unit lane has no zig.
 [gates.cross]
