@@ -262,3 +262,31 @@ func TestRun_NewFileRowsAgreeBetweenDiffAndDryRun(t *testing.T) {
 	}
 	qt.Assert(t, qt.Equals(got, n[3]+"\t"+n[4]))
 }
+
+// A positional anchor warns when it resolved by position in HEAD only (the
+// worktree no longer has that declaration).
+func TestRun_PositionalWarningWhenOnlyHEADResolvesIt(t *testing.T) {
+	t.Parallel()
+	dir, _ := gittest.New(t.Context(), t)
+	writeAppFile(t, dir, "a.go", "package a\n\nvar x, y int\n\nfunc init() {\n\tx = 1\n}\n\nfunc init() {\n\ty = 2\n}\n")
+	gitOut(t, dir, "add", "a.go")
+	gitOut(t, dir, "commit", "-q", "-m", "chore: init")
+	writeAppFile(t, dir, "a.go", "package a\n\nvar x, y int\n\nfunc init() {\n\tx = 1\n}\n")
+	_, stderr, code := runApp(t, "-C", dir, "commit", "-m", "fix: drop init", "a.go:init#2")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr: %s", stderr))
+	qt.Assert(t, qt.StringContains(stderr, "positional"))
+}
+
+// symbols lists a deleted extensionless script from HEAD, language sniffed
+// from its shebang.
+func TestRun_SymbolsOfDeletedShebangScriptReadsHEAD(t *testing.T) {
+	t.Parallel()
+	dir, _ := gittest.New(t.Context(), t)
+	writeAppFile(t, dir, "tool", "#!/bin/sh\nhello() {\n\techo hi\n}\n")
+	gitOut(t, dir, "add", "tool")
+	gitOut(t, dir, "commit", "-q", "-m", "chore: tool")
+	qt.Assert(t, qt.IsNil(os.Remove(filepath.Join(dir, "tool"))))
+	stdout, stderr, code := runApp(t, "-C", dir, "symbols", "tool")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr: %s", stderr))
+	qt.Assert(t, qt.StringContains(stdout, "hello"))
+}

@@ -69,3 +69,21 @@ func TestResolve_ParenthesisedKeyBeatsReceiverRewrite(t *testing.T) {
 		t.Errorf("(a) extent = %q; want the \"(a)\" key", got)
 	}
 }
+
+// A nested key "(a)" found through the bare-name index beats the receiver
+// rewrite, beside a sibling "a".
+func TestResolve_NestedParenthesisedKeyBeatsReceiverRewrite(t *testing.T) {
+	t.Parallel()
+	lang, ok := ForExtension(".json")
+	if !ok {
+		t.Fatal(".json is not registered")
+	}
+	src := []byte("{\n  \"o\": {\n    \"(a)\": 1,\n    \"a\": 2\n  }\n}\n")
+	res, err := Resolve(lang, src, "(a)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(src[res.Extent.Start:res.Extent.End]); !strings.Contains(got, `"(a)"`) {
+		t.Errorf("(a) extent = %q; want the \"(a)\" key", got)
+	}
+}
