@@ -1513,3 +1513,26 @@ func TestCommitOnly_WorktreeDeleteRenameAndModify(t *testing.T) {
 	qt.Assert(t, qt.Equals(gittest.Git(t.Context(), t, repo, "ls-files"), "keep.txt\nmod.txt\nnew.txt\n"))
 	qt.Assert(t, qt.Equals(gittest.Git(t.Context(), t, repo, "status", "--porcelain"), " M keep.txt\n"))
 }
+
+func TestCommit_ClosedStdoutReleasesPrivateIndex(t *testing.T) {
+	t.Parallel()
+	requireBinary(t)
+	repo := initRepoWithFile(t, "auth.go", commitHappyV1)
+	gittest.Write(t, repo, "auth.go", commitHappyV2)
+
+	pr, pw, err := os.Pipe()
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.IsNil(pr.Close()))
+	defer pw.Close() //nolint:errcheck // the child owns the write end's use
+
+	tmp := t.TempDir()
+	cmd := exec.CommandContext(t.Context(), rgitBin, "commit", "auth.go:A", "-m", "feat(auth): give A a real value") //nolint:gosec // e2e invokes the test-built binary directly with fixture CLI arguments
+	cmd.Dir = repo
+	cmd.Stdout = pw
+	cmd.Env = append(os.Environ(), "TMPDIR="+tmp)
+	_ = cmd.Run() // exit status is not the assertion; a leaked directory is
+
+	left, err := filepath.Glob(filepath.Join(tmp, "rgit-only-*"))
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.HasLen(left, 0))
+}
