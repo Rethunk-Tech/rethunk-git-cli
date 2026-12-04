@@ -527,67 +527,6 @@ func TestRun_OversizedBlobReportsFileLevelRow(t *testing.T) {
 	}
 }
 
-// TestRun_DegradedCrossCheckSetsTSOnly asserts the signal docs/INSTALL.md §
-// Verify's recipe greps for: crossCheckFile must propagate the degraded
-// bool CrossCheckExtents returns, so `rgit diff` reports [ts-only]
-// whenever no language server was reached to check a file's extents.
-func TestRun_DegradedCrossCheckSetsTSOnly(t *testing.T) {
-	dir, repo := newDiffTestRepo(t)
-	gittest.Write(t, dir, "b.py", "def existing():\n    return 2\n")
-	t.Setenv("PATH", pathWithGitOnly(t))
-
-	report, err := Run(t.Context(), repo, dir, Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !report.TSOnly {
-		t.Error("TSOnly = false; want true with no language server reachable")
-	}
-}
-
-// TestRun_RevisionRangeIsNotDegraded separates "no comparison was possible"
-// from "no comparison was attempted". A revision-to-revision diff skips the
-// cross-check by design -- a language server has no view of an arbitrary
-// revision, so Run never builds a session at all -- and reporting [ts-only]
-// there would train the reader to ignore it.
-func TestRun_RevisionRangeIsNotDegraded(t *testing.T) {
-	dir, repo := newDiffTestRepo(t)
-	t.Setenv("PATH", pathWithGitOnly(t))
-
-	report, err := Run(t.Context(), repo, dir, Options{RangeFlag: "HEAD..HEAD"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if report.TSOnly {
-		t.Error("TSOnly = true; want false when the cross-check is inapplicable, not degraded")
-	}
-}
-
-// TestRun_NoResolvableDeclarationsIsNotDegraded guards the false positive the
-// report-level flag invites: CrossCheckExtents returns degraded=true for an
-// empty resolution list, which means "nothing to compare", not "no server".
-// A file with no addressable declaration must not make a whole invocation
-// claim its extents went unverified.
-func TestRun_NoResolvableDeclarationsIsNotDegraded(t *testing.T) {
-	dir, repo := newDiffTestRepo(t)
-	// PATH is stripped so the assertion discriminates: the guard must skip
-	// the dial entirely for a file with nothing to compare. Without it, the
-	// dial would be attempted, fail for want of a server, and report
-	// [ts-only] for a file that never had a symbol to verify.
-	t.Setenv("PATH", pathWithGitOnly(t))
-	// A Python file holding only a comment: parses, but declares nothing.
-	gittest.Write(t, dir, "empty.py", "# no declarations here\n")
-	gittest.Git(t.Context(), t, dir, "add", "empty.py")
-
-	report, err := Run(t.Context(), repo, dir, Options{Files: []string{"empty.py"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if report.TSOnly {
-		t.Error("TSOnly = true; want false when the file had nothing to cross-check")
-	}
-}
-
 // rowsFor runs a default-scope diff and returns the rows for one path, so a
 // case can assert the exact row set a reader would see.
 func rowsFor(t *testing.T, dir string, repo *gitx.Repo, path string) []Row {
@@ -679,33 +618,6 @@ func TestAttribute_TopLevelSymbolOwnsOneSeparator(t *testing.T) {
 				t.Errorf("rows = %s; want %s", got, tc.wantRows)
 			}
 		})
-	}
-}
-
-// TestCrossCheckOutcome_DegradedAndMismatchAreOrthogonal pins that a file where
-// nine of ten declarations verify clean and the tenth disagrees reports the
-// disagreement, not [ts-only]. CrossCheckExtents can return degraded=true
-// alongside mismatches; crossCheckFile must not treat degraded as permission
-// to drop mismatches. Exercised directly against the (degraded, mismatches) pair
-// rather than through a live language server: the bug is in how this
-// package combines two already-computed signals, not in what a server
-// says, so a real dial would only add flakiness without adding proof.
-func TestCrossCheckOutcome_DegradedAndMismatchAreOrthogonal(t *testing.T) {
-	t.Parallel()
-	mismatch := &resolve.ResolveError{
-		Code:            exitcode.ExtentMismatch,
-		Anchor:          "Found",
-		TreeSitterRange: "1..2",
-		LSPRange:        "3..4",
-	}
-
-	degraded, warnings := crossCheckOutcome("a.go", true, []error{mismatch})
-
-	if !degraded {
-		t.Error("degraded = false; want true -- some declaration was genuinely not found")
-	}
-	if want := []string{"a.go: " + mismatch.Error()}; !slices.Equal(warnings, want) {
-		t.Errorf("warnings = %v; want %v -- the mismatch must survive a degraded batch", warnings, want)
 	}
 }
 

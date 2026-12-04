@@ -13,7 +13,6 @@ import (
 
 	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/exitcode"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/gitx"
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/lsp"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/resolve"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/util"
 )
@@ -30,16 +29,6 @@ func Run(ctx context.Context, repo *gitx.Repo, root string, opts Options) (*Repo
 	canonicalSyms, ordinals, err := validateSyms(ctx, repo, root, scope, opts.Syms)
 	if err != nil {
 		return nil, err
-	}
-
-	// One session for the invocation; Dial caches per language inside it, so
-	// a repository of many changed files pays for at most one handshake each.
-	// Only the worktree side can be cross-checked -- a language server has no
-	// view of an arbitrary revision -- so a revision-to-revision diff skips it.
-	var sess *lsp.Session
-	if scope.New.kind == sideWorktree && !opts.SkipCrossCheck {
-		sess = lsp.NewSession()
-		defer sess.Close()
 	}
 
 	// git's own "<blob> <blob>" two-argument form (RevPaths' own NumstatArgs)
@@ -103,8 +92,8 @@ func Run(ctx context.Context, repo *gitx.Repo, root string, opts Options) (*Repo
 		return nil, err
 	}
 
-	trackedFiles, trackedWarnings, trackedTSOnly, err := parallelFileReports(len(entries), func(i int) (*FileReport, []string, bool, error) {
-		return buildFileReport(ctx, repo, root, scope, oldPaths[i], newPaths[i], entries[i].Added, entries[i].Deleted, sess, symFiltered, cache)
+	trackedFiles, trackedWarnings, err := parallelFileReports(len(entries), func(i int) (*FileReport, []string, error) {
+		return buildFileReport(ctx, repo, root, scope, oldPaths[i], newPaths[i], entries[i].Added, entries[i].Deleted, symFiltered, cache)
 	})
 	if err != nil {
 		return nil, err
@@ -130,22 +119,20 @@ func Run(ctx context.Context, repo *gitx.Repo, root string, opts Options) (*Repo
 	})
 	report.Files = append(report.Files, trackedFiles...)
 	report.Warnings = append(report.Warnings, trackedWarnings...)
-	report.TSOnly = report.TSOnly || trackedTSOnly
 
 	if scope.IncludeUntracked {
 		untracked, uerr := repo.LsFilesOthers(ctx, withPathspecs(nil, pathspecs)...)
 		if uerr != nil {
 			return nil, uerr
 		}
-		untrackedFiles, untrackedWarnings, untrackedTSOnly, uerr := parallelFileReports(len(untracked), func(i int) (*FileReport, []string, bool, error) {
-			return buildUntrackedReport(ctx, repo, root, untracked[i], sess, symFiltered)
+		untrackedFiles, untrackedWarnings, uerr := parallelFileReports(len(untracked), func(i int) (*FileReport, []string, error) {
+			return buildUntrackedReport(ctx, repo, root, untracked[i], symFiltered)
 		})
 		if uerr != nil {
 			return nil, uerr
 		}
 		report.Files = append(report.Files, untrackedFiles...)
 		report.Warnings = append(report.Warnings, untrackedWarnings...)
-		report.TSOnly = report.TSOnly || untrackedTSOnly
 	}
 
 	applyFilters(report, canonicalSyms)
@@ -154,14 +141,8 @@ func Run(ctx context.Context, repo *gitx.Repo, root string, opts Options) (*Repo
 }
 
 // maxConcurrentFileReports bounds how many buildFileReport/buildUntrackedReport
-// calls parallelFileReports runs at once. Each one may hold a live LSP round
-// trip (crossCheckFile) in flight, so an unbounded fan-out on a commit
-// touching hundreds of files would launch hundreds of simultaneous
-// subprocess queries against a one-shot server (vtsls, pyright, ...).
-// ponytail: a fixed cap, not GOMAXPROCS-scaled -- the work here is I/O-bound
-// (LSP round trips, blob reads already prefetched), not CPU-bound, so there
-// is no reason to tie it to core count; revisit only if measurement shows a
-// wider commit wants more.
+// calls parallelFileReports runs at once, so a commit touching hundreds of
+// files does not start hundreds of parses at once.
 const maxConcurrentFileReports = 8
 
 // parallelFileReports runs build(0)..build(n-1) with bounded concurrency and
@@ -173,20 +154,18 @@ const maxConcurrentFileReports = 8
 // have returned first.
 //
 // build's own callees -- resolve.Open (internal/resolve/resolver.go's
-// parserCacheMu), the cached blobCache (read-only once prefetchBlobs
-// returns), and a cached lsp.Session (internal/lsp/session.go's own mutex)
-// -- are each already safe for concurrent use; this function does not gain
+// parserCacheMu) and the cached blobCache (read-only once prefetchBlobs
+// returns) -- are each already safe for concurrent use; this function does not gain
 // any synchronization from being the caller, it exists only to bound
 // fan-out and merge results back into one, ordered set of return values.
-func parallelFileReports(n int, build func(i int) (*FileReport, []string, bool, error)) ([]FileReport, []string, bool, error) {
+func parallelFileReports(n int, build func(i int) (*FileReport, []string, error)) ([]FileReport, []string, error) {
 	if n == 0 {
-		return nil, nil, false, nil
+		return nil, nil, nil
 	}
 
 	type result struct {
 		fr       *FileReport
 		warnings []string
-		tsOnly   bool
 		err      error
 	}
 	results := make([]result, n)
@@ -199,26 +178,24 @@ func parallelFileReports(n int, build func(i int) (*FileReport, []string, bool, 
 		go func(i int) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			fr, warnings, tsOnly, err := build(i)
-			results[i] = result{fr: fr, warnings: warnings, tsOnly: tsOnly, err: err}
+			fr, warnings, err := build(i)
+			results[i] = result{fr: fr, warnings: warnings, err: err}
 		}(i)
 	}
 	wg.Wait()
 
 	var files []FileReport
 	var warnings []string
-	var tsOnly bool
 	for _, r := range results {
 		if r.err != nil {
-			return nil, nil, false, r.err
+			return nil, nil, r.err
 		}
 		if r.fr != nil {
 			files = append(files, *r.fr)
 		}
 		warnings = append(warnings, r.warnings...)
-		tsOnly = tsOnly || r.tsOnly
 	}
-	return files, warnings, tsOnly, nil
+	return files, warnings, nil
 }
 
 // buildFileReport classifies one changed path and dispatches to the right
@@ -226,44 +203,44 @@ func parallelFileReports(n int, build func(i int) (*FileReport, []string, bool, 
 // mode-only change has zero content diff to attribute, and a binary file
 // has none to attempt); an unsupported language falls back to the file's
 // numstat total under StatusNoSymbols; everything else parses each side
-// exactly once and goes through crossCheckFile and attributeSymbolsOpen,
+// exactly once and goes through attributeSymbolsOpen,
 // sharing that one parse of newSrc between them instead of each opening
 // its own -- the held-parse gain, applied
 // here the same way internal/synth already holds one *resolve.File per
 // side across every anchor it resolves.
 //
-// warnings and tsOnly are returned rather than written into a shared
+// warnings are returned rather than written into a shared
 // *Report directly: parallelFileReports runs many of these concurrently, and
-// a shared Report's Warnings slice/TSOnly bool would be a data race under
+// a shared Report's Warnings slice would be a data race under
 // that fan-out (the sequential loop this replaced could get away with it,
 // concurrent callers cannot) -- the caller merges every call's own return
 // values back into the one Report once all of them have finished.
-func buildFileReport(ctx context.Context, repo *gitx.Repo, root string, scope Scope, oldPath, newPath, addedStr, deletedStr string, sess *lsp.Session, symFiltered bool, cache *blobCache) (fr *FileReport, warnings []string, tsOnly bool, err error) {
+func buildFileReport(ctx context.Context, repo *gitx.Repo, root string, scope Scope, oldPath, newPath, addedStr, deletedStr string, symFiltered bool, cache *blobCache) (fr *FileReport, warnings []string, err error) {
 	// The worktree copy of a conflicted path is conflict markers, not code.
 	if cache != nil && cache.unmerged[newPath] {
-		return &FileReport{Path: newPath, Rows: []Row{{Status: StatusUnmerged, Added: "0", Deleted: "0"}}}, nil, false, nil
+		return &FileReport{Path: newPath, Rows: []Row{{Status: StatusUnmerged, Added: "0", Deleted: "0"}}}, nil, nil
 	}
 	if addedStr == "-" && deletedStr == "-" {
-		return &FileReport{Path: newPath, Rows: []Row{{Status: StatusBinary, Added: "-", Deleted: "-"}}}, nil, false, nil
+		return &FileReport{Path: newPath, Rows: []Row{{Status: StatusBinary, Added: "-", Deleted: "-"}}}, nil, nil
 	}
 
 	added, err := strconv.Atoi(addedStr)
 	if err != nil {
-		return nil, nil, false, fmt.Errorf("diff: malformed numstat added count %q for %s", addedStr, newPath)
+		return nil, nil, fmt.Errorf("diff: malformed numstat added count %q for %s", addedStr, newPath)
 	}
 	deleted, err := strconv.Atoi(deletedStr)
 	if err != nil {
-		return nil, nil, false, fmt.Errorf("diff: malformed numstat deleted count %q for %s", deletedStr, newPath)
+		return nil, nil, fmt.Errorf("diff: malformed numstat deleted count %q for %s", deletedStr, newPath)
 	}
 
 	if added == 0 && deleted == 0 {
 		fr, merr := zeroCountReport(ctx, repo, root, scope, oldPath, newPath)
-		return fr, nil, false, merr
+		return fr, nil, merr
 	}
 
 	ignoreCase, err := repo.IgnoreCase(ctx)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, err
 	}
 
 	// A worktree copy of newPath may still carry a recognizable "#!" line --
@@ -274,26 +251,26 @@ func buildFileReport(ctx context.Context, repo *gitx.Repo, root string, scope Sc
 		return repo.CatFileSample(ctx, "HEAD", newPath, resolve.ShebangPeekBytes)
 	})
 	if langErr != nil {
-		return nil, nil, false, langErr
+		return nil, nil, langErr
 	}
 	if !ok {
-		return &FileReport{Path: newPath, Rows: []Row{{Status: StatusNoSymbols, Added: addedStr, Deleted: deletedStr}}}, nil, false, nil
+		return &FileReport{Path: newPath, Rows: []Row{{Status: StatusNoSymbols, Added: addedStr, Deleted: deletedStr}}}, nil, nil
 	}
 
 	// A symlink's content is its target text, not the target's source: git's
 	// counts are the whole answer, and reading through the link can escape
 	// the repo or hit a directory.
 	if link, lerr := eitherSideIsLink(ctx, repo, root, scope, oldPath, newPath); lerr != nil || link {
-		return noSymbolsReport(newPath, addedStr, deletedStr), nil, false, lerr
+		return noSymbolsReport(newPath, addedStr, deletedStr), nil, lerr
 	}
 
 	oldSrc, _, oldTooLarge, err := scope.Old.readBounded(ctx, repo, root, oldPath, cache)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, err
 	}
 	newSrc, _, newTooLarge, err := scope.New.readBounded(ctx, repo, root, newPath, cache)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, err
 	}
 	if oldTooLarge || newTooLarge {
 		// Too big for the batched read: there is no per-symbol answer to give
@@ -301,27 +278,23 @@ func buildFileReport(ctx context.Context, repo *gitx.Repo, root string, scope Sc
 		// at file level. Reading it anyway was the whole cost this cap exists
 		// to avoid, so the file reports as one unsymbolic row with git's own
 		// counts.
-		return &FileReport{Path: newPath, Rows: []Row{{Status: StatusNoSymbols, Added: addedStr, Deleted: deletedStr}}}, nil, false, nil
+		return &FileReport{Path: newPath, Rows: []Row{{Status: StatusNoSymbols, Added: addedStr, Deleted: deletedStr}}}, nil, nil
 	}
 
 	oldFile, err := resolve.Open(lang, oldSrc)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, err
 	}
 	defer oldFile.Close()
 	newFile, err := resolve.Open(lang, newSrc)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, err
 	}
 	defer newFile.Close()
 
-	if sess != nil {
-		tsOnly, warnings = crossCheckFile(ctx, sess, lang, root, newPath, newSrc, newFile)
-	}
-
 	rows, notices, err := attributeSymbolsOpen(lang, oldSrc, newSrc, oldFile, newFile, added, deleted)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, err
 	}
 	if symFiltered {
 		for _, n := range notices {
@@ -329,9 +302,9 @@ func buildFileReport(ctx context.Context, repo *gitx.Repo, root string, scope Sc
 		}
 	}
 	if len(rows) == 0 {
-		return nil, warnings, tsOnly, nil
+		return nil, warnings, nil
 	}
-	return &FileReport{Path: newPath, Rows: rows, lang: lang.Name(), structured: resolve.IsStructuredData(lang)}, warnings, tsOnly, nil
+	return &FileReport{Path: newPath, Rows: rows, lang: lang.Name(), structured: resolve.IsStructuredData(lang)}, warnings, nil
 }
 
 // buildUntrackedReport attributes a file git does not track at all by
@@ -348,10 +321,10 @@ func buildFileReport(ctx context.Context, repo *gitx.Repo, root string, scope Sc
 // collapsed StatusUntracked row -- there is nothing to split out, and for
 // an unsupported language HintSymbol still points a caller at --sym/--file.
 //
-// warnings and tsOnly are returned rather than written into a shared
+// warnings are returned rather than written into a shared
 // *Report, the same reason buildFileReport's own signature does -- see its
 // doc comment.
-func buildUntrackedReport(ctx context.Context, repo *gitx.Repo, root, path string, sess *lsp.Session, symFiltered bool) (fr *FileReport, warnings []string, tsOnly bool, err error) {
+func buildUntrackedReport(ctx context.Context, repo *gitx.Repo, root, path string, symFiltered bool) (fr *FileReport, warnings []string, err error) {
 	// ls-files --others named this path a moment ago, so a failure to read
 	// it now means it changed underneath the listing -- removed, or made
 	// unreadable, in between. Skipping it with a warning is what the same
@@ -364,19 +337,19 @@ func buildUntrackedReport(ctx context.Context, repo *gitx.Repo, root, path strin
 		if err != nil {
 			reason = err.Error()
 		}
-		return nil, []string{fmt.Sprintf("%s: untracked file skipped: %s", path, reason)}, false, nil
+		return nil, []string{fmt.Sprintf("%s: untracked file skipped: %s", path, reason)}, nil
 	}
 	if fi, lerr := os.Lstat(filepath.Join(root, path)); lerr == nil && fi.Mode()&os.ModeSymlink != 0 {
 		// The row counts the link's target text, as commit does; the target's own symbols are not the link's.
-		return &FileReport{Path: path, Rows: []Row{{Status: StatusUntracked, Added: strconv.Itoa(countLines(content)), Deleted: "0"}}}, nil, false, nil
+		return &FileReport{Path: path, Rows: []Row{{Status: StatusUntracked, Added: strconv.Itoa(countLines(content)), Deleted: "0"}}}, nil, nil
 	}
 	if util.LooksBinary(content) {
-		return &FileReport{Path: path, Rows: []Row{{Status: StatusUntracked, Added: "-", Deleted: "-"}}}, nil, false, nil
+		return &FileReport{Path: path, Rows: []Row{{Status: StatusUntracked, Added: "-", Deleted: "-"}}}, nil, nil
 	}
 
 	ignoreCase, err := repo.IgnoreCase(ctx)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, err
 	}
 
 	// content is already fully read above (needed for the binary check and
@@ -385,27 +358,23 @@ func buildUntrackedReport(ctx context.Context, repo *gitx.Repo, root, path strin
 	// bounded peek to reason about.
 	lang, ok := resolve.ForPathFolding(path, content, ignoreCase)
 	if !ok {
-		return &FileReport{Path: path, Rows: []Row{{Status: StatusUntracked, Added: strconv.Itoa(countLines(content)), Deleted: "0"}}}, nil, false, nil
+		return &FileReport{Path: path, Rows: []Row{{Status: StatusUntracked, Added: strconv.Itoa(countLines(content)), Deleted: "0"}}}, nil, nil
 	}
 
 	newFile, err := resolve.Open(lang, content)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, err
 	}
 	defer newFile.Close()
 	oldFile, err := resolve.Open(lang, nil)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, err
 	}
 	defer oldFile.Close()
 
-	if sess != nil {
-		tsOnly, warnings = crossCheckFile(ctx, sess, lang, root, path, content, newFile)
-	}
-
 	rows, notices, err := attributeSymbolsOpen(lang, nil, content, oldFile, newFile, countLines(content), 0)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, err
 	}
 	if symFiltered {
 		for _, n := range notices {
@@ -415,9 +384,9 @@ func buildUntrackedReport(ctx context.Context, repo *gitx.Repo, root, path strin
 	if len(rows) == 0 {
 		// No declarations to attribute (an empty file): fall back to the
 		// collapsed row rather than an empty Rows slice.
-		return &FileReport{Path: path, Rows: []Row{{Status: StatusUntracked, Added: strconv.Itoa(countLines(content)), Deleted: "0"}}}, warnings, tsOnly, nil
+		return &FileReport{Path: path, Rows: []Row{{Status: StatusUntracked, Added: strconv.Itoa(countLines(content)), Deleted: "0"}}}, warnings, nil
 	}
-	return &FileReport{Path: path, Rows: rows, lang: lang.Name(), structured: resolve.IsStructuredData(lang)}, warnings, tsOnly, nil
+	return &FileReport{Path: path, Rows: rows, lang: lang.Name(), structured: resolve.IsStructuredData(lang)}, warnings, nil
 }
 
 // formatModeNote renders "644->755"-shaped mode notes from git's full
@@ -672,59 +641,4 @@ func applyFilters(report *Report, syms []SymRef) {
 // guarantee, so this is the one place that ordering is actually decided.
 func sortReport(report *Report) {
 	slices.SortFunc(report.Files, func(a, b FileReport) int { return cmp.Compare(a.Path, b.Path) })
-}
-
-// crossCheckFile verifies every declaration rgit would emit for one file
-// against a live language server, in one query. It returns messages, never
-// an error: rgit diff is a read-only report, and a server that is absent,
-// slow or simply silent about a symbol is the normal case the whole
-// resolution model is built to tolerate.
-//
-// f is newSrc already parsed by buildFileReport's own call to resolve.Open
-// -- this function does not open its own; a parse failure is buildFileReport's
-// to report (it already fails loudly there, on the very next parse of the
-// same file for attribution), not something crossCheckFile silently
-// downgraded to "not degraded" while a sibling call moments later hit the
-// identical failure as a hard error.
-//
-// degraded reports that this file had declarations to verify and none were,
-// which the caller surfaces once per invocation as [ts-only]. A file with
-// nothing to compare returns false: CrossCheckExtents answers degraded=true
-// for an empty resolution list, which is not the same claim as "no server
-// answered", and forwarding it would make an ordinary declaration-free file
-// report a whole invocation as unverified.
-func crossCheckFile(ctx context.Context, sess *lsp.Session, lang resolve.Language, root, path string, src []byte, f *resolve.File) (degraded bool, warnings []string) {
-	names := f.DeclOrder()
-	list := make([]*resolve.Resolution, 0, len(names))
-	for _, name := range names {
-		if res, rerr := f.Resolve(name); rerr == nil {
-			list = append(list, res)
-		}
-	}
-	if len(list) == 0 {
-		return false, nil
-	}
-
-	degraded, mismatches := resolve.CrossCheckExtents(ctx, sess, lang, root, filepath.Join(root, path), src, list)
-	return crossCheckOutcome(path, degraded, mismatches)
-}
-
-// crossCheckOutcome turns CrossCheckExtents' (degraded, mismatches) pair
-// into what crossCheckFile reports. It is separate from crossCheckFile so
-// the decision is testable without a live language server.
-//
-// degraded and mismatches are orthogonal: a file can simultaneously be
-// partly unverifiable (a declaration absent from the server's outline) and
-// carry a genuine disagreement on a declaration the server did name. Both
-// must surface -- suppressing a mismatch because the batch was also
-// degraded loses the one signal the user needs.
-func crossCheckOutcome(path string, degraded bool, mismatches []error) (bool, []string) {
-	if len(mismatches) == 0 {
-		return degraded, nil
-	}
-	out := make([]string, 0, len(mismatches))
-	for _, m := range mismatches {
-		out = append(out, path+": "+m.Error())
-	}
-	return degraded, out
 }

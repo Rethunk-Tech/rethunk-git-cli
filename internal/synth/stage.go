@@ -117,8 +117,7 @@ type filePlan struct {
 	// resolved for this file that still needs verifying against a live
 	// language server (deferCrossCheck). crossCheckPending drains it in one
 	// batched query per file instead of classify dialing once per anchor --
-	// N documentSymbol round trips for N anchors in one file, where
-	// internal/diff's own crossCheckFile already pays one.
+	// N documentSymbol round trips for N anchors in one file.
 	pendingCrossCheck []*resolve.Resolution
 }
 

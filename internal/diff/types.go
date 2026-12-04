@@ -115,15 +115,6 @@ type Report struct {
 	// same-named declarations, as typed.
 	Ordinals []SymRef
 
-	// TSOnly reports that at least one file had symbols to cross-check and
-	// no live language server was reached to check them, the same condition
-	// rgit commit announces via synth.Plan.TSOnly. It is deliberately not
-	// set for a cross-check that was never applicable -- a revision-to-
-	// revision diff, which no server can see, or a file with no addressable
-	// declaration -- since a signal that fires when nothing was wrong is one
-	// readers learn to ignore.
-	TSOnly bool
-
 	// Patch is git's own raw patch body, set only when Options.Patch was
 	// true -- opt-in, not a second format this package invents. It covers
 	// the identical scope and pathspec filter as the symbol-attributed Files
@@ -183,12 +174,6 @@ type Options struct {
 	// symbol-attributed report, stored in Report.Patch. Purely additive:
 	// false changes nothing about the rest of Run's behavior.
 	Patch bool
-
-	// SkipCrossCheck leaves the language-server cross-check out: no server
-	// is dialled, so the report carries no TSOnly flag and no cross-check
-	// mismatch warnings. Rows are unchanged, since they come from the
-	// tree-sitter walk alone.
-	SkipCrossCheck bool
 
 	// RevPaths is the two-blob "A:f.go B:f.go" scope: exactly two
 	// cli.RevPath values naming the identical path at two revisions

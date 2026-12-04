@@ -29,8 +29,7 @@ func stagedBlob(t *testing.T, repo *gitx.Repo, path string) string {
 // contract: classify never dials a live language server itself -- it only
 // queues each worktree resolution onto fp.pendingCrossCheck
 // (deferCrossCheck) -- so a commit naming N symbols in one file pays a
-// single documentSymbol round trip per file, matching internal/diff's own
-// crossCheckFile, which already batches identically-shaped work into one.
+// single documentSymbol round trip per file.
 // Two anchors in the same file
 // must land in the identical, shared queue, in resolution order, ready for
 // crossCheckPending to drain in a single CrossCheckExtents call. No live or

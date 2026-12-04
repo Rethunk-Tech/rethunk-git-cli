@@ -265,31 +265,6 @@ func TestCommit_AnnouncesPreambleAndOrdinalAnchors(t *testing.T) {
 	})
 }
 
-func TestDiff_CrossCheckReportsWithoutGating(t *testing.T) {
-	t.Parallel()
-	// The cross-check must run on the diff path too, not only commit's:
-	// rgit diff must never emit an anchor rgit commit then refuses with
-	// exit 6, or the closed loop holds only syntactically, not
-	// semantically. Diff reports rather than gates: a disagreement is
-	// worth knowing while reading the diff, but a read-only command must
-	// not fail on one, and a server that is absent, slow or silent about a
-	// symbol stays the normal case.
-	repo, _ := gittest.New(t.Context(), t)
-	gittest.Write(t, repo, "go.mod", "module x\n\ngo 1.21\n")
-	gittest.Write(t, repo, "a.go", "package x\n\n// Doc for A.\nfunc A() int {\n\treturn 1\n}\n")
-	gittest.Git(t.Context(), t, repo, "add", "-A")
-	gittest.Git(t.Context(), t, repo, "-c", "user.email=t@t.t", "-c", "user.name=T", "commit", "-q", "-m", "init")
-	gittest.Write(t, repo, "a.go", "package x\n\n// Doc for A.\nfunc A() int {\n\treturn 111\n}\n")
-
-	got := runRgit(t, repo, "diff", "--porcelain")
-
-	// Extents agree, so nothing is reported -- the false-positive guard that
-	// matters most, since a warning on every symbol would be worse than none.
-	qt.Assert(t, qt.Equals(got.ExitCode, 0))
-	qt.Assert(t, qt.StringContains(got.Stdout, "a.go"))
-	qt.Assert(t, qt.Not(qt.StringContains(got.Stderr, "[warning]")))
-}
-
 // TestDocumentedPathsWithoutOtherCoverage is specified in docs/USAGE.md; it
 // is here because no other test -- e2e or unit -- exercises the path that
 // reaches it: stripping the built binary's own PATH and XDG_RUNTIME_DIR is

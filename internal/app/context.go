@@ -185,9 +185,7 @@ func runContext(ctx context.Context, dir string, args []string, stdout, stderr i
 	// HEAD, plus untracked -- is exactly what a bare `rgit diff` already
 	// reports; no scope fields are set here, guarding against a flag
 	// surface that would let this grow into a second `git status`.
-	// SkipCrossCheck keeps the first-turn call off the language servers,
-	// which cost 1-2s per dirty tree (stdio servers spawn per call).
-	report, err := diffpkg.Run(ctx, repo, root, diffpkg.Options{SkipCrossCheck: true})
+	report, err := diffpkg.Run(ctx, repo, root, diffpkg.Options{})
 	if err != nil {
 		fmt.Fprintf(stderr, "rgit: %v\n", err)
 		return exitcode.GitFailure

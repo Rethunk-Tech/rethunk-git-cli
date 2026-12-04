@@ -17,9 +17,8 @@ import (
 // mutating I/O and no LSP round trip of its own -- a symbol that needs
 // verifying against a live language server is only queued onto
 // fp.pendingCrossCheck here; crossCheckPending below is what actually
-// dials, once per file rather than once per anchor, matching internal/diff's
-// own crossCheckFile, which already batches identically-shaped work into
-// one query instead of paying one documentSymbol round trip per anchor.
+// dials, once per file rather than once per anchor, in one query instead of
+// paying one documentSymbol round trip per anchor.
 // Deferring the dial rather than dropping it keeps this a pure read:
 // a failure surfaces once crossCheckPending runs, still before
 // PlanStage returns a plan Apply could act on, so AGENTS.md's "resolve
@@ -199,9 +198,8 @@ func (fp *filePlan) deferCrossCheck(res *resolve.Resolution) {
 }
 
 // crossCheckPending verifies every resolution deferCrossCheck queued for
-// this file against a live language server, in one query -- the same
-// per-file batching internal/diff's own crossCheckFile already does via
-// resolve.CrossCheckExtents, rather than issuing one documentSymbol round
+// this file against a live language server, in one
+// resolve.CrossCheckExtents query, rather than issuing one documentSymbol round
 // trip per anchor directly. Only the worktree side is ever queued
 // (deferCrossCheck's callers, classify's own
 // two non-deletion branches), matching CrossCheckExtents' own worktree-only

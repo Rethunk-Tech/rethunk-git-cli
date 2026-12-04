@@ -256,9 +256,6 @@ func buildDiffOptions(ctx context.Context, f *diffFlags, positionals []string, r
 		Files:           allFiles,
 		Syms:            allSyms,
 		RevPaths:        revPaths,
-		// Rows come from tree-sitter alone; the language-server check guards
-		// what commit stages, and dialling it here cost diff about a second.
-		SkipCrossCheck: true,
 		// Skip fetching the patch entirely when output is suppressed by
 		// --quiet: nothing would ever read it, so there is no reason to pay
 		// for the extra `git diff` invocation.
