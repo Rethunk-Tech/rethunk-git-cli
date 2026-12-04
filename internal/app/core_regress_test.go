@@ -71,6 +71,21 @@ func TestRun_OnlyCommitOfWholeFileClearsEarlierStagedChange(t *testing.T) {
 	qt.Assert(t, qt.Equals(gitOut(t, dir, "diff", "--cached"), ""))
 }
 
+// A symbol commit whose change overlaps work staged in the same file takes the committed
+// entry, not a merge of both.
+func TestRun_OnlyCommitOverlappingStagedChangeTakesCommittedEntry(t *testing.T) {
+	t.Parallel()
+	dir := tempRepo(t)
+	writeAppFile(t, dir, "a.go", twoEdits)
+	_, stderr, code := runApp(t, "-C", dir, "commit", "--stage-only", "a.go:A")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr: %s", stderr))
+	writeAppFile(t, dir, "a.go", strings.Replace(twoEdits, "111", "333", 1))
+	_, stderr, code = runApp(t, "-C", dir, "commit", "-m", "feat(a): a", "a.go:A")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr: %s", stderr))
+	qt.Assert(t, qt.Equals(gitOut(t, dir, "show", ":a.go"), gitOut(t, dir, "show", "HEAD:a.go")))
+	qt.Assert(t, qt.StringContains(gitOut(t, dir, "show", "HEAD:a.go"), "333"))
+}
+
 // Naming every symbol of a deleted file deletes it instead of committing an empty file.
 func TestRun_CommitAllSymbolsOfDeletedFileDeletesIt(t *testing.T) {
 	t.Parallel()
