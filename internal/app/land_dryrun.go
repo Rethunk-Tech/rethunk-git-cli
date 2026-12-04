@@ -65,7 +65,8 @@ func dryRunRepo(r string, d landDeps) landDryRunRepo {
 	if !ok {
 		return skip("cannot determine default branch")
 	}
-	if why, _ := landPreconditions(repo, def, d); why != "" {
+	why, behind := landPreconditions(repo, def, d)
+	if why != "" {
 		return skip(why)
 	}
 	log, err := d.git.run(repo, "log", "--format=%h %s", "@{u}..HEAD")
@@ -97,6 +98,8 @@ func dryRunRepo(r string, d landDeps) landDryRunRepo {
 	switch {
 	case d.noGate:
 		p.Gate = "skipped (--no-gate)"
+	case behind > 0:
+		p.Gate = fmt.Sprintf("would run (after rebasing onto %d upstream commits)", behind)
 	case d.passed != nil && d.passed(repo, mustGit(repo, d, "rev-parse", "HEAD")):
 		p.Gate = "would reuse pass"
 	}

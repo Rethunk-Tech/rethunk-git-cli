@@ -4091,3 +4091,21 @@ func TestLandDryRunReportsBehindWithNoGate(t *testing.T) {
 		t.Errorf("stdout = %q; want the behind skip", out)
 	}
 }
+
+// A repo behind upstream is rebased and gated by the real land, so the dry run
+// must not promise to reuse the recorded pass of the pre-rebase commit.
+func TestLandDryRunBehindPlansRebaseAndGate(t *testing.T) {
+	t.Parallel()
+	dir, bare := repoWithOrigin(t)
+	pushToOrigin(t, bare, "theirs.txt", "theirs\n", "theirs")
+	gittest.Write(t, dir, "ours.txt", "ours\n")
+	gittest.Commit(t.Context(), t, dir, "ours")
+	d := testLandDeps(t)
+	d.passed = func(string, string) bool { return true }
+	var stdout strings.Builder
+	d.stdout = &stdout
+	runLandWith(t.Context(), "", []string{"--dry-run", "--repos", dir}, d)
+	if out := stdout.String(); !strings.Contains(out, "would run (after rebasing onto 1 upstream commits)") || strings.Contains(out, "reuse") {
+		t.Errorf("stdout = %q; want a gate that runs after the rebase", out)
+	}
+}
