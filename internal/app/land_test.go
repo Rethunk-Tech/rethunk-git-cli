@@ -1909,6 +1909,7 @@ type fakeGH struct {
 	pi       int
 	run      workflowRun
 	merges   []string
+	bodies   []string
 	prErr    error
 	// onRules and onCreate run mid-land, where a concurrent session could commit.
 	onRules, onCreate func()
@@ -4108,5 +4109,32 @@ func TestLandDryRunBehindPlansRebaseAndGate(t *testing.T) {
 	runLandWith(t.Context(), "", []string{"--dry-run", "--repos", dir}, d)
 	if out := stdout.String(); !strings.Contains(out, "would run (after rebasing onto 1 upstream commits)") || strings.Contains(out, "reuse") {
 		t.Errorf("stdout = %q; want a gate that runs after the rebase", out)
+	}
+}
+
+func TestLandBranchPRBodyListsBranchCommit(t *testing.T) {
+	t.Parallel()
+	for _, dirty := range []bool{false, true} {
+		t.Run(fmt.Sprintf("dirty=%t", dirty), func(t *testing.T) {
+			t.Parallel()
+			dir, bare := repoWithOrigin(t)
+			wt := filepath.Join(t.TempDir(), "wt")
+			gitOut(t, dir, "worktree", "add", "-b", "feat", wt)
+			gittest.Write(t, wt, "feat.txt", "feat\n")
+			gitOut(t, wt, "add", "feat.txt")
+			gitOut(t, wt, "commit", "-q", "-m", "feat: the branch commit")
+			if dirty {
+				gittest.Write(t, dir, "base.txt", "base\ndirty\n")
+			}
+			d, f := prRouteDeps(t, dir, bare)
+			f.number = 4
+			var stdout, stderr strings.Builder
+			d.stdout = &stdout
+			d.stderr = &stderr
+			runLandWith(t.Context(), dir, []string{"--branch", "feat", "--push"}, d)
+			if len(f.bodies) != 1 || f.bodies[0] != "- feat: the branch commit" {
+				t.Errorf("PR bodies = %q stderr=%q", f.bodies, stderr.String())
+			}
+		})
 	}
 }

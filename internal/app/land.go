@@ -1718,6 +1718,9 @@ func finishLandBranch(ctx context.Context, prep landBranchPrep, logPath string, 
 	}
 	prep.opts.pushRef = prep.gated
 	prep.opts.prRef = prep.gated
+	if prep.opts.logRange == "" {
+		prep.opts.logRange = "@{u}.." + prep.gated
+	}
 	res := landByRules(prep.repo, prep.def, d, prep.opts)
 	if res.Kind == landRed {
 		out := d.info()
