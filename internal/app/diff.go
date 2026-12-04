@@ -77,7 +77,7 @@ func runDiff(ctx context.Context, dir string, args []string, stdout, stderr io.W
 
 	positionals := restoreDoubleDash(fs)
 	if f.pathspecFile != "" {
-		pathspecs, err := readPathspecFile(f.pathspecFile, f.pathspecNUL)
+		pathspecs, err := readPathspecFile(dir, f.pathspecFile, f.pathspecNUL)
 		if err != nil {
 			fmt.Fprintf(stderr, "rgit: reading pathspec file: %v\n", err)
 			return exitcode.GitFailure

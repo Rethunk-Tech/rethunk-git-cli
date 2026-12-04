@@ -17,7 +17,7 @@ func TestReadPathspecFileSkipsEmptyLines(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := readPathspecFile(path, false)
+	got, err := readPathspecFile("", path, false)
 
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.DeepEquals(got, []string{"a.go", "b.go"}))
@@ -36,7 +36,7 @@ func TestReadPathspecFileStripsCR(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := readPathspecFile(path, false)
+	got, err := readPathspecFile("", path, false)
 
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.DeepEquals(got, []string{"a.go", "b.go:A"}))
@@ -49,7 +49,7 @@ func TestReadPathspecFileNulPreservesNewline(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := readPathspecFile(path, true)
+	got, err := readPathspecFile("", path, true)
 
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.DeepEquals(got, []string{"a\nb.go", "other.go"}))
@@ -92,7 +92,7 @@ func TestReadPathspecFileStdin(t *testing.T) {
 				_ = stdin.Close()
 			}()
 
-			got, err := readPathspecFile("-", test.nul)
+			got, err := readPathspecFile("", "-", test.nul)
 
 			qt.Assert(t, qt.IsNil(err))
 			qt.Assert(t, qt.DeepEquals(got, test.want))
@@ -156,4 +156,21 @@ func TestRun_PathspecFromFileNulMatchesPositionals(t *testing.T) {
 	head := gitOut(t, dir, "cat-file", "-p", "HEAD:a.go")
 	qt.Assert(t, qt.StringContains(head, "return 111"))
 	qt.Assert(t, qt.Not(qt.StringContains(head, "return 222")))
+}
+
+// TestPathspecFileResolvesFromInvocationDir pins that a relative list is read
+// from the -C directory, as git does, for commit and diff alike.
+func TestPathspecFileResolvesFromInvocationDir(t *testing.T) {
+	dir := tempRepo(t)
+	writeAppFile(t, dir, "list.txt", "a.go\n")
+	writeAppFile(t, dir, "a.go", "package a\n\nfunc A() int {\n\treturn 2\n}\n")
+	t.Chdir(t.TempDir())
+
+	for _, args := range [][]string{
+		{"-C", dir, "commit", "--dry-run", "-m", "fix: x", "--pathspec-from-file=list.txt"},
+		{"-C", dir, "diff", "--pathspec-from-file=list.txt"},
+	} {
+		_, stderr, code := runApp(t, args...)
+		qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%v: %s", args, stderr))
+	}
 }

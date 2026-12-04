@@ -439,7 +439,7 @@ func (r *commitRun) positionals(fs *pflag.FlagSet) ([]string, exitcode.Code) {
 	if r.f.pathspecFile == "" {
 		return given, exitcode.Success
 	}
-	pathspecs, err := readPathspecFile(r.f.pathspecFile, r.f.pathspecNUL)
+	pathspecs, err := readPathspecFile(r.invocationDir, r.f.pathspecFile, r.f.pathspecNUL)
 	if err != nil {
 		fmt.Fprintf(r.stderr, "rgit: reading pathspec file: %v\n", err)
 		return nil, exitcode.GitFailure
@@ -564,18 +564,7 @@ func (r *commitRun) commitOptions(noEdit bool, only *gitx.OnlyIndex) (gitx.Commi
 // read a different file than `git commit -F` in the same directory -- and
 // silently commit the wrong message when a same-named file exists at the root.
 func (r *commitRun) messageFile(path string) (string, error) {
-	if filepath.IsAbs(path) {
-		return path, nil
-	}
-	dir := r.invocationDir
-	if dir == "" {
-		cwd, err := os.Getwd()
-		if err != nil {
-			return "", err
-		}
-		dir = cwd
-	}
-	return filepath.Join(dir, path), nil
+	return invocationPath(r.invocationDir, path)
 }
 
 // stdinMessageHint names the other spelling for a caller who passed both:

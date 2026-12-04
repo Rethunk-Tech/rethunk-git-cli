@@ -135,10 +135,28 @@ func newTargetFlagSet(name string, syms, files *[]string) *pflag.FlagSet {
 	return fs
 }
 
+// invocationPath resolves a user-named path the way git does: relative to the
+// directory rgit was invoked from (the -C directory, or "" for the process's),
+// not to the repository root git itself runs from.
+func invocationPath(dir, path string) (string, error) {
+	if filepath.IsAbs(path) {
+		return path, nil
+	}
+	if dir == "" {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return "", err
+		}
+		dir = cwd
+	}
+	return filepath.Join(dir, path), nil
+}
+
 // readPathspecFile reads git's pathspec-file format. Each non-empty line (or
 // NUL-delimited record) is returned as one target; records are appended to the
 // command's positionals and are never parsed as flags.
-func readPathspecFile(path string, nul bool) ([]string, error) {
+// A relative path is read from dir, the -C directory ("" is the process's).
+func readPathspecFile(dir, path string, nul bool) ([]string, error) {
 	var (
 		data []byte
 		err  error
@@ -146,7 +164,10 @@ func readPathspecFile(path string, nul bool) ([]string, error) {
 	if path == "-" {
 		data, err = io.ReadAll(os.Stdin)
 	} else {
-		data, err = os.ReadFile(filepath.Clean(path))
+		var resolved string
+		if resolved, err = invocationPath(dir, path); err == nil {
+			data, err = os.ReadFile(filepath.Clean(resolved))
+		}
 	}
 	if err != nil {
 		return nil, err
