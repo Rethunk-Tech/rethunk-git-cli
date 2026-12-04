@@ -1026,39 +1026,13 @@ func landOne(r string, d landDeps) landResult {
 	if d.sha != "" {
 		return landSha(repo, def, d)
 	}
-	if dirtyTracked(repo, d) {
+	why, ahead, behind := landPreconditions(repo, def, d)
+	if why != "" {
 		res.Kind = landSkipped
-		res.Lines = []string{dirtySkipLine(repo, d)}
-		return res
-	}
-	cur, err := currentBranch(repo, d)
-	if err != nil {
-		res.Kind = landSkipped
-		res.Lines = []string{repo + ": skipped (cannot determine current branch)"}
-		return res
-	}
-	if cur != def {
-		res.Kind = landSkipped
-		res.Lines = []string{fmt.Sprintf("%s: skipped (on %s, not %s)", repo, cur, def)}
-		return res
-	}
-	if !d.fetched || upstreamRemote(repo, def, d) != "origin" {
-		_, _ = d.git.run(repo, "fetch", "-q")
-	}
-	ahead, behind, err := aheadBehind(repo, d)
-	if err != nil {
-		res.Kind = landSkipped
-		res.Lines = []string{repo + ": skipped (no upstream)"}
-		return res
-	}
-	if ahead == 0 {
-		res.Kind = landSkipped
-		res.Lines = []string{repo + ": skipped (not ahead)"}
-		return res
-	}
-	if behind > 0 && d.noGate {
-		res.Kind = landSkipped
-		res.Lines = []string{fmt.Sprintf("%s: skipped (behind %d; --no-gate lands only the commit the caller gated)", repo, behind)}
+		res.Lines = []string{repo + ": skipped (" + why + ")"}
+		if strings.HasPrefix(why, "dirty tracked files") {
+			res.Lines = []string{dirtySkipLine(repo, d)}
+		}
 		return res
 	}
 	if behind > 0 {
@@ -1105,6 +1079,35 @@ func landOne(r string, d landDeps) landResult {
 		resetToRemote(repo, upstreamRemote(repo, def, d)+"/"+def, gated, d, &res)
 	}
 	return res
+}
+
+// landPreconditions names why a land of repo would skip it before any catch-up, gate or push, or returns "" with how far it is ahead of and behind its upstream.
+// The real land and --dry-run both call it, so they refuse the same repos.
+func landPreconditions(repo, def string, d landDeps) (why string, ahead, behind int) {
+	if dirtyTracked(repo, d) {
+		return "dirty tracked files", 0, 0
+	}
+	cur, err := currentBranch(repo, d)
+	if err != nil {
+		return "cannot determine current branch", 0, 0
+	}
+	if cur != def {
+		return fmt.Sprintf("on %s, not %s", cur, def), 0, 0
+	}
+	if !d.fetched || upstreamRemote(repo, def, d) != "origin" {
+		_, _ = d.git.run(repo, "fetch", "-q")
+	}
+	ahead, behind, err = aheadBehind(repo, d)
+	if err != nil {
+		return "no upstream", 0, 0
+	}
+	if ahead == 0 {
+		return "not ahead", 0, 0
+	}
+	if behind > 0 && d.noGate {
+		return fmt.Sprintf("behind %d; --no-gate lands only the commit the caller gated", behind), 0, 0
+	}
+	return "", ahead, behind
 }
 
 // pullRebase rebases onto the upstream and aborts a rebase that fails, under the commit lock: an rgit

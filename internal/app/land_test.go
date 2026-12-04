@@ -4074,3 +4074,20 @@ func TestLandExitPrecedence(t *testing.T) {
 		}
 	}
 }
+
+// A dry run must report the behind-with---no-gate refusal a real land would hit.
+func TestLandDryRunReportsBehindWithNoGate(t *testing.T) {
+	t.Parallel()
+	dir, bare := repoWithOrigin(t)
+	pushToOrigin(t, bare, "theirs.txt", "theirs\n", "theirs")
+	gittest.Write(t, dir, "ours.txt", "ours\n")
+	gittest.Commit(t.Context(), t, dir, "ours")
+	d := testLandDeps(t)
+	d.noGate = true
+	var stdout strings.Builder
+	d.stdout = &stdout
+	runLandWith(t.Context(), "", []string{"--dry-run", "--no-gate", "--repos", dir}, d)
+	if out := stdout.String(); !strings.Contains(out, "skipped (behind 1; --no-gate") {
+		t.Errorf("stdout = %q; want the behind skip", out)
+	}
+}

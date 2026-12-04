@@ -65,19 +65,14 @@ func dryRunRepo(r string, d landDeps) landDryRunRepo {
 	if !ok {
 		return skip("cannot determine default branch")
 	}
-	if dirtyTracked(repo, d) {
-		return skip("dirty tracked files")
-	}
-	if cur := strings.TrimSpace(mustGit(repo, d, "rev-parse", "--abbrev-ref", "HEAD")); cur != def {
-		return skip(fmt.Sprintf("on %s, not %s", cur, def))
+	if why, _, _ := landPreconditions(repo, def, d); why != "" {
+		return skip(why)
 	}
 	log, err := d.git.run(repo, "log", "--format=%h %s", "@{u}..HEAD")
 	if err != nil {
 		return skip("no upstream")
 	}
-	if log = strings.TrimSpace(log); log == "" {
-		return skip("not ahead")
-	}
+	log = strings.TrimSpace(log)
 	if !d.noGate {
 		if names := untrackedNames(repo, d); names != "" {
 			return skip("untracked files (" + names + "); add or ignore them first")
