@@ -24,8 +24,8 @@
 //
 // Pseudo-anchors are skipped, matching CrossCheckExtents.
 //
-// A run means something while at least one server answers; -strict fails only
-// when none did (or on a disagreement). Where a
+// -strict fails when an installed server answers nothing; a server that is not
+// installed is skipped. Where a
 // server is not already installed, put it in a scratch prefix and on PATH for
 // the run alone rather than in a PATH directory, which would silently swap
 // the tool the rest of the session uses:
@@ -45,6 +45,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"time"
@@ -57,8 +58,16 @@ func main() {
 	dump := flag.Bool("dump", false, "print every server symbol per file")
 	timeout := flag.Duration("timeout", 25*time.Second, "per-file budget")
 	rootFlag := flag.String("root", ".", "workspace root handed to the server")
-	strict := flag.Bool("strict", false, "exit non-zero on any disagreement, or when no server answered at all")
+	strict := flag.Bool("strict", false, "exit non-zero on any disagreement, or when an installed server answered nothing")
 	flag.Parse()
+
+	// Dial's defaults are sized for an interactive diff; a cold server on a
+	// fresh runner needs the whole per-file budget to initialise.
+	for _, k := range []string{"RGIT_LSP_DIAL_TIMEOUT", "RGIT_LSP_QUERY_TIMEOUT"} {
+		if os.Getenv(k) == "" {
+			os.Setenv(k, timeout.String())
+		}
+	}
 
 	root, _ := filepath.Abs(*rootFlag)
 	sessions := map[string]*lsp.Session{}
@@ -99,11 +108,11 @@ func main() {
 			failed++
 			continue
 		}
-		sess := lsp.NewSession()
 		ctx, cancel := context.WithTimeout(context.Background(), *timeout)
-		client, _ := sess.Dial(ctx, name, root)
+		sess, client := dialRetry(ctx, name, root)
 		if client == nil {
 			cancel()
+			sess.Close()
 			f.Close()
 			failed++
 			continue
@@ -151,10 +160,20 @@ func main() {
 	fmt.Fprintf(os.Stderr, "files with no server answer: %d\n", failed)
 	langs := slices.Sorted(maps.Keys(stats))
 	fmt.Println("\nlang\tfiles\tcompared\tagree\tdisagree\tnotNamed")
-	disagreed, measured := 0, 0
+	bins := map[string]string{}
+	for _, si := range lsp.Servers() {
+		for _, l := range si.Languages {
+			bins[l] = si.Bin
+		}
+	}
+	disagreed, measured, mute := 0, 0, 0
 	for _, l := range langs {
 		s := stats[l]
 		disagreed += s.disagree
+		if _, err := exec.LookPath(bins[l]); err == nil && s.files == 0 {
+			mute++
+			fmt.Fprintf(os.Stderr, "installed server for %s answered nothing\n", l)
+		}
 		measured += s.files
 		fmt.Printf("%s\t%d\t%d\t%d\t%d\t%d\n", l, s.files, s.compared, s.agree, s.disagree, s.notNamed)
 	}
@@ -163,8 +182,26 @@ func main() {
 	// to name some anchors (at-rules, nested rules) and always has. Only a
 	// real range disagreement, or a server that never answered at all, means
 	// the run measured something other than what it set out to.
-	if *strict && (disagreed > 0 || measured == 0) {
-		fmt.Fprintf(os.Stderr, "strict: %d disagreements, %d files measured\n", disagreed, measured)
+	if *strict && (disagreed > 0 || measured == 0 || mute > 0) {
+		fmt.Fprintf(os.Stderr, "strict: %d disagreements, %d files measured, %d installed servers silent\n", disagreed, measured, mute)
 		os.Exit(1)
+	}
+}
+
+// dialRetry keeps dialling until ctx ends: a socket server (gopls) is spawned
+// by its first Dial and only answers a later one, and Dial caches a degraded
+// language per session, so every attempt needs a fresh session.
+func dialRetry(ctx context.Context, lang, root string) (*lsp.Session, *lsp.Client) {
+	for {
+		sess := lsp.NewSession()
+		if client, _ := sess.Dial(ctx, lang, root); client != nil {
+			return sess, client
+		}
+		sess.Close()
+		select {
+		case <-ctx.Done():
+			return lsp.NewSession(), nil
+		case <-time.After(500 * time.Millisecond):
+		}
 	}
 }
