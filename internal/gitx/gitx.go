@@ -2060,7 +2060,7 @@ func (e *LineRangePathError) Error() string {
 // before it -- the caller resolves the anchor's extent against
 // commit+"~1":oldPath to continue the walk one segment further back.
 func (r *Repo) FindRename(ctx context.Context, rev, path string) (commit, oldPath string, found bool, err error) {
-	out, err := r.checked(ctx, "log", "--follow", "--diff-filter=R", "--name-status", "-z", "--format=%H", "-1", rev, "--", path)
+	out, err := r.checked(ctx, "log", "--follow", "--diff-filter=R", "--name-status", "-z", "--format=%H", "-1", rev, "--", ":(literal)"+path)
 	if err != nil {
 		return "", "", false, err
 	}

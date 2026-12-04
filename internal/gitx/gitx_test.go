@@ -1464,3 +1464,18 @@ func TestHookRunnable(t *testing.T) {
 		}
 	}
 }
+
+func TestFindRename_TakesBracketPathLiterally(t *testing.T) {
+	t.Parallel()
+	dir, repo := gittest.RepoWithFile(t.Context(), t, "r/old.py", "def A():\n    return 1\n", "chore: add")
+	gittest.Write(t, dir, "r/i.py", "totally\ndifferent\ncontent\nhere\n")
+	gittest.Git(t.Context(), t, dir, "add", "r/i.py")
+	gittest.Git(t.Context(), t, dir, "mv", "r/old.py", "r/[id].py")
+	gittest.Git(t.Context(), t, dir, "commit", "-q", "-m", "chore: rename")
+	if _, _, found, err := repo.FindRename(t.Context(), "HEAD", "r/i.py"); err != nil || found {
+		t.Errorf("FindRename(r/i.py) found=%t err=%v; want not found", found, err)
+	}
+	if _, old, found, err := repo.FindRename(t.Context(), "HEAD", "r/[id].py"); err != nil || !found || old != "r/old.py" {
+		t.Errorf("FindRename(r/[id].py) = %q %t %v", old, found, err)
+	}
+}
