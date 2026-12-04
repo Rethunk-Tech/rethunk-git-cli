@@ -8,6 +8,7 @@ Notable changes to `rgit`. The format follows
 
 ### Added
 
+- `rgit land --branch BR --branch BR2 ...` lands several branches locally behind one gate: each is rebased onto the one before, the gate runs once on the last, and a conflict or red gate merges nothing. Not with `--push`.
 - `rgit land --branch` removes a pre-existing worktree that holds only ignored files (and deletes the branch) when it has no changes, no stash for the branch and no process with its cwd in it, instead of keeping it; otherwise it keeps it and names why. `--keep-worktree` opts out.
 - `rgit doctor` reports whether `gh` is authenticated.
 - `rgit land` caches GitHub branch rules and allowed merge methods for 24 hours, and drops a repo's entries when a push or PR is refused over changed settings.

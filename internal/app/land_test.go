@@ -724,6 +724,74 @@ func TestLandBranchDirtyMainLeavesMain(t *testing.T) {
 	}
 }
 
+func TestLandBranchesTwoShareOneGate(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	var wts [2]string
+	for i, n := range []string{"a", "b"} {
+		wts[i] = filepath.Join(t.TempDir(), "wt")
+		gitOut(t, dir, "worktree", "add", "-b", n, wts[i])
+		gittest.Write(t, wts[i], n+".txt", n+"\n")
+		gitOut(t, wts[i], "add", n+".txt")
+		gitOut(t, wts[i], "commit", "-q", "-m", n)
+	}
+	d := testLandDeps(t)
+	gates := 0
+	d.gate = func(string, bool) (string, error) { gates++; return "", nil }
+	var stdout, stderr strings.Builder
+	d.stdout = &stdout
+	d.stderr = &stderr
+	code := runLandWith(t.Context(), dir, []string{"--branch", "a", "--branch", "b"}, d)
+	if code != exitcode.Success {
+		t.Fatalf("code = %v stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	if gates != 1 {
+		t.Errorf("gate ran %d times; want 1", gates)
+	}
+	for _, f := range []string{"a.txt", "b.txt"} {
+		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
+			t.Errorf("%s not merged: %v", f, err)
+		}
+	}
+	for i, n := range []string{"a", "b"} {
+		if _, err := os.Stat(wts[i]); !os.IsNotExist(err) {
+			t.Errorf("worktree %s still present", wts[i])
+		}
+		if out := gitOut(t, dir, "branch", "--list", n); strings.TrimSpace(out) != "" {
+			t.Errorf("branch %s still present", n)
+		}
+	}
+}
+
+func TestLandBranchesConflictLeavesDefault(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	for _, n := range []string{"a", "b"} {
+		wt := filepath.Join(t.TempDir(), "wt")
+		gitOut(t, dir, "worktree", "add", "-b", n, wt)
+		gittest.Write(t, wt, "same.txt", n+"\n")
+		gitOut(t, wt, "add", "same.txt")
+		gitOut(t, wt, "commit", "-q", "-m", n)
+	}
+	before := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	d := testLandDeps(t)
+	gates := 0
+	d.gate = func(string, bool) (string, error) { gates++; return "", nil }
+	var stdout, stderr strings.Builder
+	d.stdout = &stdout
+	d.stderr = &stderr
+	code := runLandWith(t.Context(), dir, []string{"--branch", "a", "--branch", "b"}, d)
+	if code != 2 {
+		t.Fatalf("code = %v stderr=%q; want 2", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "b did not land") || gates != 0 {
+		t.Errorf("stderr=%q gates=%d", stderr.String(), gates)
+	}
+	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != before {
+		t.Error("conflict moved the default branch")
+	}
+}
+
 func TestLandBranchConflictExit2(t *testing.T) {
 	t.Parallel()
 	dir, _ := repoWithOrigin(t)

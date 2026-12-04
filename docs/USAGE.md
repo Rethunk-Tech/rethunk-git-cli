@@ -457,7 +457,12 @@ default branch whether or not the checkout is dirty, so unpushed
 default-branch commits stay in the base, and it fast-forwards a dirty
 checkout when the dirty files are not ones the branch changes.
 `--push` instead takes the push route (direct, PR, or queue); the last
-line ends `<direct|PR|queue>`. Without `--branch`, `--push` is usage
+line ends `<direct|PR|queue>`. Repeat `--branch` to land several locally behind
+one gate: each is rebased in the order given onto the one before, the gate runs
+once on the last (which holds them all), and a rebase conflict (exit 2, the
+branch named) or red gate (exit 3, naming the last branch) merges nothing; on
+green each branch's worktree and branch go, one summary line per branch. Not
+with `--push`. Without `--branch`, `--push` is usage
 (`--push needs --branch`).
 
 | Condition | What happens |

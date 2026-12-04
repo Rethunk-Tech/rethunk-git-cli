@@ -24,7 +24,7 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/gitx"
 )
 
-const landUsageLine = "usage: rgit land [--repos DIR...] [--sha SHA] [--no-gate] [--dry-run] [--json] [--install] | rgit land --branch BR [--repos DIR] [--push] [--keep-worktree] [--json] [--install]"
+const landUsageLine = "usage: rgit land [--repos DIR...] [--sha SHA] [--no-gate] [--dry-run] [--json] [--install] | rgit land --branch BR... [--repos DIR] [--push] [--keep-worktree] [--json] [--install]"
 
 const landHelp = landUsageLine + `
 
@@ -59,7 +59,11 @@ default branch left alone. Only HEAD on a clean tree can be gated from the
 checkout, so any other --sha is refused unless --no-gate is given.
 
 --branch BR lands local branch BR onto the default branch in one repo
-(--repos DIR, or the current directory). By default it rebases onto the
+(--repos DIR, or the current directory). Repeat --branch to land several:
+each is rebased in the order given onto the one before, the gate runs once
+on the combined result, and only then does the default branch move, so a
+rebase conflict (the branch is named) or a red gate (it names the last
+branch, which holds them all) merges nothing. Not with --push. By default it rebases onto the
 local default branch, runs the gate, and fast-forwards it even from a
 checkout whose uncommitted changes touch none of BR's files, then stops:
 no push, land/ branch, PR, or watch. Last stdout line: <repo> <branch>
@@ -90,7 +94,7 @@ Flags:
   --sha SHA       land this ahead commit instead of HEAD (not with --branch)
   --no-gate       skip the gate; for callers that already gated the commit
   --dry-run       print each repo's order, route, gate status and ahead commits; change nothing
-  --branch BR     land local branch BR onto the local default branch (no push)
+  --branch BR     land local branch BR onto the local default branch (no push); repeat for one gate over several
   --push          with --branch: also push through the repo's branch rules
   --keep-worktree with --branch: leave BR's worktree and branch in place after the land
   --json          one JSON object on stdout
@@ -454,7 +458,7 @@ func runLandWith(ctx context.Context, dir string, args []string, d landDeps) exi
 	push := false
 	dryRun := false
 	argJSON := false
-	branch := ""
+	var branches []string
 	var repos []string
 	reposFlag := false
 	for i := 0; i < len(args); i++ {
@@ -487,7 +491,7 @@ func runLandWith(ctx context.Context, dir string, args []string, d landDeps) exi
 			i = next
 			switch a {
 			case "--branch":
-				branch = val
+				branches = append(branches, val)
 			case "--sha":
 				d.sha = val
 			}
@@ -519,23 +523,28 @@ func runLandWith(ctx context.Context, dir string, args []string, d landDeps) exi
 	}
 	d.asJSON = jsonFlag(ctx) || argJSON
 	if dryRun {
-		if branch != "" || d.sha != "" || push || install {
+		if len(branches) > 0 || d.sha != "" || push || install {
 			fmt.Fprintln(d.stderr, "rgit land: --dry-run combines only with --repos, --no-gate and --json")
 			fmt.Fprintln(d.stderr, landUsageLine)
 			return exitcode.InvalidUsage
 		}
 		return landDryRun(repos, d.asJSON, d)
 	}
-	return landDispatch(ctx, repos, branch, push, install, d.asJSON, d)
+	return landDispatch(ctx, repos, branches, push, install, d.asJSON, d)
 }
 
-func landDispatch(ctx context.Context, repos []string, branch string, push, install, asJSON bool, d landDeps) exitcode.Code {
-	if d.sha != "" && branch != "" {
+func landDispatch(ctx context.Context, repos, branches []string, push, install, asJSON bool, d landDeps) exitcode.Code {
+	if d.sha != "" && len(branches) > 0 {
 		fmt.Fprintln(d.stderr, "rgit land: --sha does not combine with --branch")
 		fmt.Fprintln(d.stderr, landUsageLine)
 		return exitcode.InvalidUsage
 	}
-	if branch != "" {
+	if len(branches) > 0 {
+		if len(branches) > 1 && push {
+			fmt.Fprintln(d.stderr, "rgit land: --push lands one --branch")
+			fmt.Fprintln(d.stderr, landUsageLine)
+			return exitcode.InvalidUsage
+		}
 		if d.noGate {
 			fmt.Fprintln(d.stderr, "rgit land: --no-gate does not combine with --branch")
 			fmt.Fprintln(d.stderr, landUsageLine)
@@ -546,12 +555,18 @@ func landDispatch(ctx context.Context, repos []string, branch string, push, inst
 			fmt.Fprintln(d.stderr, landUsageLine)
 			return exitcode.InvalidUsage
 		}
-		if !asJSON {
-			return landSignalExit(landBranch(ctx, repos[0], branch, install, !push, d), d)
+		run := func() exitcode.Code {
+			if len(branches) == 1 {
+				return landBranch(ctx, repos[0], branches[0], install, !push, d)
+			}
+			return landBranches(ctx, repos[0], branches, install, d)
 		}
-		out := landBranchJSON{Repo: repos[0], Branch: branch}
+		if !asJSON {
+			return landSignalExit(run(), d)
+		}
+		out := landBranchJSON{Repo: repos[0], Branch: branches[len(branches)-1]}
 		d.branchJSON = &out
-		code := landSignalExit(landBranch(ctx, repos[0], branch, install, !push, d), d)
+		code := landSignalExit(run(), d)
 		if code != exitcode.Interrupted {
 			out.Code = int(code)
 			_ = json.NewEncoder(d.stdout).Encode(out)
@@ -1384,7 +1399,7 @@ func landBranch(ctx context.Context, repoArg, branch string, install, noPush boo
 		return exitcode.GitFailure
 	}
 	defer unlock()
-	prep, code := prepareLandBranch(repoArg, branch, noPush, d)
+	prep, code := prepareLandBranch(repoArg, branch, "", noPush, d)
 	if code != exitcode.Success {
 		return code
 	}
@@ -1406,7 +1421,8 @@ func landBranch(ctx context.Context, repoArg, branch string, install, noPush boo
 	return finishLandBranch(ctx, prep, logPath, install, noPush, d)
 }
 
-func prepareLandBranch(repoArg, branch string, noPush bool, d landDeps) (landBranchPrep, exitcode.Code) {
+// prepareLandBranch rebases branch onto base, or onto the default branch when base is empty and the land is local.
+func prepareLandBranch(repoArg, branch, chainBase string, noPush bool, d landDeps) (landBranchPrep, exitcode.Code) {
 	repo, err := toplevel(repoArg, d)
 	if err != nil {
 		fmt.Fprintf(d.stderr, "error: %s is not a git repo\n", repoArg)
@@ -1460,6 +1476,9 @@ func prepareLandBranch(repoArg, branch string, noPush bool, d landDeps) (landBra
 	}
 	prep := landBranchPrep{repo: repo, branch: branch, def: def, wt: wt, dirty: dirty, noPush: noPush, wtCreated: !found}
 	base := def
+	if chainBase != "" {
+		base = chainBase
+	}
 	if !noPush {
 		_, _ = d.git.run(repo, "fetch", "-q", upstreamRemote(repo, def, d))
 	}
@@ -1499,6 +1518,71 @@ func prepareLandBranch(repoArg, branch string, noPush bool, d landDeps) (landBra
 		return landBranchPrep{}, exitcode.LandConflict
 	}
 	return prep, exitcode.Success
+}
+
+// landBranches lands branches locally in order behind one gate. Each is rebased onto the one before, so the
+// last holds them all; the default branch moves only when that gate is green.
+func landBranches(ctx context.Context, repoArg string, branches []string, install bool, d landDeps) exitcode.Code {
+	seen := map[string]bool{}
+	for _, b := range branches {
+		if seen[b] {
+			fmt.Fprintf(d.stderr, "rgit land: --branch %s given twice\n", b)
+			return exitcode.InvalidUsage
+		}
+		seen[b] = true
+	}
+	unlock, err := gitx.New(repoArg).LockLand(ctx)
+	if err != nil {
+		fmt.Fprintf(d.stderr, "error: cannot take the land lock for %s: %v\n", repoArg, err)
+		return exitcode.GitFailure
+	}
+	defer unlock()
+	var preps []landBranchPrep
+	chain := ""
+	for _, b := range branches {
+		prep, code := prepareLandBranch(repoArg, b, chain, true, d)
+		if code != exitcode.Success {
+			fmt.Fprintf(d.stderr, "rgit land: %s did not land (rebase onto %s); nothing merged\n", b, baseName(chain, "the default branch"))
+			return code
+		}
+		preps = append(preps, prep)
+		chain = b
+	}
+	last := preps[len(preps)-1]
+	last.gated = strings.TrimSpace(mustGit(last.wt, d, "rev-parse", "HEAD"))
+	if last.gated == "" {
+		fmt.Fprintf(d.stderr, "error: cannot resolve HEAD of %s to gate; nothing landed\n", last.wt)
+		return exitcode.GitFailure
+	}
+	logPath, code := gateLandBranch(last, d)
+	if code != exitcode.Success {
+		if d.branchJSON != nil {
+			d.branchJSON.Log = logPath
+			d.branchJSON.Route = "local"
+		}
+		fmt.Fprintf(d.stderr, "rgit land: gate ran against %s (%s combined); nothing merged\n", last.branch, strings.Join(branches, ", "))
+		return code
+	}
+	if code := ffLandBranch(last, true, d); code != exitcode.Success {
+		return code
+	}
+	for _, prep := range preps {
+		prep.gated = last.gated
+		sha := strings.TrimSpace(mustGit(prep.repo, d, "rev-parse", prep.branch))
+		cleanupLandBranch(prep, &landResult{Kind: landPushed, Route: "direct"}, true, d)
+		printLandBranchLine(prep, sha, logPath, "local", d)
+	}
+	if install && installOne(ctx, last.repo, d) {
+		return exitcode.LandInstallFailed
+	}
+	return exitcode.Success
+}
+
+func baseName(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }
 
 const gateLogMaxAge = 14 * 24 * time.Hour
