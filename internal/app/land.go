@@ -2118,23 +2118,33 @@ func mergeStrategy(slug string, d landDeps) string {
 	return "--rebase"
 }
 
+// slugFromOrigin is the owner/repo of a github.com remote; any other host (or a local path) has no
+// GitHub slug, so land neither asks gh about it nor reads another host's name as a GitHub repo.
 func slugFromOrigin(origin string) string {
 	slug := strings.TrimSuffix(strings.TrimSpace(origin), ".git")
+	var host, path string
 	if _, rest, ok := strings.Cut(slug, "://"); ok {
 		// host (with any userinfo and port) up to the first slash.
-		_, path, ok := strings.Cut(rest, "/")
+		authority, p, ok := strings.Cut(rest, "/")
 		if !ok {
 			return ""
 		}
-		return path
-	}
-	// scp-like git@host:owner/repo
-	if at := strings.Index(slug, "@"); at >= 0 {
-		if colon := strings.Index(slug[at:], ":"); colon >= 0 {
-			return slug[at+colon+1:]
+		host, path = authority, p
+		if at := strings.LastIndex(host, "@"); at >= 0 {
+			host = host[at+1:]
+		}
+		host, _, _ = strings.Cut(host, ":")
+	} else if at := strings.Index(slug, "@"); at >= 0 {
+		// scp-like git@host:owner/repo
+		var ok bool
+		if host, path, ok = strings.Cut(slug[at+1:], ":"); !ok {
+			return ""
 		}
 	}
-	return ""
+	if !strings.EqualFold(host, "github.com") {
+		return ""
+	}
+	return path
 }
 
 func splitSlug(slug string) (owner, name string, ok bool) {
