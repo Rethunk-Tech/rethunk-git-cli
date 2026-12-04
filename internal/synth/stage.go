@@ -1138,17 +1138,27 @@ func inheritEOF(fp *filePlan, content []byte) []byte {
 	return content
 }
 
-// resolveMode reports the git file mode the staged blob should carry:
-// os.Stat's executable bit when the worktree has the file, otherwise the
-// index stage-0 mode, otherwise HEAD. A deleted worktree copy has no
-// entry to stat (AGENTS.md's mode-inheritance invariant).
+// resolveMode reports the git file mode the staged blob should carry: the
+// worktree file's executable bit when core.fileMode trusts it, otherwise the
+// index stage-0 mode, otherwise HEAD's. A deleted worktree copy has no entry
+// to stat. With core.fileMode=false the bit is only a guess (Windows never
+// reports one), so a path git already tracks keeps its recorded mode.
 func resolveMode(ctx context.Context, repo *gitx.Repo, root, path string, worktreeExists bool) (string, error) {
-	if worktreeExists {
+	statMode := func() (string, error) {
 		info, err := os.Stat(filepath.Join(root, path))
 		if err != nil {
 			return "", err
 		}
 		return util.GitFileMode(info), nil
+	}
+	if worktreeExists {
+		trust, err := repo.TrustExecBit(ctx)
+		if err != nil {
+			return "", err
+		}
+		if trust {
+			return statMode()
+		}
 	}
 
 	mode, found, err := repo.LsFilesStage(ctx, path)
@@ -1163,17 +1173,20 @@ func resolveMode(ctx context.Context, repo *gitx.Repo, root, path string, worktr
 	if err != nil {
 		return "", err
 	}
-	if !found {
-		// Defensive, and deliberately untested: reaching here means the
-		// path is absent from the worktree AND from HEAD, but the only
-		// caller that passes workExists=false is staging a deletion, which
-		// classify only produces when the symbol resolved against HEAD --
-		// so HEAD had the file. A concurrent rewrite of HEAD between
-		// resolution and staging is the sole way in, which no test can
-		// stage without racing the same window.
-		return "", fmt.Errorf("synth: %s: no HEAD entry to derive mode for a deleted worktree file", path)
+	if found {
+		return entry.Mode, nil
 	}
-	return entry.Mode, nil
+	if worktreeExists {
+		return statMode()
+	}
+	// Defensive, and deliberately untested: reaching here means the
+	// path is absent from the worktree AND from HEAD, but the only
+	// caller that passes workExists=false is staging a deletion, which
+	// classify only produces when the symbol resolved against HEAD --
+	// so HEAD had the file. A concurrent rewrite of HEAD between
+	// resolution and staging is the sole way in, which no test can
+	// stage without racing the same window.
+	return "", fmt.Errorf("synth: %s: no HEAD entry to derive mode for a deleted worktree file", path)
 }
 
 // opLineCounts reports how many lines one resolved edit adds and removes,

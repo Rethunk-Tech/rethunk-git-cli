@@ -43,6 +43,9 @@ type Repo struct {
 	ignoreCaseOnce sync.Once
 	ignoreCase     bool
 	ignoreCaseErr  error
+	fileModeOnce   sync.Once
+	fileMode       bool
+	fileModeErr    error
 }
 
 // New returns a Repo rooted at dir.
@@ -813,22 +816,34 @@ func (r *Repo) SequencerOp(ctx context.Context) (op string, ok bool, err error) 
 // not invocation state.
 func (r *Repo) IgnoreCase(ctx context.Context) (bool, error) {
 	r.ignoreCaseOnce.Do(func() {
-		args := []string{"config", "--bool", "--get", "core.ignorecase"}
-		res, err := r.run(ctx, nil, args...)
-		if err != nil {
-			r.ignoreCaseErr = err
-			return
-		}
-		switch res.ExitCode {
-		case 0:
-			r.ignoreCase = strings.EqualFold(strings.TrimSpace(string(res.Stdout)), "true")
-		case 1:
-			r.ignoreCase = false
-		default:
-			r.ignoreCaseErr = gitError(args, res)
-		}
+		r.ignoreCase, r.ignoreCaseErr = r.configBool(ctx, "core.ignorecase", false)
 	})
 	return r.ignoreCase, r.ignoreCaseErr
+}
+
+// TrustExecBit reports git's core.fileMode setting (default true): whether
+// the worktree's executable bit is meaningful. Cached like IgnoreCase.
+func (r *Repo) TrustExecBit(ctx context.Context) (bool, error) {
+	r.fileModeOnce.Do(func() {
+		r.fileMode, r.fileModeErr = r.configBool(ctx, "core.filemode", true)
+	})
+	return r.fileMode, r.fileModeErr
+}
+
+func (r *Repo) configBool(ctx context.Context, key string, unset bool) (bool, error) {
+	args := []string{"config", "--bool", "--get", key}
+	res, err := r.run(ctx, nil, args...)
+	if err != nil {
+		return false, err
+	}
+	switch res.ExitCode {
+	case 0:
+		return strings.EqualFold(strings.TrimSpace(string(res.Stdout)), "true"), nil
+	case 1:
+		return unset, nil
+	default:
+		return false, gitError(args, res)
+	}
 }
 
 // NumstatEntry holds the raw fields from one `git diff --numstat -z` record.

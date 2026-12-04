@@ -187,6 +187,37 @@ func TestResolveMode_InheritsFromIndexThenHead(t *testing.T) {
 	}
 }
 
+// TestResolveMode_FileModeFalseKeepsRecordedMode pins that a tracked
+// executable whose worktree bit is gone (core.fileMode=false, every Windows
+// checkout) keeps its recorded mode instead of flipping to 100644.
+func TestResolveMode_FileModeFalseKeepsRecordedMode(t *testing.T) {
+	t.Parallel()
+	dir, repo := gittest.New(t.Context(), t)
+	ctx := t.Context()
+
+	gittest.Write(t, dir, "run.sh", "#!/bin/sh\n")
+	if err := os.Chmod(filepath.Join(dir, "run.sh"), 0o755); err != nil { //nolint:gosec // executable mode is the behavior under test
+		t.Fatal(err)
+	}
+	gittest.Commit(ctx, t, dir, "chore: initial")
+	gittest.Git(ctx, t, dir, "config", "core.fileMode", "false")
+	if err := os.Chmod(filepath.Join(dir, "run.sh"), 0o644); err != nil { //nolint:gosec // dropping the bit is the behavior under test
+		t.Fatal(err)
+	}
+	gittest.Write(t, dir, "new.sh", "x\n")
+
+	if mode, err := resolveMode(ctx, repo, dir, "run.sh", true); err != nil {
+		t.Fatal(err)
+	} else if mode != "100755" {
+		t.Errorf("resolveMode(tracked, fileMode=false) = %q; want 100755", mode)
+	}
+	if mode, err := resolveMode(ctx, repo, dir, "new.sh", true); err != nil {
+		t.Fatal(err)
+	} else if mode != "100644" {
+		t.Errorf("resolveMode(untracked, fileMode=false) = %q; want 100644", mode)
+	}
+}
+
 // TestSnapshotIndex_RestoreRevertsOnlyAppliedPaths pins the rollback a
 // rejected commit performs: the entries Apply staged go back to the snapshot,
 // while staging another session did meanwhile survives.
