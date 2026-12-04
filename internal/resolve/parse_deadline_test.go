@@ -25,8 +25,8 @@ func TestParseSource_DeadlineIsABackstop(t *testing.T) {
 }
 
 // Inputs that once spun until the deadline: error recovery cycling at end of
-// input (zsh) and on an invalid UTF-8 byte (tsx, jsx). Each must stop on the
-// stall guard, never the deadline; wall time is not asserted.
+// input (zsh) and on an invalid UTF-8 byte (tsx, jsx). Each must parse; wall
+// time is not asserted.
 func TestParseSource_MalformedInputReturnsQuickly(t *testing.T) {
 	t.Parallel()
 	cases := map[string]string{
@@ -39,15 +39,8 @@ func TestParseSource_MalformedInputReturnsQuickly(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s is not registered", ext)
 		}
-		_, err := Open(lang, []byte(src))
-		if ext == ".zsh" && !errors.Is(err, errParseStalled) {
-			t.Errorf("%s: err = %v; want the stall guard", ext, err)
-		}
-		if errors.Is(err, errParseDeadline) {
-			t.Errorf("%s: parse ran to the deadline: %v", ext, err)
-		}
-		if ext != ".zsh" && err != nil {
-			t.Errorf("%s: masking the invalid byte should let the parse finish: %v", ext, err)
+		if _, err := Open(lang, []byte(src)); err != nil {
+			t.Errorf("%s: %v", ext, err)
 		}
 	}
 }
