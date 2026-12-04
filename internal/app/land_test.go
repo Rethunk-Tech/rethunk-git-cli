@@ -4032,3 +4032,45 @@ func TestLandDryRunReportsUntrackedFiles(t *testing.T) {
 		t.Errorf("stdout = %q; want the untracked-files skip", out)
 	}
 }
+
+// On the reused-pass route gateHead returns before its own moved-check, so
+// landOne's re-check is the only guard against pushing a HEAD that changed
+// after the recorded pass was read.
+func TestLandOneRefusesHeadMovedAfterReusedPass(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	gittest.Write(t, dir, "ahead.txt", "x\n")
+	gittest.Commit(t.Context(), t, dir, "ahead")
+	d := testLandDeps(t)
+	d.passed = func(string, string) bool {
+		gittest.Write(t, dir, "sibling.txt", "s\n")
+		gittest.Commit(t.Context(), t, dir, "sibling")
+		return true
+	}
+	res := landOne(dir, d)
+	if res.Kind != landRed || !strings.Contains(strings.Join(res.Lines, "\n"), "HEAD moved during the gate") {
+		t.Errorf("kind = %v lines = %v; want red HEAD moved", res.Kind, res.Lines)
+	}
+	if left := strings.TrimSpace(gitOut(t, dir, "rev-list", "--count", "@{u}..HEAD")); left != "2" {
+		t.Errorf("%s commits unpushed; want both still ahead", left)
+	}
+}
+
+// landExit's order is red, not enqueued, install failed, skipped; a flag pair
+// pins each adjacent step.
+func TestLandExitPrecedence(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name                                     string
+		red, installFailed, blocked, notEnqueued bool
+		want                                     exitcode.Code
+	}{
+		{"red beats not enqueued", true, false, false, true, exitcode.LandRed},
+		{"not enqueued beats install failed", false, true, false, true, exitcode.LandNotEnqueued},
+		{"install failed beats skipped", false, true, true, false, exitcode.LandInstallFailed},
+	} {
+		if got := landExit(tc.red, tc.installFailed, tc.blocked, tc.notEnqueued); got != tc.want {
+			t.Errorf("%s: landExit = %v; want %v", tc.name, got, tc.want)
+		}
+	}
+}
