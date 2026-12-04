@@ -209,6 +209,7 @@ func TestPwshCompletion_SymbolAndSilentDegrade(t *testing.T) {
 		"--for-commit",
 		"2>$null",
 		"catch {\n            return",
+		"$symbolArgs += @('-C', $cdir)",
 		"$command -in @('diff', 'commit', 'show', 'blame', 'log')",
 	} {
 		if !strings.Contains(pwshCompletionScript, want) {

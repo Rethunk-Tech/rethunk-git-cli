@@ -164,22 +164,24 @@ _rgit_land_flags="` + rgitLandFlags + `"
 
 # Symbol candidates come from rgit symbols FILE (commit uses --for-commit).
 _rgit_symbols() {
+    local -a c=()
+    [[ -n "$3" ]] && c=(-C "$3")
     if [[ "$2" == "commit" ]]; then
-        rgit symbols --for-commit "$1" 2>/dev/null
+        rgit "${c[@]}" symbols --for-commit "$1" 2>/dev/null
     else
-        rgit symbols "$1" 2>/dev/null
+        rgit "${c[@]}" symbols "$1" 2>/dev/null
     fi
 }
 
 _rgit_completion() {
-    local cur cmd i
+    local cur cmd i cdir=""
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
 
     # The global "-C <path>" options sit before the command, so the command
     # is not at a fixed index -- walk past each pair to find it.
     i=1
-    while [[ "${COMP_WORDS[i]}" == "-C" ]]; do i=$((i+2)); done
+    while [[ "${COMP_WORDS[i]}" == "-C" ]]; do cdir="${COMP_WORDS[i+1]}"; i=$((i+2)); done
     cmd="${COMP_WORDS[i]}"
 
     if [[ $COMP_CWORD -le $i ]]; then
@@ -226,11 +228,25 @@ _rgit_completion() {
         return 0
     fi
 
-    if [[ "$cur" == *:* ]]; then
+    # Readline splits the word at ":" (COMP_WORDBREAKS), so FILE:SYM arrives as
+    # FILE, ":", SYM and only the text after the colon is replaced: reply with
+    # bare symbol names. An unsplit word is replaced whole, so it keeps FILE:.
+    local file="" symprefix="" bare=0
+    if [[ "$cur" == ":" ]]; then
+        file="${COMP_WORDS[COMP_CWORD-1]}"; bare=1
+    elif [[ "${COMP_WORDS[COMP_CWORD-1]}" == ":" ]]; then
+        file="${COMP_WORDS[COMP_CWORD-2]}"; symprefix="$cur"; bare=1
+    elif [[ "$cur" == *:* ]]; then
+        file="${cur%:*}"; symprefix="${cur##*:}"
+    fi
+    if [[ -n "$file" ]]; then
         case "$cmd" in
             diff|commit|show|blame|log)
-                local file="${cur%:*}" symprefix="${cur##*:}"
-                COMPREPLY=( $(compgen -P "${file}:" -W "$(_rgit_symbols "$file" "$cmd")" -- "$symprefix") )
+                if (( bare )); then
+                    COMPREPLY=( $(compgen -W "$(_rgit_symbols "$file" "$cmd" "$cdir")" -- "$symprefix") )
+                else
+                    COMPREPLY=( $(compgen -P "${file}:" -W "$(_rgit_symbols "$file" "$cmd" "$cdir")" -- "$symprefix") )
+                fi
                 return 0
                 ;;
         esac
@@ -268,21 +284,23 @@ _rgit_land_flags=(` + rgitLandFlags + `)
 
 # Symbol candidates come from rgit symbols FILE (commit uses --for-commit).
 _rgit_symbols() {
+    local -a c=()
+    [[ -n "$3" ]] && c=(-C "$3")
     if [[ "$2" == "commit" ]]; then
-        rgit symbols --for-commit "$1" 2>/dev/null
+        rgit "${c[@]}" symbols --for-commit "$1" 2>/dev/null
     else
-        rgit symbols "$1" 2>/dev/null
+        rgit "${c[@]}" symbols "$1" 2>/dev/null
     fi
 }
 
 _rgit() {
-    local cur cmd
+    local cur cmd cdir=""
     local -i i
     cur="${words[CURRENT]}"
 
     # Same walk past the global "-C <path>" options as the bash script's.
     i=2
-    while [[ "${words[i]}" == "-C" ]]; do (( i += 2 )); done
+    while [[ "${words[i]}" == "-C" ]]; do cdir="${words[i+1]}"; (( i += 2 )); done
     cmd="${words[i]}"
 
     if (( CURRENT <= i )); then
@@ -333,7 +351,7 @@ _rgit() {
             diff|commit|show|blame|log)
                 local file="${cur%:*}"
                 local out
-                out="$(_rgit_symbols "$file" "$cmd")"
+                out="$(_rgit_symbols "$file" "$cmd" "$cdir")"
                 # Splitting "" with (f) still yields one empty element, not
                 # zero -- guard it, or a file with no candidates offers a
                 # bare "FILE:". Narrowing candidates against what's already
@@ -388,10 +406,12 @@ function __rgit_land_flags; string split ' ' -- '` + rgitLandFlags + `'; end
 
 # Symbol candidates come from rgit symbols FILE (commit uses --for-commit).
 function __rgit_symbols
+    set -l c
+    test -n "$argv[3]"; and set c -C "$argv[3]"
     if test "$argv[2]" = commit
-        rgit symbols --for-commit "$argv[1]" 2>/dev/null
+        rgit $c symbols --for-commit "$argv[1]" 2>/dev/null
     else
-        rgit symbols "$argv[1]" 2>/dev/null
+        rgit $c symbols "$argv[1]" 2>/dev/null
     end
 end
 
@@ -406,7 +426,9 @@ function __rgit_complete
     set -l cur (commandline -ct)
 
     set -l i 2
+    set -l cdir
     while test $i -le (count $tokens); and test "$tokens[$i]" = "-C"; and test (count $tokens) -ge (math $i + 1)
+        set cdir $tokens[(math $i + 1)]
         set i (math $i + 2)
     end
 
@@ -470,7 +492,7 @@ function __rgit_complete
     # bash and zsh scripts' own restriction.
     if string match -q -- '*:*' $cur; and contains $cmd diff commit show blame log
         set -l file (string split -m1 -r ':' -- $cur)[1]
-        for s in (__rgit_symbols "$file" "$cmd")
+        for s in (__rgit_symbols "$file" "$cmd" "$cdir")
             printf '%s:%s\n' $file $s
         end
         return
@@ -564,6 +586,7 @@ Register-ArgumentCompleter -Native -CommandName rgit -ScriptBlock {
     }
 
     $commandIndex = 0
+    $cdir = $null
     while ($commandIndex -lt $arguments.Count -and $arguments[$commandIndex] -eq '-C') {
         if ($currentIndex -eq $commandIndex) {
             break
@@ -571,6 +594,9 @@ Register-ArgumentCompleter -Native -CommandName rgit -ScriptBlock {
         if ($currentIndex -eq ($commandIndex + 1)) {
             Complete-Paths
             return
+        }
+        if ($commandIndex + 1 -lt $arguments.Count) {
+            $cdir = $arguments[$commandIndex + 1]
         }
         $commandIndex += 2
     }
@@ -630,7 +656,11 @@ Register-ArgumentCompleter -Native -CommandName rgit -ScriptBlock {
     $colon = $wordToComplete.LastIndexOf(':')
     if ($colon -ge 0 -and $command -in @('diff', 'commit', 'show', 'blame', 'log')) {
         $file = $wordToComplete.Substring(0, $colon)
-        $symbolArgs = @('symbols')
+        $symbolArgs = @()
+        if ($cdir) {
+            $symbolArgs += @('-C', $cdir)
+        }
+        $symbolArgs += 'symbols'
         if ($command -eq 'commit') {
             $symbolArgs += '--for-commit'
         }
