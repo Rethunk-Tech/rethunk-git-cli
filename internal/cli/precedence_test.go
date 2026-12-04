@@ -260,6 +260,7 @@ func TestPrefixPath(t *testing.T) {
 
 	for _, tc := range []struct{ prefix, path, want string }{
 		{"", "a.go", "a.go"},
+		{"", "./a.go", "a.go"},
 		{"pkg/deep/", "a.go", "pkg/deep/a.go"},
 		{"pkg/deep/", ":/src", ":/src"},
 		{"pkg/deep/", ":(top)a.go", ":(top)a.go"},

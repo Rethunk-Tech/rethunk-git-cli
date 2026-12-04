@@ -199,7 +199,7 @@ func classifyOne(ctx context.Context, a string, allowRevisions bool, paths *GitP
 // root-relative (`:/`, `:(top)`), and their interior is not a plain path
 // to join onto anything.
 func PrefixPath(prefix, path string) string {
-	if prefix == "" || strings.HasPrefix(path, ":") {
+	if path == "" || strings.HasPrefix(path, ":") {
 		return path
 	}
 	return filepath.Join(prefix, path)

@@ -86,6 +86,16 @@ func TestRun_OnlyCommitOverlappingStagedChangeTakesCommittedEntry(t *testing.T) 
 	qt.Assert(t, qt.StringContains(gitOut(t, dir, "show", "HEAD:a.go"), "333"))
 }
 
+// A dot-slash path from the repository root commits like the bare one.
+func TestRun_CommitDotSlashAnchorFromRoot(t *testing.T) {
+	t.Parallel()
+	dir := tempRepo(t)
+	writeAppFile(t, dir, "a.go", twoEdits)
+	_, stderr, code := runApp(t, "-C", dir, "commit", "-m", "feat(a): a", "./a.go:A")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr: %s", stderr))
+	qt.Assert(t, qt.StringContains(gitOut(t, dir, "show", "HEAD:a.go"), "111"))
+}
+
 // Naming every symbol of a deleted file deletes it instead of committing an empty file.
 func TestRun_CommitAllSymbolsOfDeletedFileDeletesIt(t *testing.T) {
 	t.Parallel()
