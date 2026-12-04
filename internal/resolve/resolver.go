@@ -274,6 +274,9 @@ var (
 // zero-width missing token, reducing, and failing again with no progress
 // (tree-sitter-zsh on an unterminated command substitution after a raw
 // string); a legitimate parse reduces at most its stack depth between bytes.
+// tree-sitter's balance pass after the parse reports no position, one
+// callback per about 27 bytes at the densest, so the allowance grows with the
+// input (HasError is not set on the end-of-input cycle, so it cannot gate).
 const maxStalledSteps = 2000
 
 // parseSource parses src with a recycled parser for lang.
@@ -304,7 +307,7 @@ func parseSource(lang Language, src []byte) (*ts.Tree, error) {
 		} else {
 			stalled++
 		}
-		if stalled > maxStalledSteps {
+		if stalled > maxStalledSteps+len(safe)/8 {
 			stopped = errParseStalled
 		} else if time.Now().After(deadline) {
 			stopped = errParseDeadline

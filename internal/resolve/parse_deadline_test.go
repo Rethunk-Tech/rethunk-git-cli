@@ -2,6 +2,7 @@ package resolve
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -45,5 +46,27 @@ func TestParseSource_MalformedInputReturnsQuickly(t *testing.T) {
 		if errors.Is(err, errParseDeadline) {
 			t.Errorf("%s: parse ran to the deadline: %v", ext, err)
 		}
+	}
+}
+
+// A large valid file must parse; the same file with a syntax error at the top
+// still has to stop on the stall guard or finish, never reach the deadline.
+func TestParseSource_LargeValidFileParses(t *testing.T) {
+	t.Parallel()
+	lang, ok := ForExtension(".go")
+	if !ok {
+		t.Fatal(".go is not registered")
+	}
+	var b strings.Builder
+	b.WriteString("package a\n")
+	for i := 0; b.Len() < 500_000; i++ {
+		fmt.Fprintf(&b, "func f%d(a int, b string) (int, error) {\n\tx := a + len(b)\n\treturn x, nil\n}\n\n", i)
+	}
+	if _, err := Open(lang, []byte(b.String())); err != nil {
+		t.Fatalf("valid %d-byte file: %v", b.Len(), err)
+	}
+	_, err := Open(lang, []byte("package a\nfunc ( {{{\n"+b.String()))
+	if errors.Is(err, errParseDeadline) {
+		t.Fatalf("broken large file hit the deadline: %v", err)
 	}
 }
