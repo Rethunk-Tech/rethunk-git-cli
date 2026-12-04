@@ -1518,6 +1518,11 @@ func pruneGateLogs(dir string, now time.Time) {
 }
 
 func gateLandBranch(prep landBranchPrep, d landDeps) (string, exitcode.Code) {
+	// The gate runs in BR's worktree, so an untracked file could make it pass for a commit that lacks it.
+	if names := untrackedNames(prep.wt, d); names != "" {
+		fmt.Fprintln(d.stderr, prep.wt+": error: untracked files ("+names+"); add or ignore them first, nothing landed")
+		return "", exitcode.LandSkipped
+	}
 	logdir := filepath.Join(d.cacheHome(), "land-branch")
 	if err := os.MkdirAll(logdir, 0o750); err != nil {
 		fmt.Fprintf(d.stderr, "error: %v\n", err)

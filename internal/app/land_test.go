@@ -877,11 +877,14 @@ func TestLandBranchDirtyWorktreeLeavesBoth(t *testing.T) {
 	d.stdout = &stdout
 	d.stderr = &stderr
 	code := runLandWith(t.Context(), dir, []string{"--branch", "feat", "--push"}, d)
-	if code != exitcode.Success {
-		t.Fatalf("code = %v stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	if code != exitcode.LandSkipped {
+		t.Fatalf("code = %v stdout=%q stderr=%q; want LandSkipped", code, stdout.String(), stderr.String())
 	}
-	if got := strings.TrimSpace(gitOut(t, bare, "log", "-1", "--pretty=%s")); got != "feat" {
-		t.Errorf("origin subject = %q", got)
+	if !strings.Contains(stderr.String(), "untracked files (scratch.txt)") {
+		t.Errorf("stderr = %q; want the untracked file named", stderr.String())
+	}
+	if got := strings.TrimSpace(gitOut(t, bare, "log", "-1", "--pretty=%s")); got == "feat" {
+		t.Error("feat was pushed past an untracked file in its worktree")
 	}
 	if _, err := d.git.run(dir, "show-ref", "--verify", "--quiet", "refs/heads/feat"); err != nil {
 		t.Error("dirty worktree deleted branch feat")

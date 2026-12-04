@@ -28,6 +28,7 @@ Notable changes to `rgit`. The format follows
 - `rgit land` fetches each repo once instead of twice.
 - `rgit commit` explains an ambiguous anchor it cannot qualify (shared declaration, shifted ordinal) and says to commit the whole file.
 - `rgit land` no longer writes the fleet-touch inbox nothing reads.
+- `rgit land --branch` refuses (exit 14) when the branch's worktree holds untracked, non-ignored files, since the gate would run with them.
 
 ### Removed
 
