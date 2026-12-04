@@ -74,7 +74,7 @@ func (fp *filePlan) classify(anchor string) (op editOp, unchanged bool, err erro
 
 	switch {
 	case workRes != nil && headRes != nil:
-		if bare, _, ok := resolve.ParseOrdinal(anchor); ok && sameNameCount(fp.headFile, bare) != sameNameCount(fp.workFile, bare) {
+		if bare, _, ok := resolve.ParseOrdinal(anchor); ok && (workRes.IsOrdinal() || headRes.IsOrdinal()) && sameNameCount(fp.headFile, bare) != sameNameCount(fp.workFile, bare) {
 			return editOp{}, false, &resolve.ResolveError{
 				Code:   exitcode.AnchorAmbiguous,
 				Anchor: anchor,

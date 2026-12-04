@@ -123,6 +123,19 @@ func TestRun_OrdinalRefusedWhenSameNameCountChanged(t *testing.T) {
 	qt.Assert(t, qt.Equals(gitOut(t, dir, "rev-parse", "HEAD"), before))
 }
 
+// An HTML tag#id anchor ending in a number is the element's own name, not a moved ordinal.
+func TestRun_HTMLIDAnchorIsNotAnOrdinal(t *testing.T) {
+	t.Parallel()
+	dir, _ := gittest.New(t.Context(), t)
+	writeAppFile(t, dir, "p.html", "<div id=\"1\">one</div>\n<div id=\"2\">two</div>\n")
+	gitOut(t, dir, "add", "p.html")
+	gitOut(t, dir, "commit", "-q", "-m", "chore: page")
+	writeAppFile(t, dir, "p.html", "<div id=\"1\">uno</div>\n<div id=\"2\">two</div>\n<div id=\"3\">three</div>\n")
+	_, stderr, code := runApp(t, "-C", dir, "commit", "-m", "fix: one", "p.html:div#1")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr: %s", stderr))
+	qt.Assert(t, qt.StringContains(gitOut(t, dir, "show", "HEAD:p.html"), "uno"))
+}
+
 // A member inserted after a blank line in an indented container keeps that blank line.
 func TestRun_CommitIndentedNewMemberKeepsLeadingBlankLine(t *testing.T) {
 	t.Parallel()

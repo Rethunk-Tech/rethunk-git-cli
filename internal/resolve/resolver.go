@@ -251,6 +251,14 @@ var (
 	parserFree   = map[*ts.Language][]*ts.Parser{}
 )
 
+// IsOrdinal reports whether the anchor resolved through a positional Bare#N
+// suffix, as opposed to a declaration whose own name ends in #N (an HTML
+// tag#id).
+func (r *Resolution) IsOrdinal() bool {
+	_, _, ok := ParseOrdinal(r.Anchor)
+	return ok && r.SameName > 1
+}
+
 // parseDeadline bounds one file's parse: some grammars' external scanners
 // loop forever on malformed input, and the cgo parse reads no context.
 var parseDeadline = 10 * time.Second
