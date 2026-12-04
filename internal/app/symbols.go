@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 
+	diffpkg "github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/diff"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/exitcode"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/gitx"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/resolve"
@@ -208,7 +209,11 @@ func runSymbols(ctx context.Context, dir string, args []string, stdout, stderr i
 			line = rec.Start + "," + rec.End + "\t" + rec.Symbol
 		}
 		if showName {
-			fmt.Fprintf(stdout, "%s\t%s%s", rec.File, line, end)
+			file := rec.File
+			if opts.porcelain {
+				file = diffpkg.QuotePath(file)
+			}
+			fmt.Fprintf(stdout, "%s\t%s%s", file, line, end)
 			continue
 		}
 		fmt.Fprintf(stdout, "%s%s", line, end)

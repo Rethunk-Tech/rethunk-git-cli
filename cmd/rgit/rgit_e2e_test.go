@@ -1636,3 +1636,26 @@ func TestGitChildRunsWithDefaultSIGPIPE(t *testing.T) {
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.Equals(mask&(1<<(syscall.SIGPIPE-1)), 0))
 }
+
+func TestPorcelainQuotesTabPaths(t *testing.T) {
+	t.Parallel()
+	repo, _ := gittest.New(t.Context(), t)
+	name := "tab\there.go"
+	gittest.Write(t, repo, name, "package x\n\nfunc F() {}\n")
+
+	want := `"tab\there.go"`
+	sym := runRgit(t, repo, "symbols", "--with-filename", "--porcelain", name)
+	qt.Assert(t, qt.Equals(sym.ExitCode, 0))
+	qt.Assert(t, qt.IsTrue(strings.HasPrefix(sym.Stdout, want+"\tF\x00")))
+
+	for _, args := range [][]string{{"commit", "--dry-run", "--porcelain", "-m", "feat: x", name}, {"commit", "--porcelain", "-m", "feat: x", name}} {
+		got := runRgit(t, repo, args...)
+		qt.Assert(t, qt.Equals(got.ExitCode, 0))
+		qt.Assert(t, qt.StringContains(got.Stdout, want+"\t\t"))
+		for line := range strings.SplitSeq(strings.TrimSpace(got.Stdout), "\n") {
+			if !strings.HasPrefix(line, "H\t") {
+				qt.Assert(t, qt.Equals(len(strings.Split(line, "\t")), 4))
+			}
+		}
+	}
+}

@@ -17,6 +17,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/cli"
+	diffpkg "github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/diff"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/exitcode"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/gitx"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/resolve"
@@ -1307,7 +1308,7 @@ func writeCommitJSON(w io.Writer, sha string, results []synth.TargetResult, l *l
 
 func writeTargetRecords(stdout io.Writer, results []synth.TargetResult) {
 	for _, t := range targetRecords(results) {
-		fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\n", t.File, t.Symbol, t.Added, t.Deleted)
+		fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\n", diffpkg.QuotePath(t.File), t.Symbol, t.Added, t.Deleted)
 	}
 }
 
