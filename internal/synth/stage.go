@@ -318,8 +318,14 @@ func (p *Plan) planPathspec(ctx context.Context, repo *gitx.Repo, root string, t
 		}
 	}
 	literal := isLiteralFile(root, t.Pathspec)
+	// An existing path is literal whatever characters it holds: the magic keeps
+	// app/[id]/page.tsx from also reading as a glob over app/i and app/d.
+	gitSpec := t.Pathspec
+	if literal && strings.ContainsAny(gitSpec, "*?[\\") {
+		gitSpec = ":(literal)" + gitSpec
+	}
 	if literal {
-		p.pathspecs = append(p.pathspecs, t.Pathspec)
+		p.pathspecs = append(p.pathspecs, gitSpec)
 	} else {
 		p.trackedSpecs = append(p.trackedSpecs, t.Pathspec)
 	}
@@ -333,7 +339,7 @@ func (p *Plan) planPathspec(ctx context.Context, repo *gitx.Repo, root string, t
 	// stages every file under it, and a single summed total says
 	// nothing about which. `rgit diff` already breaks the same
 	// change down this way, and the two are supposed to agree.
-	files, warnings := pathspecFileCounts(ctx, repo, root, t.Pathspec, literal)
+	files, warnings := pathspecFileCounts(ctx, repo, root, gitSpec, literal)
 	p.CountingWarnings = append(p.CountingWarnings, warnings...)
 	if len(files) == 0 && len(warnings) == 0 && !strings.HasPrefix(t.Pathspec, ":") && !strings.ContainsAny(t.Pathspec, "*?[\\") {
 		// Skip-worktree and assume-unchanged entries hide edits from the counts; git add answers for them.
@@ -1235,10 +1241,10 @@ func opLineCounts(fp *filePlan, op editOp) (added, deleted int) {
 }
 
 // isLiteralFile is true for a plain path naming an existing file, submodule or directory below the root:
-// the pathspecs that add untracked files, as `git add` does (ignored files stay out). Globs, magic and
-// the root itself stay tracked-only.
+// the pathspecs that add untracked files, as `git add` does (ignored files stay out). Magic pathspecs and
+// the root itself stay tracked-only; a glob that names no existing path does too.
 func isLiteralFile(root, spec string) bool {
-	if strings.HasPrefix(spec, ":") || strings.ContainsAny(spec, "*?[\\") {
+	if strings.HasPrefix(spec, ":") {
 		return false
 	}
 	p := filepath.Join(root, spec)

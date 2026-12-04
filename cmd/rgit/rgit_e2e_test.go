@@ -1591,3 +1591,20 @@ func TestOutputReaderClosedExits141Silently(t *testing.T) {
 	qt.Assert(t, qt.Equals(ee.ExitCode(), 141))
 	qt.Assert(t, qt.Equals(stderr.String(), ""))
 }
+
+func TestCommit_NewFileWithGlobCharsInPath(t *testing.T) {
+	t.Parallel()
+	repo, _ := gittest.New(t.Context(), t)
+	gittest.Write(t, repo, "app/[id]/page.tsx", "x\n")
+	gittest.Write(t, repo, "app/i/other.tsx", "y\n")
+
+	dry := runRgit(t, repo, "commit", "--dry-run", "-m", "feat: page", "app/[id]/page.tsx")
+	qt.Assert(t, qt.Equals(dry.ExitCode, 0))
+	qt.Assert(t, qt.StringContains(dry.Stdout, "app/[id]/page.tsx"))
+	qt.Assert(t, qt.Not(qt.StringContains(dry.Stdout, "other.tsx")))
+
+	got := runRgit(t, repo, "commit", "-m", "feat: page", "app/[id]/page.tsx")
+	qt.Assert(t, qt.Equals(got.ExitCode, 0))
+	files := gittest.Git(t.Context(), t, repo, "show", "--name-only", "--format=", "HEAD")
+	qt.Assert(t, qt.Equals(files, "app/[id]/page.tsx\n"))
+}
