@@ -24,7 +24,7 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/gitx"
 )
 
-const landUsageLine = "usage: rgit land [--repos DIR...] [--sha SHA] [--no-gate] [--dry-run] [--wait] [--json] [--install] | rgit land --branch BR [--repos DIR] [--push] [--keep-worktree] [--wait] [--json] [--install]"
+const landUsageLine = "usage: rgit land [--repos DIR...] [--sha SHA] [--no-gate] [--dry-run] [--json] [--install] | rgit land --branch BR [--repos DIR] [--push] [--keep-worktree] [--json] [--install]"
 
 const landHelp = landUsageLine + `
 
@@ -83,8 +83,7 @@ exits 1 with "origin moved; nothing pushed, re-run" on stderr ("origin moved
 during the gate" with --branch), so only verified commits are pushed.
 
 Control returns after the push or the merge/queue request. PRs not yet
-merged are watched by bosun (nomad-hud records the PR line) unless --wait
-is set, in which case land polls inline and prints the final line per repo.
+merged are watched by bosun (nomad-hud records the PR line).
 
 Flags:
   --repos DIR...  repositories to land (default: the current directory)
@@ -94,7 +93,6 @@ Flags:
   --branch BR     land local branch BR onto the local default branch (no push)
   --push          with --branch: also push through the repo's branch rules
   --keep-worktree with --branch: leave BR's worktree and branch in place after the land
-  --wait          poll each open PR until it merges or the cap is hit
   --json          one JSON object on stdout
   --install       after a direct push, make install from that HEAD
   -h, --help      show this help and exit
@@ -102,30 +100,13 @@ Flags:
 Full reference: docs/USAGE.md
 `
 
-const (
-	landPollInterval = 60 * time.Second
-	landPollCap      = 45 * time.Minute
-)
-
 type landClock interface {
 	Now() time.Time
-	Sleep(d time.Duration)
 }
 
-// realClock's Sleep returns early once ctx is cancelled.
-type realClock struct {
-	ctx context.Context //nolint:containedctx // per-run dependency bound to the run's signal context
-}
+type realClock struct{}
 
 func (realClock) Now() time.Time { return time.Now().UTC() }
-func (c realClock) Sleep(d time.Duration) {
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-t.C:
-	case <-c.ctx.Done():
-	}
-}
 
 // gitHub talks to GitHub through gh. Tests swap in a fake; nothing in this
 // package dials api.github.com itself.
@@ -137,7 +118,6 @@ type gitHub interface {
 	mergePR(dir, head string, auto bool, strategy string) error
 	prNumber(dir, head string) (int, error)
 	pullRequest(owner, repo string, number int) (prInfo, error)
-	latestWorkflowRun(owner, repo, branch, sha string) (workflowRun, error)
 }
 
 type prInfo struct {
@@ -148,11 +128,6 @@ type prInfo struct {
 	HasQueue     bool
 	MergeSHA     string
 	URL          string
-}
-
-type workflowRun struct {
-	Status     string
-	Conclusion string
 }
 
 type gitRunner interface {
@@ -376,19 +351,10 @@ func (g *ghCLI) pullRequest(owner, repo string, number int) (prInfo, error) {
 	return parsePRQuery(out), nil
 }
 
-func (g *ghCLI) latestWorkflowRun(owner, repo, branch, sha string) (workflowRun, error) {
-	path := fmt.Sprintf("repos/%s/%s/actions/runs?branch=%s&head_sha=%s&per_page=1", owner, repo, branch, sha)
-	out, err := g.runFn("", "api", path, "-q", ".workflow_runs[0] | {status: .status, conclusion: .conclusion}")
-	if err != nil {
-		return workflowRun{}, err
-	}
-	return parseWorkflowQuery(out), nil
-}
-
 type landDeps struct {
 	// ctx is cancelled by SIGINT/SIGTERM; the poll loops stop on it. Nil never cancels.
 	ctx context.Context //nolint:containedctx // per-run dependency bag, bound to the run's signal context
-	// step is the named land step running when a signal arrives (gate, git, gh, wait).
+	// step is the named land step running when a signal arrives (gate, git, gh).
 	step *string
 	// draining is set by SIGUSR1: the repo in flight finishes and the rest are skipped. Nil never drains.
 	draining *atomic.Bool
@@ -443,7 +409,7 @@ func defaultLandDeps(ctx context.Context, stdout, stderr io.Writer) landDeps {
 		draining: draining,
 		git:      execGit{ctx: ctx, step: step},
 		gh:       newGHSettingsCache(newGHCLI(ctx, step), githubSettingsPath()),
-		clock:    realClock{ctx},
+		clock:    realClock{},
 		gate: func(dir string, pushFollows bool) (string, error) {
 			setLandStep(step, "gate")
 			return runGateCmd(ctx, dir, pushFollows)
@@ -484,7 +450,6 @@ func runLand(ctx context.Context, dir string, args []string, stdout, stderr io.W
 }
 
 func runLandWith(ctx context.Context, dir string, args []string, d landDeps) exitcode.Code {
-	wait := false
 	install := false
 	push := false
 	dryRun := false
@@ -498,8 +463,6 @@ func runLandWith(ctx context.Context, dir string, args []string, d landDeps) exi
 		case a == "--help" || a == "-h":
 			fmt.Fprint(d.stdout, landHelp)
 			return exitcode.Success
-		case a == "--wait":
-			wait = true
 		case a == "--install":
 			install = true
 		case a == "--push":
@@ -556,17 +519,17 @@ func runLandWith(ctx context.Context, dir string, args []string, d landDeps) exi
 	}
 	d.asJSON = jsonFlag(ctx) || argJSON
 	if dryRun {
-		if branch != "" || d.sha != "" || push || wait || install {
+		if branch != "" || d.sha != "" || push || install {
 			fmt.Fprintln(d.stderr, "rgit land: --dry-run combines only with --repos, --no-gate and --json")
 			fmt.Fprintln(d.stderr, landUsageLine)
 			return exitcode.InvalidUsage
 		}
 		return landDryRun(repos, d.asJSON, d)
 	}
-	return landDispatch(ctx, repos, branch, push, wait, install, d.asJSON, d)
+	return landDispatch(ctx, repos, branch, push, install, d.asJSON, d)
 }
 
-func landDispatch(ctx context.Context, repos []string, branch string, push, wait, install, asJSON bool, d landDeps) exitcode.Code {
+func landDispatch(ctx context.Context, repos []string, branch string, push, install, asJSON bool, d landDeps) exitcode.Code {
 	if d.sha != "" && branch != "" {
 		fmt.Fprintln(d.stderr, "rgit land: --sha does not combine with --branch")
 		fmt.Fprintln(d.stderr, landUsageLine)
@@ -584,11 +547,11 @@ func landDispatch(ctx context.Context, repos []string, branch string, push, wait
 			return exitcode.InvalidUsage
 		}
 		if !asJSON {
-			return landSignalExit(landBranch(ctx, repos[0], branch, wait, install, !push, d), d)
+			return landSignalExit(landBranch(ctx, repos[0], branch, install, !push, d), d)
 		}
 		out := landBranchJSON{Repo: repos[0], Branch: branch}
 		d.branchJSON = &out
-		code := landSignalExit(landBranch(ctx, repos[0], branch, wait, install, !push, d), d)
+		code := landSignalExit(landBranch(ctx, repos[0], branch, install, !push, d), d)
 		if code != exitcode.Interrupted {
 			out.Code = int(code)
 			_ = json.NewEncoder(d.stdout).Encode(out)
@@ -605,7 +568,7 @@ func landDispatch(ctx context.Context, repos []string, branch string, push, wait
 		fmt.Fprintln(d.stderr, landUsageLine)
 		return exitcode.InvalidUsage
 	}
-	return landSignalExit(landRepos(ctx, repos, wait, asJSON, install, d), d)
+	return landSignalExit(landRepos(ctx, repos, asJSON, install, d), d)
 }
 
 func landSignalExit(code exitcode.Code, d landDeps) exitcode.Code {
@@ -628,7 +591,7 @@ func landFlagValue(args []string, i int) (value string, next int, ok bool) {
 	return tail[1], i + 1, true
 }
 
-func landRepos(ctx context.Context, repos []string, wait, asJSON, install bool, d landDeps) exitcode.Code {
+func landRepos(ctx context.Context, repos []string, asJSON, install bool, d landDeps) exitcode.Code {
 	ordered := orderRepos(repos)
 	deps := map[string][]string{}
 	if d.sha == "" {
@@ -670,34 +633,13 @@ func landRepos(ctx context.Context, repos []string, wait, asJSON, install bool, 
 		}
 	}
 
-	return finishLandRepos(ctx, results, wait, asJSON, install, red, caughtUpFail, blocked, notEnqueued, d)
+	return finishLandRepos(ctx, results, asJSON, install, red, caughtUpFail, blocked, notEnqueued, d)
 }
 
-func finishLandRepos(ctx context.Context, results []landResult, wait, asJSON, install, red, caughtUpFail, blocked, notEnqueued bool, d landDeps) exitcode.Code {
+func finishLandRepos(ctx context.Context, results []landResult, asJSON, install, red, caughtUpFail, blocked, notEnqueued bool, d landDeps) exitcode.Code {
 	if d.cancelled() {
 		printLandResults(results, asJSON, d)
 		return exitcode.Interrupted
-	}
-
-	for i, res := range results {
-		// An unqueued PR never merges by itself, so polling it only burns the cap.
-		if res.Kind != landPR || res.PRState == "merged" || res.PRState == "" || res.URL == "" {
-			continue
-		}
-		job := landWatchJob{
-			Repo:    res.Repo,
-			Slug:    res.Slug,
-			PR:      res.PRNumber,
-			URL:     res.URL,
-			Default: res.Default,
-		}
-		if wait {
-			fin := watchUntilDone(job, d)
-			results[i].Watch = &fin
-			red = red || fin.CI == "failure"
-			notEnqueued = notEnqueued || (fin.State != "merged" && fin.CI != "failure")
-			results[i].Lines = append(append([]string{}, res.Lines...), finalWaitLine(res, fin))
-		}
 	}
 
 	printLandResults(results, asJSON, d)
@@ -798,7 +740,7 @@ func catchUp(ctx context.Context, r string, d landDeps) (installFailed, fetched 
 		}
 	}
 	before := strings.TrimSpace(mustGit(repo, d, "rev-parse", "HEAD"))
-	fastForwardDefaultAfterMerge(landWatchJob{Repo: repo, Default: def}, d)
+	fastForwardDefaultAfterMerge(repo, def, d)
 	after := strings.TrimSpace(mustGit(repo, d, "rev-parse", "HEAD"))
 	if after == before {
 		return false, true
@@ -918,24 +860,6 @@ type landResult struct {
 	// NotEnqueued is a PR that is neither queued nor set to auto-merge, or whose state is unknown.
 	NotEnqueued bool
 	SHA         string // pushed commit
-	Watch       *landWatchResult
-}
-
-type landWatchJob struct {
-	Repo    string `json:"repo"`
-	Slug    string `json:"slug"`
-	PR      int    `json:"pr"`
-	URL     string `json:"url"`
-	Default string `json:"default"`
-}
-
-type landWatchResult struct {
-	Repo       string `json:"repo"`
-	PR         int    `json:"pr"`
-	URL        string `json:"url"`
-	State      string `json:"state"`
-	CI         string `json:"ci"`
-	FinishedAt string `json:"finishedAt"`
 }
 
 type landJSON struct {
@@ -943,20 +867,19 @@ type landJSON struct {
 }
 
 type landJSONRepo struct {
-	Path   string           `json:"path"`
-	Status string           `json:"status"`
-	URL    string           `json:"url,omitempty"`
-	State  string           `json:"state,omitempty"`
-	Detail string           `json:"detail,omitempty"`
-	SHA    string           `json:"sha,omitempty"`
-	Log    string           `json:"log,omitempty"`
-	Watch  *landWatchResult `json:"watch,omitempty"`
+	Path   string `json:"path"`
+	Status string `json:"status"`
+	URL    string `json:"url,omitempty"`
+	State  string `json:"state,omitempty"`
+	Detail string `json:"detail,omitempty"`
+	SHA    string `json:"sha,omitempty"`
+	Log    string `json:"log,omitempty"`
 }
 
 func jsonResults(results []landResult) []landJSONRepo {
 	out := make([]landJSONRepo, 0, len(results))
 	for _, res := range results {
-		jr := landJSONRepo{Path: res.Repo, URL: res.URL, State: res.PRState, Watch: res.Watch}
+		jr := landJSONRepo{Path: res.Repo, URL: res.URL, State: res.PRState}
 		switch res.Kind {
 		case landPushed:
 			jr.Status = "pushed"
@@ -1454,7 +1377,7 @@ type landBranchPrep struct {
 	opts  landPushOpts
 }
 
-func landBranch(ctx context.Context, repoArg, branch string, wait, install, noPush bool, d landDeps) exitcode.Code {
+func landBranch(ctx context.Context, repoArg, branch string, install, noPush bool, d landDeps) exitcode.Code {
 	unlock, err := gitx.New(repoArg).LockLand(ctx)
 	if err != nil {
 		fmt.Fprintf(d.stderr, "error: cannot take the land lock for %s: %v\n", repoArg, err)
@@ -1480,7 +1403,7 @@ func landBranch(ctx context.Context, repoArg, branch string, wait, install, noPu
 		}
 		return code
 	}
-	return finishLandBranch(ctx, prep, logPath, wait, install, noPush, d)
+	return finishLandBranch(ctx, prep, logPath, install, noPush, d)
 }
 
 func prepareLandBranch(repoArg, branch string, noPush bool, d landDeps) (landBranchPrep, exitcode.Code) {
@@ -1700,7 +1623,7 @@ func ffLandBranch(prep landBranchPrep, noPush bool, d landDeps) exitcode.Code {
 	return exitcode.Success
 }
 
-func finishLandBranch(ctx context.Context, prep landBranchPrep, logPath string, wait, install, noPush bool, d landDeps) exitcode.Code {
+func finishLandBranch(ctx context.Context, prep landBranchPrep, logPath string, install, noPush bool, d landDeps) exitcode.Code {
 	if noPush {
 		if code := ffLandBranch(prep, noPush, d); code != exitcode.Success {
 			return code
@@ -1747,7 +1670,7 @@ func finishLandBranch(ctx context.Context, prep landBranchPrep, logPath string, 
 		return exitcode.LandNotEnqueued
 	}
 	cleanupLandBranch(prep, &res, false, d)
-	printLandBranchResult(prep, res, sha, logPath, wait, d)
+	printLandBranchResult(prep, res, sha, logPath, d)
 	if install && res.Kind == landPushed {
 		if installOne(ctx, prep.repo, d) {
 			return exitcode.LandInstallFailed
@@ -1839,21 +1762,9 @@ func hasIgnoredFiles(dir string, d landDeps) bool {
 	return strings.TrimSpace(out) != ""
 }
 
-func printLandBranchResult(prep landBranchPrep, res landResult, sha, logPath string, wait bool, d landDeps) {
+func printLandBranchResult(prep landBranchPrep, res landResult, sha, logPath string, d landDeps) {
 	for _, line := range res.Lines {
 		fmt.Fprintln(d.info(), line)
-	}
-	if res.Kind == landPR && res.PRState != "merged" && res.URL != "" {
-		job := landWatchJob{
-			Repo:    res.Repo,
-			Slug:    res.Slug,
-			PR:      res.PRNumber,
-			URL:     res.URL,
-			Default: res.Default,
-		}
-		if wait {
-			fmt.Fprintln(d.info(), finalWaitLine(res, watchUntilDone(job, d)))
-		}
 	}
 	printLandBranchLine(prep, sha, logPath, res.Route, d)
 }
@@ -2245,18 +2156,6 @@ func parsePRQuery(out string) prInfo {
 	return prInfo{}
 }
 
-func parseWorkflowQuery(out string) workflowRun {
-	out = strings.TrimSpace(out)
-	var raw struct {
-		Status     string `json:"status"`
-		Conclusion string `json:"conclusion"`
-	}
-	if json.Unmarshal([]byte(out), &raw) == nil {
-		return workflowRun{Status: raw.Status, Conclusion: raw.Conclusion}
-	}
-	return workflowRun{}
-}
-
 func summaryPushed(repo, sha string) string { return repo + ": pushed " + sha }
 
 func summarySkippedAlreadyUpstream(repo string) string {
@@ -2425,55 +2324,30 @@ func nonEmptyLines(s string) []string {
 	return out
 }
 
-func watchUntilDone(job landWatchJob, d landDeps) landWatchResult {
-	repo := job.Slug
-	if repo == "" {
-		repo = filepath.Base(job.Repo)
-	}
-	res := landWatchResult{
-		Repo: repo,
-		PR:   job.PR,
-		URL:  job.URL,
-		CI:   "none",
-	}
-	owner, name, ok := splitSlug(job.Slug)
-	info, state := pollPR(owner, name, ok, job, d)
-	if info.URL != "" {
-		res.URL = info.URL
-	}
-	res.State = state
-	if state != "merged" {
-		res.FinishedAt = d.clock.Now().UTC().Format(time.RFC3339)
-		return res
-	}
-	fastForwardDefaultAfterMerge(job, d)
-	return waitForCI(res, owner, name, ok, job.Default, info.MergeSHA, d)
-}
-
-func fastForwardDefaultAfterMerge(job landWatchJob, d landDeps) {
-	if job.Repo == "" || job.Default == "" {
+func fastForwardDefaultAfterMerge(repo, def string, d landDeps) {
+	if repo == "" || def == "" {
 		return
 	}
-	remote := upstreamRemote(job.Repo, job.Default, d)
-	if out, err := d.git.run(job.Repo, "fetch", "-q", remote); err != nil {
-		fmt.Fprintf(d.stderr, "rgit land: %s: left %s (%s)\n", job.Repo, job.Default, gitErrDetail(out, err))
+	remote := upstreamRemote(repo, def, d)
+	if out, err := d.git.run(repo, "fetch", "-q", remote); err != nil {
+		fmt.Fprintf(d.stderr, "rgit land: %s: left %s (%s)\n", repo, def, gitErrDetail(out, err))
 		return
 	}
-	cur, err := currentBranch(job.Repo, d)
+	cur, err := currentBranch(repo, d)
 	if err != nil {
-		fmt.Fprintf(d.stderr, "rgit land: %s: left %s (cannot determine current branch)\n", job.Repo, job.Default)
+		fmt.Fprintf(d.stderr, "rgit land: %s: left %s (cannot determine current branch)\n", repo, def)
 		return
 	}
-	if cur != job.Default {
-		fmt.Fprintf(d.stderr, "rgit land: %s: left %s (on %s, not %s)\n", job.Repo, job.Default, cur, job.Default)
+	if cur != def {
+		fmt.Fprintf(d.stderr, "rgit land: %s: left %s (on %s, not %s)\n", repo, def, cur, def)
 		return
 	}
-	if dirtyTracked(job.Repo, d) {
-		fmt.Fprintf(d.stderr, "rgit land: %s: left %s (dirty tracked files)\n", job.Repo, job.Default)
+	if dirtyTracked(repo, d) {
+		fmt.Fprintf(d.stderr, "rgit land: %s: left %s (dirty tracked files)\n", repo, def)
 		return
 	}
-	if out, err := d.git.run(job.Repo, "merge", "--ff-only", remote+"/"+job.Default); err != nil {
-		fmt.Fprintf(d.stderr, "rgit land: %s: left %s (%s)\n", job.Repo, job.Default, gitErrDetail(out, err))
+	if out, err := d.git.run(repo, "merge", "--ff-only", remote+"/"+def); err != nil {
+		fmt.Fprintf(d.stderr, "rgit land: %s: left %s (%s)\n", repo, def, gitErrDetail(out, err))
 	}
 }
 
@@ -2485,81 +2359,4 @@ func gitErrDetail(out string, err error) string {
 		return err.Error()
 	}
 	return "unknown error"
-}
-
-func pollPR(owner, name string, ok bool, job landWatchJob, d landDeps) (prInfo, string) {
-	setLandStep(d.step, "wait")
-	deadline := d.clock.Now().Add(landPollCap)
-	var info prInfo
-	for {
-		if ok {
-			got, err := d.gh.pullRequest(owner, name, job.PR)
-			if err == nil {
-				info = got
-			}
-		}
-		switch {
-		case info.State == "MERGED" || info.Merged:
-			return info, "merged"
-		case info.State == "CLOSED" || info.Closed:
-			return info, "closed"
-		case !d.clock.Now().Before(deadline):
-			return info, "timeout"
-		}
-		if d.cancelled() {
-			return info, "cancelled"
-		}
-		d.clock.Sleep(landPollInterval)
-	}
-}
-
-func waitForCI(res landWatchResult, owner, name string, ok bool, branch, sha string, d landDeps) landWatchResult {
-	setLandStep(d.step, "wait")
-	deadline := d.clock.Now().Add(landPollCap)
-	for {
-		if ok && sha != "" {
-			run, err := d.gh.latestWorkflowRun(owner, name, branch, sha)
-			if err == nil && (run.Status != "" || run.Conclusion != "") {
-				res.CI = ciFromRun(run)
-				if run.Status == "completed" {
-					res.FinishedAt = d.clock.Now().UTC().Format(time.RFC3339)
-					return res
-				}
-			}
-		}
-		if !d.clock.Now().Before(deadline) {
-			if res.CI != "none" {
-				res.State = "timeout"
-				res.CI = "running"
-			}
-			res.FinishedAt = d.clock.Now().UTC().Format(time.RFC3339)
-			return res
-		}
-		if d.cancelled() {
-			res.FinishedAt = d.clock.Now().UTC().Format(time.RFC3339)
-			return res
-		}
-		d.clock.Sleep(landPollInterval)
-	}
-}
-
-func ciFromRun(run workflowRun) string {
-	switch {
-	case run.Status == "completed" && run.Conclusion == "success":
-		return "success"
-	case run.Status == "completed":
-		return "failure"
-	default:
-		return "running"
-	}
-}
-
-func finalWaitLine(res landResult, fin landWatchResult) string {
-	if res.Kind == landPR {
-		return fmt.Sprintf("%s: PR %s (%s); CI %s", res.Repo, res.URL, fin.State, fin.CI)
-	}
-	if len(res.Lines) > 0 {
-		return res.Lines[len(res.Lines)-1]
-	}
-	return res.Repo
 }

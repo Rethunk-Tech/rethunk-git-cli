@@ -216,7 +216,3 @@ func (c *ghSettingsCache) prNumber(dir, head string) (int, error) {
 func (c *ghSettingsCache) pullRequest(owner, repo string, number int) (prInfo, error) {
 	return c.inner.pullRequest(owner, repo, number)
 }
-
-func (c *ghSettingsCache) latestWorkflowRun(owner, repo, branch, sha string) (workflowRun, error) {
-	return c.inner.latestWorkflowRun(owner, repo, branch, sha)
-}

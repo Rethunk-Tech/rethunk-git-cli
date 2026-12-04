@@ -160,7 +160,7 @@ func TestLandPushedLocalBare(t *testing.T) {
 	d := testLandDeps(t)
 	var stdout strings.Builder
 	d.stdout = &stdout
-	code := landRepos(t.Context(), []string{dir}, false, false, false, d)
+	code := landRepos(t.Context(), []string{dir}, false, false, d)
 	if code != exitcode.Success {
 		t.Fatalf("code = %v stdout=%q", code, stdout.String())
 	}
@@ -206,7 +206,7 @@ func TestLandPlainGate(t *testing.T) {
 			d.gate = func(dir string, _ bool) (string, error) { return c.gate(dir) }
 			var stdout strings.Builder
 			d.stdout = &stdout
-			code := landRepos(t.Context(), []string{dir}, false, false, false, d)
+			code := landRepos(t.Context(), []string{dir}, false, false, d)
 			if code != c.wantCode || !strings.Contains(stdout.String(), c.line) {
 				t.Fatalf("code = %v stdout=%q; want %v with %q", code, stdout.String(), c.wantCode, c.line)
 			}
@@ -238,7 +238,7 @@ func TestLandSkipsUmbrellaWhenSubmoduleRepoRed(t *testing.T) {
 	}
 	var stdout strings.Builder
 	d.stdout = &stdout
-	if code := landRepos(t.Context(), []string{umb, sub}, false, false, false, d); code != 1 {
+	if code := landRepos(t.Context(), []string{umb, sub}, false, false, d); code != 1 {
 		t.Fatalf("code = %v stdout=%q; want 1", code, stdout.String())
 	}
 	if !strings.Contains(stdout.String(), umb+": skipped (a submodule repo is red)") {
@@ -371,7 +371,7 @@ func TestLandInstallSkipsPR(t *testing.T) {
 	}
 }
 
-func TestLandWatchFastForwardsCleanDefault(t *testing.T) {
+func TestFastForwardDefaultFastForwardsCleanDefault(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
 	originTip := pushToOrigin(t, bare, "merged.txt", "from-pr\n", "merged via pr")
@@ -381,50 +381,24 @@ func TestLandWatchFastForwardsCleanDefault(t *testing.T) {
 	}
 
 	d := testLandDeps(t)
-	d.gh = &fakeGH{
-		prs: []prInfo{{State: "MERGED", MergeSHA: originTip, URL: "https://github.com/acme/demo/pull/51"}},
-		run: workflowRun{Status: "completed", Conclusion: "success"},
-	}
-	res := watchUntilDone(landWatchJob{
-		Repo:    dir,
-		Slug:    "acme/demo",
-		PR:      51,
-		URL:     "https://github.com/acme/demo/pull/51",
-		Default: "main",
-	}, d)
-	if res.State != "merged" {
-		t.Fatalf("state = %q", res.State)
-	}
+	fastForwardDefaultAfterMerge(dir, "main", d)
 	got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	if got != originTip {
 		t.Errorf("local HEAD = %s; want origin tip %s", got, originTip)
 	}
 }
 
-func TestLandWatchLeavesDirtyDefault(t *testing.T) {
+func TestFastForwardDefaultLeavesDirtyDefault(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
-	originTip := pushToOrigin(t, bare, "merged.txt", "from-pr\n", "merged via pr")
+	pushToOrigin(t, bare, "merged.txt", "from-pr\n", "merged via pr")
 	before := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	gittest.Write(t, dir, "base.txt", "dirty\n")
 
 	d := testLandDeps(t)
 	var stderr strings.Builder
 	d.stderr = &stderr
-	d.gh = &fakeGH{
-		prs: []prInfo{{State: "MERGED", MergeSHA: originTip, URL: "https://github.com/acme/demo/pull/51"}},
-		run: workflowRun{Status: "completed", Conclusion: "success"},
-	}
-	res := watchUntilDone(landWatchJob{
-		Repo:    dir,
-		Slug:    "acme/demo",
-		PR:      51,
-		URL:     "https://github.com/acme/demo/pull/51",
-		Default: "main",
-	}, d)
-	if res.State != "merged" {
-		t.Fatalf("state = %q", res.State)
-	}
+	fastForwardDefaultAfterMerge(dir, "main", d)
 	got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	if got != before {
 		t.Errorf("dirty HEAD moved %s -> %s", before, got)
@@ -461,7 +435,7 @@ func TestLandPRViaRules(t *testing.T) {
 	d.clock = &fakeClock{now: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
 	var stdout strings.Builder
 	d.stdout = &stdout
-	code := landRepos(t.Context(), []string{dir}, false, false, false, d)
+	code := landRepos(t.Context(), []string{dir}, false, false, d)
 	if code != exitcode.Success {
 		t.Fatalf("code = %v stdout=%q", code, stdout.String())
 	}
@@ -495,7 +469,7 @@ func TestLandPRViaRules_FailedPushRemovesBranch(t *testing.T) {
 	d := testLandDeps(t)
 	d.gh = &fakeGH{rules: []string{"pull_request"}, squash: true}
 	d.clock = &fakeClock{now: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
-	if code := landRepos(t.Context(), []string{dir}, false, false, false, d); code != exitcode.LandRed {
+	if code := landRepos(t.Context(), []string{dir}, false, false, d); code != exitcode.LandRed {
 		t.Fatalf("code = %v; want LandRed", code)
 	}
 	if refs := gitOut(t, dir, "for-each-ref", "--format=%(refname)", "refs/heads/land"); strings.TrimSpace(refs) != "" {
@@ -1239,25 +1213,6 @@ func TestGHCLIPullRequestAndWorkflow(t *testing.T) {
 		t.Error("pullRequest error not propagated")
 	}
 
-	g.runFn = func(_ string, args ...string) (string, error) {
-		got = args
-		return `{"status":"completed","conclusion":"success"}`, nil
-	}
-	run, err := g.latestWorkflowRun("acme", "demo", "main", "abc")
-	if err != nil || run.Status != "completed" || run.Conclusion != "success" {
-		t.Errorf("run = %+v, %v", run, err)
-	}
-	want = []string{
-		"api", "repos/acme/demo/actions/runs?branch=main&head_sha=abc&per_page=1", "-q",
-		".workflow_runs[0] | {status: .status, conclusion: .conclusion}",
-	}
-	if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
-		t.Errorf("argv = %#v; want %#v", got, want)
-	}
-	g.runFn = func(string, ...string) (string, error) { return "", errors.New("api down") }
-	if _, err := g.latestWorkflowRun("acme", "demo", "main", "abc"); err == nil {
-		t.Error("latestWorkflowRun error not propagated")
-	}
 }
 
 func TestCacheHome(t *testing.T) {
@@ -1660,17 +1615,6 @@ func TestParsePRQueryJSON(t *testing.T) {
 	}
 }
 
-func TestParseWorkflowQueryJSON(t *testing.T) {
-	t.Parallel()
-	run := parseWorkflowQuery(`{"status":"in_progress","conclusion":""}`)
-	if run.Status != "in_progress" || run.Conclusion != "" {
-		t.Errorf("run = %+v", run)
-	}
-	if run := parseWorkflowQuery("not json"); run != (workflowRun{}) {
-		t.Errorf("non-json = %+v; want empty", run)
-	}
-}
-
 func TestSummaryPREmptyState(t *testing.T) {
 	t.Parallel()
 	if got := summaryPR("/r", "https://example/pr/1", ""); got != "/r: PR https://example/pr/1" {
@@ -1690,51 +1634,6 @@ func TestGateVerdictsBlankVerdict(t *testing.T) {
 	}
 }
 
-func TestWaitForCITimeoutWithRunningCI(t *testing.T) {
-	t.Parallel()
-	d := testLandDeps(t)
-	d.clock = &fakeClock{now: time.Date(2026, 11, 18, 0, 0, 0, 0, time.UTC)}
-	d.gh = &fakeGH{run: workflowRun{Status: "in_progress"}}
-	res := waitForCI(landWatchResult{Repo: "o/r", CI: "none", State: "merged"}, "o", "r", true, "main", "abc", d)
-	if res.State != "timeout" || res.CI != "running" {
-		t.Errorf("result = %+v; want timeout with running CI", res)
-	}
-}
-
-func TestCIFromRun(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		run  workflowRun
-		want string
-	}{
-		{workflowRun{Status: "completed", Conclusion: "success"}, "success"},
-		{workflowRun{Status: "completed", Conclusion: "failure"}, "failure"},
-		{workflowRun{Status: "queued"}, "running"},
-		{workflowRun{}, "running"},
-	}
-	for _, tc := range cases {
-		if got := ciFromRun(tc.run); got != tc.want {
-			t.Errorf("ciFromRun(%+v) = %q; want %q", tc.run, got, tc.want)
-		}
-	}
-}
-
-func TestFinalWaitLine(t *testing.T) {
-	t.Parallel()
-	pr := landResult{Repo: "/r", Kind: landPR, URL: "https://example/pr/1"}
-	if got := finalWaitLine(pr, landWatchResult{State: "merged", CI: "success"}); got != "/r: PR https://example/pr/1 (merged); CI success" {
-		t.Errorf("PR line = %q", got)
-	}
-	skipped := landResult{Repo: "/r", Kind: landSkipped, Lines: []string{"first", "last"}}
-	if got := finalWaitLine(skipped, landWatchResult{}); got != "last" {
-		t.Errorf("line = %q; want the last line", got)
-	}
-	bare := landResult{Repo: "/r", Kind: landPushed}
-	if got := finalWaitLine(bare, landWatchResult{}); got != "/r" {
-		t.Errorf("line = %q; want the repo", got)
-	}
-}
-
 type fakeGitRunner struct {
 	dirs    []string
 	respond func(dir string, args []string) (string, error)
@@ -1745,61 +1644,6 @@ func (f *fakeGitRunner) run(dir string, args ...string) (string, error) {
 	return f.respond(dir, args)
 }
 
-func TestLandPollPRStates(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name string
-		info prInfo
-		want string
-	}{
-		{"merged state", prInfo{State: "MERGED"}, "merged"},
-		{"merged flag", prInfo{Merged: true}, "merged"},
-		{"closed state", prInfo{State: "CLOSED"}, "closed"},
-		{"closed flag", prInfo{Closed: true}, "closed"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			d := testLandDeps(t)
-			d.clock = &fakeClock{now: time.Date(2026, 11, 18, 0, 0, 0, 0, time.UTC)}
-			info := tc.info
-			d.gh = &ghSeq{infos: []prInfo{info}}
-			got, state := pollPR("o", "r", true, landWatchJob{PR: 7}, d)
-			if state != tc.want {
-				t.Errorf("state = %q; want %q", state, tc.want)
-			}
-			if got.Merged != info.Merged || got.State != info.State {
-				t.Errorf("info = %+v; want %+v", got, info)
-			}
-		})
-	}
-}
-
-func TestLandPollPRTimeoutWithoutSlug(t *testing.T) {
-	t.Parallel()
-	d := testLandDeps(t)
-	d.clock = &fakeClock{now: time.Date(2026, 11, 18, 0, 0, 0, 0, time.UTC)}
-	d.gh = &fakeGH{}
-	info, state := pollPR("", "", false, landWatchJob{PR: 7}, d)
-	if state != "timeout" || info != (prInfo{}) {
-		t.Errorf("state = %q info = %+v; want timeout with no PR info", state, info)
-	}
-	if got := d.clock.Now().Sub(time.Date(2026, 11, 18, 0, 0, 0, 0, time.UTC)); got < landPollCap {
-		t.Errorf("waited %v; want at least %v", got, landPollCap)
-	}
-}
-
-func TestLandWaitForCITimesOutWithNoCI(t *testing.T) {
-	t.Parallel()
-	d := testLandDeps(t)
-	d.clock = &fakeClock{now: time.Date(2026, 11, 18, 0, 0, 0, 0, time.UTC)}
-	d.gh = &fakeGH{}
-	res := waitForCI(landWatchResult{Repo: "o/r", CI: "none", State: "merged"}, "o", "r", false, "", "", d)
-	if res.State != "merged" || res.CI != "none" {
-		t.Errorf("result = %+v; want merged with no CI", res)
-	}
-}
-
 func TestLandArgNames(t *testing.T) {
 	t.Parallel()
 	d := testLandDeps(t)
@@ -1808,8 +1652,8 @@ func TestLandArgNames(t *testing.T) {
 	d.stdout = &stdout
 	d.stderr = &stderr
 	absent := filepath.Join(t.TempDir(), "absent")
-	if code := runLandWith(withJSONFlag(t.Context(), true), absent, []string{"--json", "--wait"}, d); code != exitcode.LandSkipped {
-		t.Errorf("--json --wait = %v stderr=%q", code, stderr.String())
+	if code := runLandWith(withJSONFlag(t.Context(), true), absent, []string{"--json"}, d); code != exitcode.LandSkipped {
+		t.Errorf("--json = %v stderr=%q", code, stderr.String())
 	}
 	var jr landJSON
 	if err := json.Unmarshal([]byte(stdout.String()), &jr); err != nil {
@@ -1818,7 +1662,7 @@ func TestLandArgNames(t *testing.T) {
 	if len(jr.Repos) != 1 || jr.Repos[0].Status != "skipped" {
 		t.Errorf("json = %+v", jr)
 	}
-	for _, args := range [][]string{{"--repos"}, {"--wait", "--repos"}} {
+	for _, args := range [][]string{{"--repos"}, {"--json", "--repos"}} {
 		stderr.Reset()
 		if code := runLandWith(t.Context(), absent, args, d); code != exitcode.InvalidUsage {
 			t.Errorf("%v code = %v; want InvalidUsage", args, code)
@@ -1886,16 +1730,9 @@ func (g *ghSeq) pullRequest(string, string, int) (prInfo, error) {
 	return info, nil
 }
 
-func (g *ghSeq) latestWorkflowRun(string, string, string, string) (workflowRun, error) {
-	return workflowRun{}, nil
-}
-
 type fakeClock struct{ now time.Time }
 
 func (c *fakeClock) Now() time.Time { return c.now }
-func (c *fakeClock) Sleep(d time.Duration) {
-	c.now = c.now.Add(d)
-}
 
 type fakeGH struct {
 	rules    []string
@@ -1907,7 +1744,6 @@ type fakeGH struct {
 	number   int
 	prs      []prInfo
 	pi       int
-	run      workflowRun
 	merges   []string
 	bodies   []string
 	prErr    error
@@ -1956,10 +1792,6 @@ func (f *fakeGH) pullRequest(string, string, int) (prInfo, error) {
 		return info, nil
 	}
 	return f.prs[len(f.prs)-1], nil
-}
-
-func (f *fakeGH) latestWorkflowRun(string, string, string, string) (workflowRun, error) {
-	return f.run, nil
 }
 
 func testLandDeps(t *testing.T) landDeps {
@@ -2135,7 +1967,7 @@ func TestLandShaRefusesUngatableCommit(t *testing.T) {
 	var stdout strings.Builder
 	d.stdout = &stdout
 	d.sha = sha
-	if code := landRepos(t.Context(), []string{dir}, false, false, false, d); code != 1 || !strings.Contains(stdout.String(), "gated only as HEAD") {
+	if code := landRepos(t.Context(), []string{dir}, false, false, d); code != 1 || !strings.Contains(stdout.String(), "gated only as HEAD") {
 		t.Fatalf("code = %v stdout=%q", code, stdout.String())
 	}
 	if got := strings.TrimSpace(gitOut(t, bare, "rev-parse", "HEAD")); got != before {
@@ -2159,7 +1991,7 @@ func TestLandShaDirectPushesOnlyThatCommit(t *testing.T) {
 	d.stdout = &stdout
 	d.sha = sha
 	d.noGate = true
-	if code := landRepos(t.Context(), []string{dir}, false, false, false, d); code != exitcode.Success {
+	if code := landRepos(t.Context(), []string{dir}, false, false, d); code != exitcode.Success {
 		t.Fatalf("code = %v stdout=%q", code, stdout.String())
 	}
 	if got := strings.TrimSpace(gitOut(t, bare, "rev-parse", "main")); got != sha {
@@ -2196,7 +2028,7 @@ func TestLandShaPRKeepsLocalMain(t *testing.T) {
 	d.stdout = &stdout
 	d.sha = sha
 	d.noGate = true
-	if code := landRepos(t.Context(), []string{dir}, false, false, false, d); code != exitcode.Success {
+	if code := landRepos(t.Context(), []string{dir}, false, false, d); code != exitcode.Success {
 		t.Fatalf("code = %v stdout=%q", code, stdout.String())
 	}
 	if got := strings.TrimSpace(gitOut(t, bare, "rev-parse", "land/20260102-030405")); got != sha {
@@ -2382,7 +2214,7 @@ func TestLandRedGateReportsReasonLogAndJSON(t *testing.T) {
 	}
 	var stdout strings.Builder
 	d.stdout = &stdout
-	if code := landRepos(t.Context(), []string{a2, b2}, false, true, false, d); code != 1 {
+	if code := landRepos(t.Context(), []string{a2, b2}, true, false, d); code != 1 {
 		t.Fatalf("code = %v stdout=%q", code, stdout.String())
 	}
 	var got landJSON
@@ -2451,7 +2283,7 @@ func TestLandPushedWhenPushErrsAfterReachingRemote(t *testing.T) {
 	d.git = failAfterPush{execGit{}}
 	var stdout strings.Builder
 	d.stdout = &stdout
-	if code := landRepos(t.Context(), []string{dir}, false, false, false, d); code != 0 || !strings.Contains(stdout.String(), ": pushed ") {
+	if code := landRepos(t.Context(), []string{dir}, false, false, d); code != 0 || !strings.Contains(stdout.String(), ": pushed ") {
 		t.Fatalf("code = %v stdout=%q; want pushed", code, stdout.String())
 	}
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
@@ -2477,7 +2309,7 @@ func TestLandPushesToUpstreamRemote(t *testing.T) {
 	d.git = failAfterPush{execGit{}}
 	var stdout strings.Builder
 	d.stdout = &stdout
-	if code := landRepos(t.Context(), []string{dir}, false, false, false, d); code != 0 {
+	if code := landRepos(t.Context(), []string{dir}, false, false, d); code != 0 {
 		t.Fatalf("code = %v stdout=%q", code, stdout.String())
 	}
 	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
@@ -2674,7 +2506,7 @@ func TestLandJSONOneObject(t *testing.T) {
 	var stdout, stderr strings.Builder
 	d.stdout, d.stderr = &stdout, &stderr
 	loose := t.TempDir()
-	if code := landRepos(t.Context(), []string{dir, loose}, false, true, true, d); code != exitcode.LandSkipped {
+	if code := landRepos(t.Context(), []string{dir, loose}, true, true, d); code != exitcode.LandSkipped {
 		t.Fatalf("code = %v stderr=%q", code, stderr.String())
 	}
 	var got landJSON
@@ -2707,56 +2539,6 @@ func TestGateHeadRefusesDirtyTree(t *testing.T) {
 	line, _, ok := gateHead(dir, d)
 	if ok || gated || !strings.Contains(line, "tracked files changed before the gate (base.txt); nothing pushed") {
 		t.Errorf("ok=%v gated=%v line=%q", ok, gated, line)
-	}
-}
-
-// TestLandWaitKeepsPRLine pins that --wait leaves the summary PR line ahead of the final CI line.
-func TestLandWaitKeepsPRLine(t *testing.T) {
-	t.Parallel()
-	d := testLandDeps(t)
-	d.gh = &fakeGH{
-		prs: []prInfo{{State: "OPEN", URL: "https://github.com/acme/demo/pull/4"}},
-		run: workflowRun{Status: "completed", Conclusion: "success"},
-	}
-	var stdout strings.Builder
-	d.stdout = &stdout
-	res := landResult{
-		Repo: t.TempDir(), Kind: landPR, PRState: "queued", PRNumber: 4, Slug: "acme/demo", Default: "main",
-		URL:   "https://github.com/acme/demo/pull/4",
-		Lines: []string{"r: PR https://github.com/acme/demo/pull/4 (queued)"},
-	}
-	finishLandRepos(t.Context(), []landResult{res}, true, false, false, false, false, false, false, d)
-	out := strings.Split(strings.TrimSpace(stdout.String()), "\n")
-	if len(out) != 2 || out[0] != res.Lines[0] || !strings.Contains(out[1], "; CI ") {
-		t.Errorf("stdout = %q", stdout.String())
-	}
-}
-
-// TestLandWaitExit pins that --wait's outcome reaches the exit code: red CI is 1; a PR that closed, timed out or was cancelled is 4.
-func TestLandWaitExit(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name string
-		pr   prInfo
-		run  workflowRun
-		want exitcode.Code
-	}{
-		{"merged green", prInfo{State: "MERGED", MergeSHA: "abc"}, workflowRun{Status: "completed", Conclusion: "success"}, exitcode.Success},
-		{"merged red", prInfo{State: "MERGED", MergeSHA: "abc"}, workflowRun{Status: "completed", Conclusion: "failure"}, exitcode.LandRed},
-		{"closed", prInfo{State: "CLOSED"}, workflowRun{}, exitcode.LandNotEnqueued},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			d := testLandDeps(t)
-			d.gh = &fakeGH{prs: []prInfo{tc.pr}, run: tc.run}
-			res := landResult{
-				Repo: t.TempDir(), Kind: landPR, PRState: "queued", PRNumber: 4, Slug: "acme/demo", Default: "main",
-				URL: "https://github.com/acme/demo/pull/4",
-			}
-			if got := finishLandRepos(t.Context(), []landResult{res}, true, false, false, false, false, false, false, d); got != tc.want {
-				t.Errorf("exit = %v; want %v", got, tc.want)
-			}
-		})
 	}
 }
 
@@ -2809,7 +2591,7 @@ func TestLandHonestErrors(t *testing.T) {
 	}
 	var stdout strings.Builder
 	d.stdout = &stdout
-	if code := landRepos(t.Context(), []string{dir}, false, false, false, d); code != 1 ||
+	if code := landRepos(t.Context(), []string{dir}, false, false, d); code != 1 ||
 		!strings.Contains(stdout.String(), "gate modified tracked files (base.txt)") || strings.Contains(stdout.String(), "HEAD moved") {
 		t.Errorf("tree-only change: code=%v stdout=%q", code, stdout.String())
 	}
@@ -2827,7 +2609,7 @@ func TestLandHonestErrors(t *testing.T) {
 	}
 	var stderr strings.Builder
 	d.stdout, d.stderr = &stdout, &stderr
-	if code := landRepos(t.Context(), []string{dir}, false, false, false, d); code != 1 || !strings.HasPrefix(stderr.String(), dir+": error: origin moved") {
+	if code := landRepos(t.Context(), []string{dir}, false, false, d); code != 1 || !strings.HasPrefix(stderr.String(), dir+": error: origin moved") {
 		t.Errorf("origin moved: code=%v stderr=%q", code, stderr.String())
 	}
 
@@ -2850,12 +2632,12 @@ func TestLandSkipExitCodes(t *testing.T) {
 	even, _ := repoWithOrigin(t)
 	d := testLandDeps(t)
 	d.stdout = &strings.Builder{}
-	if code := landRepos(t.Context(), []string{even}, false, false, false, d); code != exitcode.Success {
+	if code := landRepos(t.Context(), []string{even}, false, false, d); code != exitcode.Success {
 		t.Errorf("not ahead = %v; want 0", code)
 	}
 	dirty, _ := repoWithOrigin(t)
 	gittest.Write(t, dirty, "base.txt", "changed\n")
-	if code := landRepos(t.Context(), []string{dirty}, false, false, false, d); code != exitcode.LandSkipped {
+	if code := landRepos(t.Context(), []string{dirty}, false, false, d); code != exitcode.LandSkipped {
 		t.Errorf("dirty = %v; want 14", code)
 	}
 }
@@ -2921,7 +2703,7 @@ func TestLandShaSkips(t *testing.T) {
 			var stdout strings.Builder
 			d.stdout = &stdout
 			d.sha = sha
-			code := landRepos(t.Context(), []string{dir}, false, false, false, d)
+			code := landRepos(t.Context(), []string{dir}, false, false, d)
 			if code != exitcode.LandSkipped || !strings.Contains(stdout.String(), c.line) {
 				t.Fatalf("code = %v stdout=%q; want 14 with %q", code, stdout.String(), c.line)
 			}
@@ -3103,19 +2885,6 @@ func TestLandCancelledContextStopsChildrenAndPolling(t *testing.T) {
 	if _, err := runGH(ctx, "", "--version"); err == nil {
 		t.Error("gh ran under a cancelled context")
 	}
-	start := time.Now()
-	d.clock.Sleep(time.Minute)
-	if time.Since(start) > 5*time.Second {
-		t.Error("Sleep ignored the cancelled context")
-	}
-	d.clock = &fakeClock{now: time.Date(2026, 11, 18, 0, 0, 0, 0, time.UTC)}
-	d.gh = &fakeGH{}
-	if _, state := pollPR("", "", false, landWatchJob{PR: 7}, d); state != "cancelled" {
-		t.Errorf("state = %q; want cancelled", state)
-	}
-	if got := d.clock.Now().Sub(time.Date(2026, 11, 18, 0, 0, 0, 0, time.UTC)); got >= landPollCap {
-		t.Errorf("polled %v after cancel", got)
-	}
 }
 
 // TestLandBranchPushCleanMainBehindOrigin pins that a clean main that fell behind origin is
@@ -3168,32 +2937,6 @@ func TestLandUnqueuedPRExitsNotEnqueued(t *testing.T) {
 	d.stdout, d.stderr = &stdout, &stderr
 	if code := runLandWith(t.Context(), dir, []string{"--sha", "HEAD"}, d); code != exitcode.LandNotEnqueued {
 		t.Fatalf("code = %v stdout=%q stderr=%q; want %v", code, stdout.String(), stderr.String(), exitcode.LandNotEnqueued)
-	}
-}
-
-// TestLandWaitSkipsUnqueuedPR pins that --wait does not poll a PR that is neither queued nor set to auto-merge.
-func TestLandWaitSkipsUnqueuedPR(t *testing.T) {
-	t.Parallel()
-	dir, bare := repoWithOrigin(t)
-	gitOut(t, dir, "remote", "set-url", "origin", "git@github.com:acme/demo.git")
-	gitOut(t, dir, "remote", "set-url", "--push", "origin", bare)
-	gittest.Write(t, dir, "ahead.txt", "x\n")
-	gittest.Commit(t.Context(), t, dir, "ahead")
-	d := testLandDeps(t)
-	start := d.clock.Now()
-	d.gh = &fakeGH{
-		rules:  []string{"pull_request"},
-		url:    "https://github.com/acme/demo/pull/4",
-		number: 4,
-		prs:    []prInfo{{State: "OPEN", URL: "https://github.com/acme/demo/pull/4"}},
-	}
-	var stdout, stderr strings.Builder
-	d.stdout, d.stderr = &stdout, &stderr
-	if code := runLandWith(t.Context(), dir, []string{"--wait"}, d); code != exitcode.LandNotEnqueued {
-		t.Fatalf("code = %v stdout=%q stderr=%q", code, stdout.String(), stderr.String())
-	}
-	if waited := d.clock.Now().Sub(start); waited != 0 {
-		t.Errorf("--wait polled an unqueued PR for %v", waited)
 	}
 }
 
@@ -3298,7 +3041,7 @@ func TestLandFastForwardUsesUpstreamRemote(t *testing.T) {
 	var stderr strings.Builder
 	d := testLandDeps(t)
 	d.stderr = &stderr
-	fastForwardDefaultAfterMerge(landWatchJob{Repo: dir, Default: "main"}, d)
+	fastForwardDefaultAfterMerge(dir, "main", d)
 	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != tip {
 		t.Errorf("HEAD = %s, want %s; stderr=%q", got, tip, stderr.String())
 	}
@@ -3378,7 +3121,7 @@ func TestLandPushRefusedWhenGateEditsTree(t *testing.T) {
 	}
 	var stdout strings.Builder
 	d.stdout = &stdout
-	if code := landRepos(t.Context(), []string{dir}, false, false, false, d); code != exitcode.LandRed {
+	if code := landRepos(t.Context(), []string{dir}, false, false, d); code != exitcode.LandRed {
 		t.Errorf("code = %v stdout=%q", code, stdout.String())
 	}
 	if after := strings.TrimSpace(gitOut(t, bare, "rev-parse", "main")); after != before {
@@ -3434,7 +3177,7 @@ func TestLandPushesPinnedRepoFirst(t *testing.T) {
 	d := testLandDeps(t)
 	var stdout strings.Builder
 	d.stdout = &stdout
-	if code := landRepos(t.Context(), []string{app, lib}, false, false, false, d); code != exitcode.Success {
+	if code := landRepos(t.Context(), []string{app, lib}, false, false, d); code != exitcode.Success {
 		t.Fatalf("code = %v stdout=%q", code, stdout.String())
 	}
 	out := stdout.String()
@@ -3456,7 +3199,7 @@ func TestLandSkipsConsumerOfRedPinnedRepo(t *testing.T) {
 	}
 	var stdout strings.Builder
 	d.stdout = &stdout
-	if code := landRepos(t.Context(), []string{app, lib}, false, false, false, d); code != exitcode.LandRed {
+	if code := landRepos(t.Context(), []string{app, lib}, false, false, d); code != exitcode.LandRed {
 		t.Fatalf("code = %v stdout=%q", code, stdout.String())
 	}
 	if !strings.Contains(stdout.String(), app+": skipped (pinned repo "+lib+" is red)") || strings.Contains(stdout.String(), app+": pushed") {
@@ -3503,8 +3246,8 @@ func TestLandDryRunPlansWithoutActing(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout.String()), &got); err != nil || len(got.Repos) != 1 || got.Repos[0].Route != "push" || got.Repos[0].Gate != "would run" || len(got.Repos[0].Ahead) != 1 {
 		t.Errorf("json = %q (%v)", stdout.String(), err)
 	}
-	if code := runLandWith(t.Context(), "", []string{"--dry-run", "--wait", "--repos", app}, d); code != exitcode.InvalidUsage {
-		t.Errorf("--dry-run --wait = %v; want usage error", code)
+	if code := runLandWith(t.Context(), "", []string{"--dry-run", "--install", "--repos", app}, d); code != exitcode.InvalidUsage {
+		t.Errorf("--dry-run --install = %v; want usage error", code)
 	}
 }
 
@@ -3535,7 +3278,7 @@ func TestLandNoGateBehindSkipsInsteadOfRebasing(t *testing.T) {
 	d.noGate = true
 	var stdout strings.Builder
 	d.stdout = &stdout
-	if code := landRepos(t.Context(), []string{dir}, false, false, false, d); code != exitcode.LandSkipped || !strings.Contains(stdout.String(), "skipped (behind 1; --no-gate") {
+	if code := landRepos(t.Context(), []string{dir}, false, false, d); code != exitcode.LandSkipped || !strings.Contains(stdout.String(), "skipped (behind 1; --no-gate") {
 		t.Fatalf("code = %v stdout=%q; want 14 with the no-gate skip", code, stdout.String())
 	}
 	if got := strings.TrimSpace(gitOut(t, bare, "rev-parse", "HEAD")); got != originBefore {
@@ -3557,7 +3300,7 @@ func TestLandBehindWithConflictingRebaseIsAborted(t *testing.T) {
 	d := testLandDeps(t)
 	var stdout strings.Builder
 	d.stdout = &stdout
-	if code := landRepos(t.Context(), []string{dir}, false, false, false, d); code != exitcode.LandSkipped || !strings.Contains(stdout.String(), ": skipped (behind 1, rebase not clean)") {
+	if code := landRepos(t.Context(), []string{dir}, false, false, d); code != exitcode.LandSkipped || !strings.Contains(stdout.String(), ": skipped (behind 1, rebase not clean)") {
 		t.Fatalf("code = %v stdout=%q; want 14 with the rebase skip", code, stdout.String())
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".git", "rebase-merge")); err == nil {
@@ -3601,7 +3344,7 @@ func TestFastForwardDefaultAfterMergeLeavesOtherBranch(t *testing.T) {
 	var stderr strings.Builder
 	d := testLandDeps(t)
 	d.stderr = &stderr
-	fastForwardDefaultAfterMerge(landWatchJob{Repo: dir, Default: "main"}, d)
+	fastForwardDefaultAfterMerge(dir, "main", d)
 	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != before {
 		t.Errorf("feat moved %s -> %s", before, got)
 	}
@@ -3900,7 +3643,7 @@ func TestLandDrainSkipsReposNotStarted(t *testing.T) {
 	}
 	var stdout strings.Builder
 	d.stdout = &stdout
-	landRepos(t.Context(), []string{first, second}, false, false, false, d)
+	landRepos(t.Context(), []string{first, second}, false, false, d)
 	out := stdout.String()
 	if gated != 1 || !strings.Contains(out, ": pushed ") || !strings.Contains(out, ": skipped (draining)") {
 		t.Fatalf("gated=%d stdout=%q", gated, out)
@@ -3980,7 +3723,7 @@ func TestLandRepos_InterruptKeepsPushedLines(t *testing.T) {
 		}
 		return "", nil
 	}
-	code := landSignalExit(landRepos(ctx, []string{a, b}, false, false, false, d), d)
+	code := landSignalExit(landRepos(ctx, []string{a, b}, false, false, d), d)
 	if code != exitcode.Interrupted {
 		t.Fatalf("code = %v; want Interrupted", code)
 	}
@@ -4155,5 +3898,18 @@ func TestLandWorktreeBlockerNamedStash(t *testing.T) {
 			t.Errorf("%q: blocker = %q", msg, got)
 		}
 		gitOut(t, dir, "update-ref", "-d", "refs/stash")
+	}
+}
+
+func TestLandRejectsWait(t *testing.T) {
+	t.Parallel()
+	d := testLandDeps(t)
+	var stderr strings.Builder
+	d.stderr = &stderr
+	if code := runLandWith(t.Context(), t.TempDir(), []string{"--wait"}, d); code != exitcode.InvalidUsage {
+		t.Errorf("--wait = %v; want InvalidUsage", code)
+	}
+	if !strings.Contains(stderr.String(), "unknown argument: --wait") {
+		t.Errorf("stderr = %q", stderr.String())
 	}
 }

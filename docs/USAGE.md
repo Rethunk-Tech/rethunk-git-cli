@@ -415,8 +415,7 @@ carries `#N` (a rebase-merged PR has none); a diverged or dirty branch is
 left alone. A default branch that is both ahead and behind is rebased onto its
 upstream before the gate; a conflicting rebase is aborted and the repo skipped
 (exit 14).
-`--wait` polls each open PR until it merges (or the cap); otherwise bosun
-watches the PR (nomad-hud records the PR line). `--install` runs `make install`
+bosun watches each open PR (nomad-hud records the PR line). `--install` runs `make install`
 from each directly pushed, clean HEAD after every repo in the run has
 been pushed. A merged or queued PR is not installed. No Makefile, or a
 Makefile with no `install` target: one skip line naming the reason.
