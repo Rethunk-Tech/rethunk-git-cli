@@ -74,14 +74,17 @@ func main() {
 	for _, path := range flag.Args() {
 		abs, err := filepath.Abs(path)
 		if err != nil {
+			failed++
 			continue
 		}
 		src, err := os.ReadFile(abs)
 		if err != nil {
+			failed++
 			continue
 		}
 		lang, ok := resolve.ForPathFolding(abs, src, false)
 		if !ok {
+			failed++
 			continue
 		}
 		name := lang.Name()
@@ -92,6 +95,7 @@ func main() {
 
 		f, err := resolve.Open(lang, src)
 		if err != nil {
+			failed++
 			continue
 		}
 		sess := lsp.NewSession()
@@ -100,6 +104,7 @@ func main() {
 		if client == nil {
 			cancel()
 			f.Close()
+			failed++
 			continue
 		}
 		symbols, err := client.DocumentSymbols(ctx, abs, name, src)
@@ -145,10 +150,13 @@ func main() {
 	fmt.Fprintf(os.Stderr, "files with no server answer: %d\n", failed)
 	langs := slices.Sorted(maps.Keys(stats))
 	fmt.Println("\nlang\tfiles\tcompared\tagree\tdisagree\tnotNamed")
-	disagreed := 0
+	disagreed, unserved := 0, 0
 	for _, l := range langs {
 		s := stats[l]
 		disagreed += s.disagree
+		if s.files == 0 {
+			unserved++
+		}
 		fmt.Printf("%s\t%d\t%d\t%d\t%d\t%d\n", l, s.files, s.compared, s.agree, s.disagree, s.notNamed)
 	}
 
@@ -156,8 +164,8 @@ func main() {
 	// to name some anchors (at-rules, nested rules) and always has. Only a
 	// real range disagreement, or a server that never answered at all, means
 	// the run measured something other than what it set out to.
-	if *strict && (disagreed > 0 || failed > 0) {
-		fmt.Fprintf(os.Stderr, "strict: %d disagreements, %d files with no server answer\n", disagreed, failed)
+	if *strict && (disagreed > 0 || failed > 0 || unserved > 0) {
+		fmt.Fprintf(os.Stderr, "strict: %d disagreements, %d files with no server answer, %d languages with no file measured\n", disagreed, failed, unserved)
 		os.Exit(1)
 	}
 }
