@@ -1042,6 +1042,10 @@ type OnlyIndex struct {
 	Path       string
 	BaseCommit string // "" on an unborn branch
 	BaseTree   string
+	// SymbolPaths are the paths committed by symbol; only those keep work
+	// already staged in the real index. A whole-file target replaces the
+	// entry, as git commit --only does.
+	SymbolPaths map[string]bool
 	live       *os.File // flock held for the commit's life; the sweep skips a locked dir
 }
 
@@ -1522,7 +1526,7 @@ func (r *Repo) finishOnlyCommit(ctx context.Context, commitRepo *Repo, opts Comm
 			return err
 		}
 	}
-	if err := r.syncCommittedEntries(ctx, commitRepo, opts.Only.BaseTree); err != nil {
+	if err := r.syncCommittedEntries(ctx, commitRepo, opts.Only.BaseTree, opts.Only.SymbolPaths); err != nil {
 		return fmt.Errorf("gitx: commit landed, but updating the index for its paths failed: %w; the index now stages its reversal, run: %s", err, r.resetHint(ctx))
 	}
 	return nil
@@ -1612,7 +1616,7 @@ func (r *Repo) checkOnlyBase(ctx context.Context, opts CommitOptions) error {
 // `git commit --only` leaves the index matching HEAD for those paths; that
 // includes anything a pre-commit hook staged into the private index.
 // Writing only disagreeing entries leaves unrelated staged work alone.
-func (r *Repo) syncCommittedEntries(ctx context.Context, committed *Repo, baseTree string) error {
+func (r *Repo) syncCommittedEntries(ctx context.Context, committed *Repo, baseTree string, symbolPaths map[string]bool) error {
 	changed, err := committed.cachedEntries(ctx, baseTree)
 	if err != nil {
 		return err
@@ -1624,6 +1628,9 @@ func (r *Repo) syncCommittedEntries(ctx context.Context, committed *Repo, baseTr
 	for path, entry := range current {
 		if changed[path] == entry {
 			delete(changed, path)
+			continue
+		}
+		if !symbolPaths[path] {
 			continue
 		}
 		// Work already staged in the same file stays: replay the commit's change onto it.

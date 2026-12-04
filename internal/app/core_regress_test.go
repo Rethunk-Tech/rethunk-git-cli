@@ -57,6 +57,20 @@ func TestRun_OnlyCommitKeepsStagedSymbolInSameFile(t *testing.T) {
 	qt.Assert(t, qt.Equals(gitOut(t, dir, "show", "HEAD:a.go"), strings.Replace(twoEdits, "111", "1", 1)))
 }
 
+// A whole-file commit replaces the index entry like git commit --only: a staged
+// change the worktree no longer holds must not survive it.
+func TestRun_OnlyCommitOfWholeFileClearsEarlierStagedChange(t *testing.T) {
+	t.Parallel()
+	dir := tempRepo(t)
+	writeAppFile(t, dir, "a.go", twoEdits)
+	_, stderr, code := runApp(t, "-C", dir, "commit", "--stage-only", "a.go:A")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr: %s", stderr))
+	writeAppFile(t, dir, "a.go", strings.Replace(twoEdits, "111", "1", 1))
+	_, stderr, code = runApp(t, "-C", dir, "commit", "-m", "feat(a): b", "a.go")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr: %s", stderr))
+	qt.Assert(t, qt.Equals(gitOut(t, dir, "diff", "--cached"), ""))
+}
+
 // Naming every symbol of a deleted file deletes it instead of committing an empty file.
 func TestRun_CommitAllSymbolsOfDeletedFileDeletesIt(t *testing.T) {
 	t.Parallel()
