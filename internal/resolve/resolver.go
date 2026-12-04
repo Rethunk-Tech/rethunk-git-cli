@@ -1,6 +1,7 @@
 package resolve
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
@@ -263,6 +264,11 @@ func (r *Resolution) IsOrdinal() bool {
 // context, so a loop nothing else catches would otherwise never return.
 var parseDeadline = 10 * time.Second
 
+var (
+	errParseStalled  = errors.New("parse stalled in error recovery")
+	errParseDeadline = errors.New("parse exceeded its deadline")
+)
+
 // maxStalledSteps is how many parser steps may pass without reaching a new
 // byte. tree-sitter's error recovery can cycle at end of input, inserting a
 // zero-width missing token, reducing, and failing again with no progress
@@ -286,6 +292,7 @@ func parseSource(lang Language, src []byte) (*ts.Tree, error) {
 	deadline := time.Now().Add(parseDeadline)
 	var furthest uint32
 	stalled := 0
+	var stopped error
 	tree := parser.ParseWithOptions(func(offset int, _ ts.Point) []byte {
 		if offset >= len(safe) {
 			return nil
@@ -297,7 +304,12 @@ func parseSource(lang Language, src []byte) (*ts.Tree, error) {
 		} else {
 			stalled++
 		}
-		return stalled > maxStalledSteps || time.Now().After(deadline)
+		if stalled > maxStalledSteps {
+			stopped = errParseStalled
+		} else if time.Now().After(deadline) {
+			stopped = errParseDeadline
+		}
+		return stopped != nil
 	}})
 	if tree == nil {
 		parser.Reset()
@@ -306,7 +318,10 @@ func parseSource(lang Language, src []byte) (*ts.Tree, error) {
 	parserFree[tsLang] = append(parserFree[tsLang], parser)
 	parserFreeMu.Unlock()
 	if tree == nil {
-		return nil, fmt.Errorf("resolve: %s: parse produced no tree (stalled in error recovery, exceeded %s, or failed)", lang.Name(), parseDeadline)
+		if stopped != nil {
+			return nil, fmt.Errorf("resolve: %s: %w", lang.Name(), stopped)
+		}
+		return nil, fmt.Errorf("resolve: %s: parse produced no tree", lang.Name())
 	}
 	return tree, nil
 }
