@@ -259,9 +259,16 @@ func (r *Resolution) IsOrdinal() bool {
 	return ok && r.SameName > 1
 }
 
-// parseDeadline bounds one file's parse: some grammars' external scanners
-// loop forever on malformed input, and the cgo parse reads no context.
+// parseDeadline bounds one file's parse as a backstop: the cgo parse reads no
+// context, so a loop nothing else catches would otherwise never return.
 var parseDeadline = 10 * time.Second
+
+// maxStalledSteps is how many parser steps may pass without reaching a new
+// byte. tree-sitter's error recovery can cycle at end of input, inserting a
+// zero-width missing token, reducing, and failing again with no progress
+// (tree-sitter-zsh on an unterminated command substitution after a raw
+// string); a legitimate parse reduces at most its stack depth between bytes.
+const maxStalledSteps = 2000
 
 // parseSource parses src with a recycled parser for lang.
 //
@@ -275,15 +282,22 @@ func parseSource(lang Language, src []byte) (*ts.Tree, error) {
 	if err != nil {
 		return nil, err
 	}
-	safe := ctypeSafe(lang, src)
+	safe := ctypeSafe(lang, maskInvalidUTF8(src))
 	deadline := time.Now().Add(parseDeadline)
+	var furthest uint32
+	stalled := 0
 	tree := parser.ParseWithOptions(func(offset int, _ ts.Point) []byte {
 		if offset >= len(safe) {
 			return nil
 		}
 		return safe[offset:]
-	}, nil, &ts.ParseOptions{ProgressCallback: func(ts.ParseState) bool {
-		return time.Now().After(deadline)
+	}, nil, &ts.ParseOptions{ProgressCallback: func(st ts.ParseState) bool {
+		if st.CurrentByteOffset > furthest {
+			furthest, stalled = st.CurrentByteOffset, 0
+		} else {
+			stalled++
+		}
+		return stalled > maxStalledSteps || time.Now().After(deadline)
 	}})
 	if tree == nil {
 		parser.Reset()
@@ -292,7 +306,7 @@ func parseSource(lang Language, src []byte) (*ts.Tree, error) {
 	parserFree[tsLang] = append(parserFree[tsLang], parser)
 	parserFreeMu.Unlock()
 	if tree == nil {
-		return nil, fmt.Errorf("resolve: %s: parse produced no tree (exceeded %s or failed)", lang.Name(), parseDeadline)
+		return nil, fmt.Errorf("resolve: %s: parse produced no tree (stalled in error recovery, exceeded %s, or failed)", lang.Name(), parseDeadline)
 	}
 	return tree, nil
 }
@@ -312,6 +326,26 @@ func takeParser(lang Language, tsLang *ts.Language) (*ts.Parser, error) {
 		return nil, fmt.Errorf("resolve: set language %s: %w", lang.Name(), err)
 	}
 	return p, nil
+}
+
+// maskInvalidUTF8 hides every byte that is not valid UTF-8 from the parser.
+// tree-sitter-tsx's scanner and lexer cycle on an invalid byte after an
+// unterminated construct (the lexer reports it as character -1, which error
+// recovery re-reads forever). The filler keeps every byte offset, and names
+// are read from the caller's src, so only the parser sees it.
+func maskInvalidUTF8(src []byte) []byte {
+	if utf8.Valid(src) {
+		return src
+	}
+	out := slices.Clone(src)
+	for i := 0; i < len(out); {
+		r, n := utf8.DecodeRune(out[i:])
+		if r == utf8.RuneError && n == 1 {
+			out[i] = '_'
+		}
+		i += n
+	}
+	return out
 }
 
 // ctypeSafe hides from the markdown, bash, and zsh scanners every non-ASCII
