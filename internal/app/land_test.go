@@ -3001,11 +3001,13 @@ func TestLookupRulesCache(t *testing.T) {
 	var stderr strings.Builder
 	d.stderr = &stderr
 	gh := &fakeGH{rules: []string{"pull_request"}}
-	d.gh = gh
+	cache, advance := newSettingsTestCache(t, gh)
+	d.gh = cache
 
 	if got := lookupRules("acme/demo", "main", d); len(got) != 1 || got[0] != "pull_request" {
 		t.Fatalf("success = %v", got)
 	}
+	advance(settingsTTL + time.Hour)
 	gh.rules, gh.rulesErr = nil, errors.New("offline")
 	if got := lookupRules("acme/demo", "main", d); len(got) != 1 || got[0] != "pull_request" {
 		t.Fatalf("cached fallback = %v", got)

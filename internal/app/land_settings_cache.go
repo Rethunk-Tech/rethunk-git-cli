@@ -13,13 +13,9 @@ import (
 // settingsTTL is how long a GitHub answer that rarely changes (branch rules, allowed merge methods) is reused.
 const settingsTTL = 24 * time.Hour
 
-// githubSettingsPath is where land keeps those answers; empty when there is no user cache dir, which turns caching off.
+// githubSettingsPath is where land keeps those answers, under the same cache root as its gate logs.
 func githubSettingsPath() string {
-	dir, err := os.UserCacheDir()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(dir, "rgit", "github-settings.json")
+	return filepath.Join(cacheHome(), "rgit", "github-settings.json")
 }
 
 // settingsHintMarkers are refusal texts that say a repo's branch rules or merge methods changed.
@@ -139,14 +135,31 @@ func (c *ghSettingsCache) forget(slug string) {
 	c.save(f)
 }
 
+// staleRulesError reports a failed rules lookup that an expired cache entry can still answer: the
+// returned types are that entry, so a PR-only repo is not pushed to directly while offline.
+type staleRulesError struct {
+	Err error
+	Age time.Duration
+}
+
+func (e *staleRulesError) Error() string { return e.Err.Error() }
+func (e *staleRulesError) Unwrap() error { return e.Err }
+
 func (c *ghSettingsCache) branchRuleTypes(slug, branch string) ([]string, error) {
+	var stale *ghRulesEntry
 	if rs := c.load().Repos[slug]; rs != nil {
-		if e, ok := rs.Rules[branch]; ok && c.fresh(e.Read) {
-			return e.Types, nil
+		if e, ok := rs.Rules[branch]; ok {
+			if c.fresh(e.Read) {
+				return e.Types, nil
+			}
+			stale = &e
 		}
 	}
 	types, err := c.inner.branchRuleTypes(slug, branch)
 	if err != nil {
+		if stale != nil {
+			return stale.Types, &staleRulesError{Err: err, Age: c.now().Sub(stale.Read)}
+		}
 		return nil, err
 	}
 	c.update(slug, func(rs *ghRepoSettings) {

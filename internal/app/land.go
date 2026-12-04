@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -2176,26 +2177,20 @@ func parseRuleTypes(out string) []string {
 	return types
 }
 
-// lookupRules reads the default branch's rule types and remembers them per repo. A failed lookup
-// (offline, unauthenticated) falls back to the remembered rules, so a PR-only repo is not pushed
-// to directly; with none remembered it returns nil and says so.
+// lookupRules reads the default branch's rule types. A failed lookup (offline, unauthenticated)
+// falls back to an expired cache entry, so a PR-only repo is not pushed to directly; with none
+// it returns nil and says so.
 func lookupRules(slug, def string, d landDeps) []string {
-	file := filepath.Join(d.cacheHome(), "land-rules", strings.ReplaceAll(slug, "/", "_")+"-"+strings.ReplaceAll(def, "/", "_"))
 	rules, err := d.gh.branchRuleTypes(slug, def)
 	if err == nil {
-		if os.MkdirAll(filepath.Dir(file), 0o750) == nil {
-			_ = os.WriteFile(file, []byte(strings.Join(rules, "\n")+"\n"), 0o600)
-		}
 		return rules
 	}
-	body, rerr := os.ReadFile(file) //nolint:gosec // path built from the cache dir and the remote slug
-	st, serr := os.Stat(file)
-	if rerr != nil || serr != nil {
-		fmt.Fprintf(d.stderr, "%s: warning: branch-rules lookup failed (%v) and none cached; pushing direct\n", slug, err)
-		return nil
+	if stale, ok := errors.AsType[*staleRulesError](err); ok {
+		fmt.Fprintf(d.stderr, "%s: warning: branch-rules lookup failed (%v); using rules cached %s ago\n", slug, stale.Err, stale.Age.Round(time.Second))
+		return rules
 	}
-	fmt.Fprintf(d.stderr, "%s: warning: branch-rules lookup failed (%v); using rules cached %s ago\n", slug, err, d.clock.Now().Sub(st.ModTime()).Round(time.Second))
-	return strings.Fields(string(body))
+	fmt.Fprintf(d.stderr, "%s: warning: branch-rules lookup failed (%v) and none cached; pushing direct\n", slug, err)
+	return nil
 }
 
 func rulesNeedPR(types []string) (needPR, mergeQueue bool) {
