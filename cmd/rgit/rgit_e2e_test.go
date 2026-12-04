@@ -14,6 +14,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1535,4 +1536,58 @@ func TestCommit_ClosedStdoutReleasesPrivateIndex(t *testing.T) {
 	left, err := filepath.Glob(filepath.Join(tmp, "rgit-only-*"))
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.HasLen(left, 0))
+}
+
+// A language-server socket that closes under a write is a broken pipe on that
+// fd only; it must degrade to ts-only, not cancel the run.
+func TestCommit_ClosedLSPSocketStillCommits(t *testing.T) {
+	t.Parallel()
+	requireBinary(t)
+	repo, _ := gittest.New(t.Context(), t)
+	gittest.Write(t, repo, "a.go", "package main\n\nfunc A() int { return 1 }\n")
+
+	sock := filepath.Join(t.TempDir(), "lsp.sock")
+	ln, err := net.Listen("unix", sock)
+	qt.Assert(t, qt.IsNil(err))
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
+
+	cmd := exec.CommandContext(t.Context(), rgitBin, "commit", "-m", "feat(a): b", "a.go:A")
+	cmd.Dir = repo
+	cmd.Env = append(os.Environ(), "RGIT_LSP_SOCKET="+sock)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	qt.Assert(t, qt.IsNil(cmd.Run()), qt.Commentf("stderr: %s", stderr.String()))
+}
+
+// A reader that closes early (rgit log | head -1) ends the run silently with
+// the shell's SIGPIPE status.
+func TestOutputReaderClosedExits141Silently(t *testing.T) {
+	t.Parallel()
+	requireBinary(t)
+	repo, _ := gittest.New(t.Context(), t)
+	for i := range 3000 {
+		gittest.Write(t, repo, fmt.Sprintf("f%d.txt", i), "x\n")
+	}
+	cmd := exec.CommandContext(t.Context(), rgitBin, "diff", "--patch")
+	cmd.Dir = repo
+	out, err := cmd.StdoutPipe()
+	qt.Assert(t, qt.IsNil(err))
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	qt.Assert(t, qt.IsNil(cmd.Start()))
+	_ = out.Close()
+	werr := cmd.Wait()
+	ee, ok := errors.AsType[*exec.ExitError](werr)
+	qt.Assert(t, qt.IsTrue(ok), qt.Commentf("err: %v", werr))
+	qt.Assert(t, qt.Equals(ee.ExitCode(), 141))
+	qt.Assert(t, qt.Equals(stderr.String(), ""))
 }

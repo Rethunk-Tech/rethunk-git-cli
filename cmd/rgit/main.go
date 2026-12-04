@@ -8,10 +8,13 @@ package main
 
 import (
 	"context"
+	"errors"
+	"io"
 	"os"
 	"os/signal"
 	"runtime/debug"
 	"strings"
+	"sync/atomic"
 	"syscall"
 
 	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/app"
@@ -30,10 +33,49 @@ func main() {
 	info, ok := debug.ReadBuildInfo()
 	resolved := resolveVersion(version, info, ok)
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGPIPE)
-	code := app.Run(ctx, resolved, os.Args[1:], os.Stdout, os.Stderr)
+	// Ignored, not notified: a SIGPIPE from any fd (a language-server socket, a
+	// git child that closed stdin) must surface as an EPIPE write error, and
+	// only a closed stdout or stderr ends the run.
+	signal.Ignore(syscall.SIGPIPE)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, cancel := context.WithCancel(ctx)
+	pipe := &pipeState{cancel: cancel}
+	code := app.Run(ctx, resolved, os.Args[1:], &pipeWriter{w: os.Stdout, st: pipe}, &pipeWriter{w: os.Stderr, st: pipe, mute: true})
 	stop() // not deferred: os.Exit would skip it
+	cancel()
+	if pipe.broken.Load() {
+		os.Exit(exitSIGPIPE)
+	}
 	os.Exit(int(code))
+}
+
+// exitSIGPIPE is 128+SIGPIPE, what a shell reports for a reader that went away.
+const exitSIGPIPE = 141
+
+// pipeState records that stdout or stderr hit EPIPE and cancels the run.
+type pipeState struct {
+	broken atomic.Bool
+	cancel context.CancelFunc
+}
+
+// pipeWriter reports a broken stdout or stderr to its pipeState. After the
+// pipe broke, a muted writer (stderr) drops output so the exit is silent.
+type pipeWriter struct {
+	w    io.Writer
+	st   *pipeState
+	mute bool
+}
+
+func (p *pipeWriter) Write(b []byte) (int, error) {
+	if p.mute && p.st.broken.Load() {
+		return len(b), nil
+	}
+	n, err := p.w.Write(b)
+	if errors.Is(err, syscall.EPIPE) {
+		p.st.broken.Store(true)
+		p.st.cancel()
+	}
+	return n, err
 }
 
 // resolveVersion returns what rgit --version should report. The ldflags
