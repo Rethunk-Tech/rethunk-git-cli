@@ -214,13 +214,13 @@ type GitPathChecker struct {
 	Prefix string
 	Repo   *gitx.Repo
 
-	// ExtraRev, when non-empty, is one more revision whose tree counts as a
-	// place the path may exist. show, blame, and log --source set it to the
-	// revision they read from: that is the only place a path's FILE half
-	// can still be found once a later commit deleted it, and without it
+	// ExtraRevs are more revisions whose trees count as places the path may
+	// exist. show, blame, and log --source set the revision they read from;
+	// diff sets the ends of its range: that is the only place a path's FILE
+	// half can still be found once a later commit deleted it, and without it
 	// reading a deleted file at an old revision was refused as
 	// unclassifiable rather than resolved.
-	ExtraRev string
+	ExtraRevs []string
 }
 
 func (c *GitPathChecker) ExistsInWorktreeOrHEAD(ctx context.Context, path string) (bool, error) {
@@ -256,14 +256,16 @@ func (c *GitPathChecker) ExistsInWorktreeOrHEAD(ctx context.Context, path string
 	if found {
 		return true, nil
 	}
-	if c.ExtraRev == "" || c.ExtraRev == "HEAD" {
-		return false, nil
+	for _, rev := range c.ExtraRevs {
+		if rev == "" || rev == "HEAD" {
+			continue
+		}
+		_, found, err = c.Repo.LsTreeTolerant(ctx, rev, rel)
+		if err != nil || found {
+			return found, err
+		}
 	}
-	_, found, err = c.Repo.LsTreeTolerant(ctx, c.ExtraRev, rel)
-	if err != nil {
-		return false, err
-	}
-	return found, nil
+	return false, nil
 }
 
 // GitRevisionResolver answers rule 3 via git rev-parse --verify. A single call

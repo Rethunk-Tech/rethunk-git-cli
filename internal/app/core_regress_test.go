@@ -290,3 +290,19 @@ func TestRun_SymbolsOfDeletedShebangScriptReadsHEAD(t *testing.T) {
 	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr: %s", stderr))
 	qt.Assert(t, qt.StringContains(stdout, "hello"))
 }
+
+// A path that exists only in a range end is a pathspec for diff, not an unclassifiable argument.
+func TestRun_DiffRangeClassifiesPathOnlyInRange(t *testing.T) {
+	t.Parallel()
+	dir, _ := gittest.New(t.Context(), t)
+	writeAppFile(t, dir, "keep.go", "package a\n")
+	writeAppFile(t, dir, "gone.go", "package a\n")
+	gitOut(t, dir, "add", ".")
+	gitOut(t, dir, "commit", "-q", "-m", "chore: init")
+	gitOut(t, dir, "rm", "-q", "gone.go")
+	gitOut(t, dir, "commit", "-q", "-m", "chore: drop")
+	for _, args := range [][]string{{"diff", "HEAD~1..HEAD", "gone.go"}, {"diff", "--range", "HEAD~1..HEAD", "gone.go"}} {
+		_, stderr, code := runApp(t, append([]string{"-C", dir}, args...)...)
+		qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%v: %s", args, stderr))
+	}
+}

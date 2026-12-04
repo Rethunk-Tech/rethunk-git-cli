@@ -495,7 +495,7 @@ func resolveAnchorExtent(ctx context.Context, dir string, stderr io.Writer, open
 	// name after it) must be refused the same way rather than silently
 	// misread as an anchor with an empty name.
 	checker := opened.checker
-	checker.ExtraRev = sourceRev
+	checker.ExtraRevs = []string{sourceRev}
 	classified, err := cli.ClassifyArgs(ctx, []string{positional}, false, checker, cli.GitRevisionResolver{Repo: repo})
 	if err != nil {
 		fmt.Fprintf(stderr, "rgit: %v\n", err)

@@ -3,6 +3,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -150,6 +151,7 @@ func buildDiffOptions(ctx context.Context, f *diffFlags, positionals []string, r
 		fmt.Fprintf(stderr, "rgit: %v\n", err)
 		return diffpkg.Options{}, exitcode.InvalidUsage
 	}
+	checker.ExtraRevs = rangeEnds(cmp.Or(rangeToken, f.rangeFlag))
 	// ResolveScope refuses this before any of its own git calls. Surfaced
 	// here, as soon as both sides are known, so classification does not
 	// run first.
@@ -378,4 +380,16 @@ func extForFailedSym(rerr *resolve.ResolveError) (string, bool) {
 		return "", false
 	}
 	return filepath.Ext(rerr.Path), true
+}
+
+// rangeEnds splits "A..B" or "A...B" into its two revisions, or returns a
+// lone revision as is.
+func rangeEnds(token string) []string {
+	if a, b, ok := strings.Cut(token, "..."); ok {
+		return []string{a, b}
+	}
+	if a, b, ok := strings.Cut(token, ".."); ok {
+		return []string{a, b}
+	}
+	return []string{token}
 }
