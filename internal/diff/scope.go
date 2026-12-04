@@ -456,10 +456,23 @@ func ExtractRangeToken(ctx context.Context, args []string, paths *cli.GitPathChe
 			continue
 		}
 		if found >= 0 {
+			// A path that exists only in the other candidate's range ends is a
+			// pathspec, so whichever of the two names such a path is not the range.
+			paths.ExtraRevs = append(paths.ExtraRevs, RangeEnds(a)...)
+			earlierIsPath, perr := paths.ExistsInWorktreeOrHEAD(ctx, foundToken)
+			if perr != nil {
+				return "", nil, perr
+			}
+			if earlierIsPath {
+				found = i
+				foundToken = a
+				continue
+			}
 			return "", nil, &UsageError{Msg: fmt.Sprintf("multiple revision-range-shaped arguments given: %q and %q", foundToken, a)}
 		}
 		found = i
 		foundToken = a
+		paths.ExtraRevs = append(paths.ExtraRevs, RangeEnds(a)...)
 	}
 	if found < 0 {
 		return "", args, nil
@@ -469,4 +482,16 @@ func ExtractRangeToken(ctx context.Context, args []string, paths *cli.GitPathChe
 	rest = append(rest, args[:found]...)
 	rest = append(rest, args[found+1:]...)
 	return foundToken, rest, nil
+}
+
+// RangeEnds splits "A..B" or "A...B" into its two revisions, or returns a
+// lone revision as is.
+func RangeEnds(token string) []string {
+	if a, b, ok := strings.Cut(token, "..."); ok {
+		return []string{a, b}
+	}
+	if a, b, ok := strings.Cut(token, ".."); ok {
+		return []string{a, b}
+	}
+	return []string{token}
 }

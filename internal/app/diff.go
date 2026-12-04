@@ -3,7 +3,6 @@
 package app
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -146,12 +145,34 @@ func registerDiffFlags(fs *pflag.FlagSet, f *diffFlags) {
 func buildDiffOptions(ctx context.Context, f *diffFlags, positionals []string, root, prefix string, repo *gitx.Repo, stderr io.Writer) (diffpkg.Options, exitcode.Code) {
 	checker := cli.GitPathChecker{Root: root, Prefix: prefix, Repo: repo}
 
+	if f.rangeFlag != "" {
+		checker.ExtraRevs = diffpkg.RangeEnds(f.rangeFlag)
+	}
+	// Revisions named as separate positionals are range ends too, and must be
+	// known before a ".."-bearing path is tested against them.
+	revs := cli.GitRevisionResolver{Repo: repo}
+	for _, a := range positionals {
+		if a == "--" {
+			break
+		}
+		if strings.Contains(a, "..") || strings.Contains(a, ":") {
+			continue
+		}
+		ok, err := revs.ResolvesAsRevision(ctx, a)
+		if err != nil {
+			fmt.Fprintf(stderr, "rgit: %v\n", err)
+			return diffpkg.Options{}, exitcode.InvalidUsage
+		}
+		if ok {
+			checker.ExtraRevs = append(checker.ExtraRevs, a)
+		}
+	}
+	// Extends checker.ExtraRevs with the positional range's ends.
 	rangeToken, rest, err := diffpkg.ExtractRangeToken(ctx, positionals, &checker)
 	if err != nil {
 		fmt.Fprintf(stderr, "rgit: %v\n", err)
 		return diffpkg.Options{}, exitcode.InvalidUsage
 	}
-	checker.ExtraRevs = rangeEnds(cmp.Or(rangeToken, f.rangeFlag))
 	// ResolveScope refuses this before any of its own git calls. Surfaced
 	// here, as soon as both sides are known, so classification does not
 	// run first.
@@ -380,16 +401,4 @@ func extForFailedSym(rerr *resolve.ResolveError) (string, bool) {
 		return "", false
 	}
 	return filepath.Ext(rerr.Path), true
-}
-
-// rangeEnds splits "A..B" or "A...B" into its two revisions, or returns a
-// lone revision as is.
-func rangeEnds(token string) []string {
-	if a, b, ok := strings.Cut(token, "..."); ok {
-		return []string{a, b}
-	}
-	if a, b, ok := strings.Cut(token, ".."); ok {
-		return []string{a, b}
-	}
-	return []string{token}
 }

@@ -1688,3 +1688,34 @@ func TestCompletion_ExpandsVariableInDashC(t *testing.T) {
 		}
 	}
 }
+
+func TestDiff_PathOnlyInRangeEndIsPathspec(t *testing.T) {
+	t.Parallel()
+	// USAGE.md rule 4: a path in either end of a range is a pathspec, however
+	// the range is spelled and whether or not the path contains "..".
+	ctx := t.Context()
+	repo, _ := gittest.New(ctx, t)
+	gittest.Write(t, repo, "b/keep.txt", "k\n")
+	gittest.Write(t, repo, "a/gone.go", "package a\n")
+	gittest.Write(t, repo, "a/we..ird.txt", "w\n")
+	gittest.Commit(ctx, t, repo, "add")
+	gittest.Write(t, repo, "a/gone.go", "package a\n\nvar X = 1\n")
+	gittest.Write(t, repo, "a/we..ird.txt", "w2\n")
+	gittest.Commit(ctx, t, repo, "edit")
+	gittest.Git(ctx, t, repo, "rm", "-q", "a/gone.go", "a/we..ird.txt")
+	gittest.Commit(ctx, t, repo, "remove")
+
+	sub := filepath.Join(repo, "b")
+	for _, args := range [][]string{
+		{"HEAD~2..HEAD~1", "../a/gone.go"},
+		{"../a/gone.go", "HEAD~2..HEAD~1"},
+		{"--range", "HEAD~2..HEAD~1", "../a/gone.go"},
+		{"HEAD~2..HEAD~1", "../a/we..ird.txt"},
+		{"HEAD~2", "HEAD~1", "../a/gone.go"},
+		{"HEAD~2", "../a/gone.go"},
+	} {
+		got := runRgit(t, sub, append([]string{"diff", "--porcelain"}, args...)...)
+		qt.Assert(t, qt.Equals(got.ExitCode, 0), qt.Commentf("%v: %s", args, got.Stderr))
+		qt.Assert(t, qt.StringContains(got.Stdout, "a/"), qt.Commentf("%v", args))
+	}
+}
