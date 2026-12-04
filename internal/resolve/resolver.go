@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	ts "github.com/tree-sitter/go-tree-sitter"
@@ -250,6 +251,10 @@ var (
 	parserFree   = map[*ts.Language][]*ts.Parser{}
 )
 
+// parseDeadline bounds one file's parse: some grammars' external scanners
+// loop forever on malformed input, and the cgo parse reads no context.
+var parseDeadline = 10 * time.Second
+
 // parseSource parses src with a recycled parser for lang.
 //
 // oldTree is always nil (no caller here does incremental reparsing), so
@@ -262,12 +267,24 @@ func parseSource(lang Language, src []byte) (*ts.Tree, error) {
 	if err != nil {
 		return nil, err
 	}
-	tree := parser.Parse(ctypeSafe(lang, src), nil)
+	safe := ctypeSafe(lang, src)
+	deadline := time.Now().Add(parseDeadline)
+	tree := parser.ParseWithOptions(func(offset int, _ ts.Point) []byte {
+		if offset >= len(safe) {
+			return nil
+		}
+		return safe[offset:]
+	}, nil, &ts.ParseOptions{ProgressCallback: func(ts.ParseState) bool {
+		return time.Now().After(deadline)
+	}})
+	if tree == nil {
+		parser.Reset()
+	}
 	parserFreeMu.Lock()
 	parserFree[tsLang] = append(parserFree[tsLang], parser)
 	parserFreeMu.Unlock()
 	if tree == nil {
-		return nil, fmt.Errorf("resolve: %s: parse produced no tree", lang.Name())
+		return nil, fmt.Errorf("resolve: %s: parse produced no tree (exceeded %s or failed)", lang.Name(), parseDeadline)
 	}
 	return tree, nil
 }
