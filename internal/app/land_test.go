@@ -1923,7 +1923,8 @@ func (f *fakeGH) branchRuleTypes(string, string) ([]string, error) {
 }
 func (f *fakeGH) squashMergeAllowed(string) (bool, error) { return f.squash, nil }
 func (f *fakeGH) mergeCommitAllowed(string) (bool, error) { return f.merge, nil }
-func (f *fakeGH) createPR(string, string, string) (string, error) {
+func (f *fakeGH) createPR(_, _, body string) (string, error) {
+	f.bodies = append(f.bodies, body)
 	if f.onCreate != nil {
 		f.onCreate()
 	}
@@ -4136,5 +4137,23 @@ func TestLandBranchPRBodyListsBranchCommit(t *testing.T) {
 				t.Errorf("PR bodies = %q stderr=%q", f.bodies, stderr.String())
 			}
 		})
+	}
+}
+
+func TestLandWorktreeBlockerNamedStash(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	wt := ignoredWorktree(t, dir)
+	gitOut(t, dir, "merge", "-q", "--ff-only", "feat")
+	d := testLandDeps(t)
+	def := strings.TrimSpace(gitOut(t, dir, "rev-parse", "--abbrev-ref", "HEAD"))
+	prep := landBranchPrep{repo: dir, branch: "feat", def: def, wt: wt}
+	for _, msg := range []string{"WIP on feat: abc1234 subject", "On feat: named"} {
+		commit := strings.TrimSpace(gitOut(t, dir, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", msg))
+		gitOut(t, dir, "update-ref", "--create-reflog", "-m", msg, "refs/stash", commit)
+		if got := landWorktreeBlocker(prep, d); !strings.Contains(got, "stash for feat") {
+			t.Errorf("%q: blocker = %q", msg, got)
+		}
+		gitOut(t, dir, "update-ref", "-d", "refs/stash")
 	}
 }

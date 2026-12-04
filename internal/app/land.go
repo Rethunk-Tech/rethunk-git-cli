@@ -1810,7 +1810,7 @@ func landWorktreeBlocker(prep landBranchPrep, d landDeps) string {
 	}
 	if out, _ := d.git.run(prep.repo, "stash", "list"); out != "" {
 		for l := range strings.SplitSeq(out, "\n") {
-			if strings.Contains(l, " on "+prep.branch+":") {
+			if strings.Contains(l, " on "+prep.branch+":") || strings.Contains(l, ": On "+prep.branch+":") {
 				return "stash for " + prep.branch + ": " + strings.SplitN(l, ":", 2)[0]
 			}
 		}
