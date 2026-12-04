@@ -1167,7 +1167,7 @@ func runBashCompletion(t *testing.T, repo, bashScript string, words ...string) [
 
 	cmd := exec.CommandContext(t.Context(), bashPath, "-c", driver) //nolint:gosec // completion tests intentionally execute the discovered shell with generated input
 	cmd.Dir = repo
-	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(rgitBin)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(rgitBin)+string(os.PathListSeparator)+os.Getenv("PATH"), "RGIT_TEST_BASE="+filepath.Dir(repo))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("bash completion driver: %v: %s", err, out)
@@ -1276,7 +1276,7 @@ func runZshCompletion(t *testing.T, repo, zshScript string, words ...string) []s
 
 	cmd := exec.CommandContext(t.Context(), zshPath, "-f", "-c", driver) //nolint:gosec // completion tests intentionally execute the discovered shell with generated input
 	cmd.Dir = repo
-	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(rgitBin)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(rgitBin)+string(os.PathListSeparator)+os.Getenv("PATH"), "RGIT_TEST_BASE="+filepath.Dir(repo))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("zsh completion driver: %v: %s", err, out)
@@ -1342,7 +1342,7 @@ func runFishCompletion(t *testing.T, repo, fishScript string, words ...string) [
 
 	cmd := exec.CommandContext(t.Context(), fishPath, "--no-config", "-c", driver) //nolint:gosec // completion tests intentionally execute the discovered shell with generated input
 	cmd.Dir = repo
-	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(rgitBin)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(rgitBin)+string(os.PathListSeparator)+os.Getenv("PATH"), "RGIT_TEST_BASE="+filepath.Dir(repo))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("fish completion driver: %v: %s", err, out)
@@ -1408,7 +1408,7 @@ func runPwshCompletion(t *testing.T, repo, pwshScript string, words ...string) [
 
 	cmd := exec.CommandContext(t.Context(), pwshPath, "-NoProfile", "-NonInteractive", "-Command", driver) //nolint:gosec // completion tests intentionally execute the discovered shell with generated input
 	cmd.Dir = repo
-	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(rgitBin)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(rgitBin)+string(os.PathListSeparator)+os.Getenv("PATH"), "RGIT_TEST_BASE="+filepath.Dir(repo))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("pwsh completion driver: %v: %s", err, out)
@@ -1656,6 +1656,35 @@ func TestPorcelainQuotesTabPaths(t *testing.T) {
 			if !strings.HasPrefix(line, "H\t") {
 				qt.Assert(t, qt.Equals(len(strings.Split(line, "\t")), 4))
 			}
+		}
+	}
+}
+
+// -C names a repository by a leading $VAR, bare or inside quotes, from a
+// directory that is not a repository: only the expansion finds it.
+func TestCompletion_ExpandsVariableInDashC(t *testing.T) {
+	t.Parallel()
+	repo := initRepoWithFile(t, "a.go", "package a\n\nfunc A() int {\n\treturn 1\n}\n")
+	gittest.Write(t, repo, "a.go", "package a\n\nfunc A() int {\n\treturn 11\n}\n")
+	// The drivers set RGIT_TEST_BASE to the parent of the directory passed as repo.
+	sibling := filepath.Join(filepath.Dir(repo), "sibling")
+	qt.Assert(t, qt.IsNil(os.Mkdir(sibling, 0o750)))
+	base := filepath.Base(repo)
+
+	for _, dir := range []string{"$RGIT_TEST_BASE/" + base, `"${RGIT_TEST_BASE}/` + base + `"`} {
+		for _, shell := range []string{"bash", "zsh", "fish"} {
+			script := runRgit(t, sibling, "completion", shell)
+			qt.Assert(t, qt.Equals(script.ExitCode, 0))
+			var got []string
+			switch shell {
+			case "bash":
+				got = runBashCompletion(t, sibling, script.Stdout, "-C", dir, "commit", "a.go:")
+			case "zsh":
+				got = runZshCompletion(t, sibling, script.Stdout, "-C", dir, "commit", "a.go:")
+			case "fish":
+				got = runFishCompletion(t, sibling, script.Stdout, "-C", strings.ReplaceAll(dir, "$", `\$`), "commit", "a.go:")
+			}
+			qt.Assert(t, qt.DeepEquals(got, []string{"a.go:A"}), qt.Commentf("%s -C %s", shell, dir))
 		}
 	}
 }

@@ -176,7 +176,7 @@ _rgit_symbols() {
 }
 
 _rgit_completion() {
-    local cur cmd i d
+    local cur cmd i d v r
     local -a cdirs=()
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
@@ -190,6 +190,10 @@ _rgit_completion() {
         d="${COMP_WORDS[i+1]}"
         case "$d" in \"*\"|\'*\') d="${d:1:${#d}-2}" ;; esac
         d="${d//\\ / }"
+        # A leading $NAME or ${NAME} is looked up in the environment, never evaluated.
+        if [[ "$d" =~ ^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?(.*)$ ]]; then
+            v="${BASH_REMATCH[1]}"; r="${BASH_REMATCH[2]}"; d="${!v}$r"
+        fi
         cdirs+=("${d/#\~/$HOME}")
         i=$((i+2))
     done
@@ -314,7 +318,9 @@ _rgit() {
 
     # Same walk past the global "-C <path>" options as the bash script's.
     i=2
-    while [[ "${words[i]}" == "-C" ]]; do d="${(Q)words[i+1]}"; cdirs+=("${d/#\~/$HOME}"); (( i += 2 )); done
+    while [[ "${words[i]}" == "-C" ]]; do d="${(Q)words[i+1]}"
+        if [[ "$d" =~ '^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?(.*)$' ]]; then d="${(P)match[1]}${match[2]}"; fi
+        cdirs+=("${d/#\~/$HOME}"); (( i += 2 )); done
     cmd="${words[i]}"
 
     if (( CURRENT <= i )); then
@@ -444,7 +450,12 @@ function __rgit_complete
     set -l i 2
     set -l cdirs
     while test $i -le (count $tokens); and test "$tokens[$i]" = "-C"; and test (count $tokens) -ge (math $i + 1)
-        set cdirs $cdirs (string replace -r -- '^~' "$HOME" (string unescape -- $tokens[(math $i + 1)]))
+        set -l d (string unescape -- $tokens[(math $i + 1)])
+        set -l m (string match -r -- '^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?(.*)$' "$d")
+        if test (count $m) -eq 3
+            set d "$$m[2]$m[3]"
+        end
+        set cdirs $cdirs (string replace -r -- '^~' "$HOME" "$d")
         set i (math $i + 2)
     end
 
