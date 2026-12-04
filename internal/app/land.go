@@ -1239,13 +1239,22 @@ func flagNotEnqueued(res *landResult) bool {
 
 // gateHead runs the repo's full gate on its HEAD before anything is pushed. It returns the
 // summary line when the gate is red or HEAD or the tree moved during it.
+// untrackedNames lists the untracked, non-ignored files gateHead refuses to gate over.
+func untrackedNames(repo string, d landDeps) string {
+	out, _ := d.git.run(repo, "ls-files", "-z", "--others", "--exclude-standard")
+	if strings.TrimSpace(out) == "" {
+		return ""
+	}
+	return strings.Join(gitx.SplitNUL([]byte(out)), ", ")
+}
+
 func gateHead(repo string, d landDeps) (line, logPath string, ok bool) {
 	if d.noGate {
 		return "", "", true
 	}
 	// The gate runs in this checkout, so an untracked file could make it pass for a commit that lacks it.
-	if out, _ := d.git.run(repo, "ls-files", "-z", "--others", "--exclude-standard"); strings.TrimSpace(out) != "" {
-		return repo + ": error: untracked files (" + strings.Join(gitx.SplitNUL([]byte(out)), ", ") + "); add or ignore them first, nothing pushed", "", false
+	if names := untrackedNames(repo, d); names != "" {
+		return repo + ": error: untracked files (" + names + "); add or ignore them first, nothing pushed", "", false
 	}
 	headBefore, statusBefore := gateState(repo, d)
 	// An edit that landed after the dirty check would be gated with the tree and then ride along unpushed.

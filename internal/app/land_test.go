@@ -4019,3 +4019,19 @@ func TestExecGit_DisablesCredentialPrompt(t *testing.T) {
 		}
 	}
 }
+
+// A dry run must report the untracked-files refusal a real land would hit.
+func TestLandDryRunReportsUntrackedFiles(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	gittest.Write(t, dir, "ahead.txt", "x\n")
+	gittest.Commit(t.Context(), t, dir, "ahead")
+	gittest.Write(t, dir, "untracked.txt", "u\n")
+	d := testLandDeps(t)
+	var stdout strings.Builder
+	d.stdout = &stdout
+	runLandWith(t.Context(), "", []string{"--dry-run", "--repos", dir}, d)
+	if out := stdout.String(); !strings.Contains(out, "skipped (untracked files (untracked.txt)") {
+		t.Errorf("stdout = %q; want the untracked-files skip", out)
+	}
+}

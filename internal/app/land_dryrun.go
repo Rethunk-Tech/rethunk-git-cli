@@ -78,6 +78,11 @@ func dryRunRepo(r string, d landDeps) landDryRunRepo {
 	if log = strings.TrimSpace(log); log == "" {
 		return skip("not ahead")
 	}
+	if !d.noGate {
+		if names := untrackedNames(repo, d); names != "" {
+			return skip("untracked files (" + names + "); add or ignore them first")
+		}
+	}
 	p.Ahead = strings.Split(log, "\n")
 	remote := upstreamRemote(repo, def, d)
 	var rules []string
