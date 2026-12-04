@@ -2150,23 +2150,6 @@ func parseRuleTypes(out string) []string {
 	if out == "" {
 		return nil
 	}
-	if strings.HasPrefix(out, "[") {
-		var raw []struct {
-			Type string `json:"type"`
-		}
-		if json.Unmarshal([]byte(out), &raw) == nil {
-			var types []string
-			for _, r := range raw {
-				if r.Type != "" {
-					types = append(types, r.Type)
-				}
-			}
-			return types
-		}
-		var lines []string
-		_ = json.Unmarshal([]byte(out), &lines)
-		return lines
-	}
 	var types []string
 	for line := range strings.SplitSeq(out, "\n") {
 		line = strings.TrimSpace(line)
@@ -2242,11 +2225,6 @@ func parsePRQuery(out string) prInfo {
 			MergeSHA:     raw.SHA,
 			URL:          raw.URL,
 		}
-	}
-	// gh -q string form used by the script
-	switch strings.TrimSpace(out) {
-	case "merged", "queued", "auto-merge":
-		return prInfo{State: strings.ToUpper(out)}
 	}
 	return prInfo{}
 }

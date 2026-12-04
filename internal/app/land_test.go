@@ -119,11 +119,6 @@ func TestLandRuleDetection(t *testing.T) {
 	if !need || !mq {
 		t.Errorf("line types need=%v mq=%v; want both true", need, mq)
 	}
-	types = parseRuleTypes(`[{"type":"pull_request"},{"type":"required_status_checks"}]`)
-	need, mq = rulesNeedPR(types)
-	if !need || mq {
-		t.Errorf("json types need=%v mq=%v; want need true mq false", need, mq)
-	}
 	need, mq = rulesNeedPR(parseRuleTypes("required_signatures\n"))
 	if need || mq {
 		t.Errorf("unrelated types need=%v mq=%v; want both false", need, mq)
@@ -1659,9 +1654,6 @@ func TestParsePRQueryJSON(t *testing.T) {
 	}
 	if info := parsePRQuery(`{"url":"u"}`); info != (prInfo{}) {
 		t.Errorf("stateless json = %+v; want empty", info)
-	}
-	if info := parsePRQuery(" merged \n"); info.State != "MERGED" {
-		t.Errorf("string form = %+v", info)
 	}
 }
 

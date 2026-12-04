@@ -381,3 +381,8 @@ func TestRestoreKeepsSiblingStagedBeforeIndexLock(t *testing.T) {
 		t.Errorf("staged after rollback = %q; want the sibling's c.txt kept staged", got)
 	}
 }
+
+// openFilePlan plans a file against HEAD.
+func openFilePlan(ctx context.Context, repo *gitx.Repo, root, path string) (*filePlan, error) {
+	return openFilePlanFrom(ctx, repo, root, path, "HEAD")
+}

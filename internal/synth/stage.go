@@ -591,16 +591,12 @@ func isOrdinalAnchor(anchor string) bool {
 	return ok
 }
 
-// openFilePlan performs every pure read a file's anchors need before any
+// openFilePlanFrom performs every pure read a file's anchors need before any
 // of them can be classified: the gitignore/special-path refusal checks,
-// language lookup, HEAD and worktree content, and (when the worktree has
-// the file) its declaration order for nearest-sibling insertion.
-func openFilePlan(ctx context.Context, repo *gitx.Repo, root, path string) (*filePlan, error) {
-	return openFilePlanFrom(ctx, repo, root, path, "HEAD")
-}
-
-// openFilePlanFrom is openFilePlan with the blob symbols are spliced into read
-// from base: a revision, or "" for the index's stage-0 entry.
+// language lookup, the base blob and worktree content, and (when the worktree
+// has the file) its declaration order for nearest-sibling insertion. The
+// blob symbols are spliced into is read from base: a revision, or "" for the
+// index's stage-0 entry.
 func openFilePlanFrom(ctx context.Context, repo *gitx.Repo, root, path, base string) (*filePlan, error) {
 	if err := checkGitignoreRefusal(ctx, repo, path); err != nil {
 		return nil, err
