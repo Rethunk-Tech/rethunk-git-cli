@@ -1371,15 +1371,19 @@ func landByRules(repo, def string, d landDeps, opts landPushOpts) landResult {
 		res.Lines = []string{summaryRed(repo, err.Error())}
 		return res
 	}
-	pushOut, err := pushRetryingDrop(d, repo, "push", "--recurse-submodules=check", "-u", remote, br)
+	// The remote copy carries the PR; the local ref and its remote-tracking
+	// ref only fed the push.
+	defer func() {
+		_, _ = d.git.run(repo, "branch", "-D", br)
+		_, _ = d.git.run(repo, "update-ref", "-d", "refs/remotes/"+remote+"/"+br)
+	}()
+	pushOut, err := pushRetryingDrop(d, repo, "push", "--recurse-submodules=check", remote, br)
 	if err != nil {
 		dropSettingsOnHint(d.gh, slug, pushOut)
 		res.Kind = landRed
 		res.Lines = []string{summaryRed(repo, pushOut)}
 		return res
 	}
-	// The remote copy carries the PR; the local ref only fed the push.
-	defer func() { _, _ = d.git.run(repo, "branch", "-D", br) }()
 	url, err := d.gh.createPR(repo, br, subj)
 	if err != nil {
 		dropSettingsOnHint(d.gh, slug, err.Error())

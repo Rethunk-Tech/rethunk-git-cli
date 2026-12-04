@@ -484,6 +484,28 @@ func TestLandPRViaRules(t *testing.T) {
 	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "--abbrev-ref", "HEAD")); got != "main" {
 		t.Errorf("HEAD = %q; want main after reset --keep", got)
 	}
+	if refs := gitOut(t, dir, "for-each-ref", "--format=%(refname)", "refs/heads/land", "refs/remotes/*/land"); strings.TrimSpace(refs) != "" {
+		t.Errorf("land refs left behind: %q", refs)
+	}
+}
+
+// A failed PR-route push must still remove the local land/ branch.
+func TestLandPRViaRules_FailedPushRemovesBranch(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	gitOut(t, dir, "remote", "set-url", "origin", "git@github.com:acme/demo.git")
+	gitOut(t, dir, "remote", "set-url", "--push", "origin", filepath.Join(t.TempDir(), "missing.git"))
+	gittest.Write(t, dir, "ahead.txt", "x\n")
+	gittest.Commit(t.Context(), t, dir, "ahead")
+	d := testLandDeps(t)
+	d.gh = &fakeGH{rules: []string{"pull_request"}, squash: true}
+	d.clock = &fakeClock{now: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
+	if code := landRepos(t.Context(), []string{dir}, false, false, false, d); code != exitcode.LandRed {
+		t.Fatalf("code = %v; want LandRed", code)
+	}
+	if refs := gitOut(t, dir, "for-each-ref", "--format=%(refname)", "refs/heads/land"); strings.TrimSpace(refs) != "" {
+		t.Errorf("land branch left behind: %q", refs)
+	}
 }
 
 func TestLandHelp(t *testing.T) {
