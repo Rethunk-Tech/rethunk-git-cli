@@ -56,13 +56,26 @@ type Repo struct {
 // hanging a non-interactive caller forever. A caller-supplied value is
 // always respected.
 func New(dir string) *Repo {
+	return &Repo{root: dir, env: childEnv()}
+}
+
+func childEnv() []string {
 	env := os.Environ()
 	if _, isSet := os.LookupEnv("GIT_TERMINAL_PROMPT"); !isSet {
 		if !term.IsTerminal(int(os.Stdin.Fd())) {
 			env = append(env, "GIT_TERMINAL_PROMPT=0")
 		}
 	}
-	return &Repo{root: dir, env: env}
+	return env
+}
+
+// Command builds a git invocation (no -C: the caller sets Dir) with New's
+// environment and the fsmonitor override, for callers that need git's
+// combined output or a process they manage themselves, such as land.
+func Command(ctx context.Context, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "git", append(slices.Clone(NoFsmonitor), args...)...) //nolint:gosec // argv is constructed by rgit, never a shell string
+	cmd.Env = childEnv()
+	return cmd
 }
 
 // Reroot returns a Repo pointed at a different directory, reusing r's

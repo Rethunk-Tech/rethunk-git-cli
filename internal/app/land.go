@@ -166,7 +166,7 @@ type execGit struct {
 
 func (g execGit) run(dir string, args ...string) (string, error) {
 	setLandStep(g.step, "git")
-	cmd := exec.CommandContext(orBackground(g.ctx), "git", append(slices.Clone(gitx.NoFsmonitor), args...)...) //nolint:gosec // git argv is constructed by rgit, never a shell string
+	cmd := gitx.Command(orBackground(g.ctx), args...)
 	if dir != "" {
 		cmd.Dir = dir
 	}
@@ -189,7 +189,7 @@ func orBackground(ctx context.Context) context.Context {
 }
 
 func hasPrePushHook(ctx context.Context, dir string) bool {
-	out, err := exec.CommandContext(ctx, "git", append(slices.Clone(gitx.NoFsmonitor), "-C", dir, "rev-parse", "--path-format=absolute", "--git-path", "hooks/pre-push")...).Output() //nolint:gosec // fixed argv
+	out, err := gitx.Command(ctx, "-C", dir, "rev-parse", "--path-format=absolute", "--git-path", "hooks/pre-push").Output()
 	if err != nil {
 		return false
 	}

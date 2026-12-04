@@ -3966,3 +3966,34 @@ func TestLandRepos_InterruptKeepsPushedLines(t *testing.T) {
 		t.Errorf("stdout = %q; want the first repo's pushed line", stdout.String())
 	}
 }
+
+// Land's own git calls (fetch, pull, push, the hook probe) must not prompt for
+// credentials when stdin is not a terminal.
+func TestExecGit_DisablesCredentialPrompt(t *testing.T) {
+	t.Setenv("GIT_TERMINAL_PROMPT", "")
+	if err := os.Unsetenv("GIT_TERMINAL_PROMPT"); err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(t.TempDir(), "env.log")
+	t.Setenv("PATH", gittest.GitShim(t, `printf '%s\n' "${GIT_TERMINAL_PROMPT-unset}" >> '`+log+`'`))
+	dir, _ := repoWithOrigin(t)
+	if _, err := (execGit{}).run(dir, "fetch", "-q", "origin"); err != nil {
+		t.Fatal(err)
+	}
+	hasPrePushHook(t.Context(), dir)
+	raw, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Fields(string(raw))
+	// repoWithOrigin's own setup calls run before the shim could be told apart,
+	// so only the last two (fetch and the hook probe) are land's.
+	if len(lines) < 2 {
+		t.Fatalf("shim saw %v", lines)
+	}
+	for _, v := range lines[len(lines)-2:] {
+		if v != "0" {
+			t.Errorf("land's git saw GIT_TERMINAL_PROMPT=%q; want 0 (all: %v)", v, lines)
+		}
+	}
+}
