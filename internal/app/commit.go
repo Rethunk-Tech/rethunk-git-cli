@@ -305,18 +305,13 @@ func runCommit(ctx context.Context, dir string, args []string, stdout, stderr io
 	return emitLeft(ctx, repo, stdout, stderr, r.leftMode(), jsonSHA, targetResults)
 }
 
-// symbolOnlyPaths is the set of files committed by symbol and never also
-// named whole.
+// symbolOnlyPaths is the set of files committed by symbol; a file also named
+// whole is refused earlier by pathAnchorContradiction.
 func symbolOnlyPaths(results []synth.TargetResult) map[string]bool {
 	paths := map[string]bool{}
 	for _, tr := range results {
 		if tr.Target.Symbol.Anchor != "" {
 			paths[tr.Target.Symbol.Path] = true
-		}
-	}
-	for _, tr := range results {
-		if tr.Target.Symbol.Anchor == "" {
-			delete(paths, tr.Target.Pathspec)
 		}
 	}
 	return paths
