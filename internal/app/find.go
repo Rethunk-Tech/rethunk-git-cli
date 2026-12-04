@@ -375,18 +375,8 @@ func (h *findHit) loadBody(ctx context.Context) {
 }
 
 func readFindSource(ctx context.Context, root string, repo *gitx.Repo, path string) ([]byte, bool) {
-	src, err := readWorktreeFile(root, path)
-	if err == nil {
-		return src, true
-	}
-	if !os.IsNotExist(err) {
-		return nil, false
-	}
-	blob, exists, err := repo.CatFile(ctx, "HEAD", path)
-	if err != nil || !exists {
-		return nil, false
-	}
-	return blob, true
+	src, _, exists, err := readWorktreeOrHEAD(ctx, repo, root, path)
+	return src, err == nil && exists
 }
 
 func findHitsInFile(ctx context.Context, root string, repo *gitx.Repo, ignoreCase bool, path, query string) []findHit {

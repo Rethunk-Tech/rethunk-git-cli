@@ -10,7 +10,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 
 	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/exitcode"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/gitx"
@@ -59,21 +58,14 @@ func blameSource(followRename bool, headOnly *bool) anchorSourceFunc {
 			}
 			return src, detail, ok, err
 		}
-		src, err := readWorktreeFile(root, file)
-		if err == nil {
-			return src, "", true, nil
-		}
-		if !os.IsNotExist(err) {
-			return nil, "", false, err
-		}
-		src, exists, err := repo.CatFile(ctx, "HEAD", file)
+		src, fromHEAD, exists, err := readWorktreeOrHEAD(ctx, repo, root, file)
 		if err != nil {
 			return nil, "", false, err
 		}
 		if !exists {
 			return nil, "no longer exists in the worktree", false, nil
 		}
-		*headOnly = true
+		*headOnly = fromHEAD
 		return src, "", true, nil
 	}
 }

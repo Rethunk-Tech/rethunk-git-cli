@@ -10,7 +10,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 
 	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/exitcode"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/gitx"
@@ -169,14 +168,7 @@ func showSource(source string) anchorSourceFunc {
 			}
 			return blob, "", true, nil
 		}
-		blob, err := readWorktreeFile(root, file)
-		if err == nil {
-			return blob, "", true, nil
-		}
-		if !os.IsNotExist(err) {
-			return nil, "", false, err
-		}
-		blob, exists, err := repo.CatFile(ctx, "HEAD", file)
+		blob, _, exists, err := readWorktreeOrHEAD(ctx, repo, root, file)
 		if err != nil {
 			return nil, "", false, err
 		}

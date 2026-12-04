@@ -121,6 +121,23 @@ func readWorktreeFile(rootDir, path string) ([]byte, error) {
 	return util.ReadFileInRoot(rootDir, path)
 }
 
+// readWorktreeOrHEAD reads path from the worktree, falling back to HEAD's blob
+// when the worktree file is gone. exists is false when neither holds it.
+func readWorktreeOrHEAD(ctx context.Context, repo *gitx.Repo, root, path string) (src []byte, fromHEAD, exists bool, err error) {
+	src, err = readWorktreeFile(root, path)
+	if err == nil {
+		return src, false, true, nil
+	}
+	if !os.IsNotExist(err) {
+		return nil, false, false, err
+	}
+	src, exists, err = repo.CatFile(ctx, "HEAD", path)
+	if err != nil || !exists {
+		return nil, false, false, err
+	}
+	return src, true, true, nil
+}
+
 // newTargetFlagSet builds the flag set both subcommands start from: git's
 // own interspersed parsing (git accepts flags after positionals, and stdlib
 // flag does not), errors reported by us rather than by pflag's usage

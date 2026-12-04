@@ -308,23 +308,17 @@ func symbolLines(ctx context.Context, root, prefix string, repo *gitx.Repo, igno
 		return nil, exitcode.InvalidUsage
 	}
 
-	src, err := readWorktreeFile(root, path)
-	var headSrc []byte
-	headExists := false
+	src, headExists, exists, err := readWorktreeOrHEAD(ctx, repo, root, path)
+	if err == nil && !exists {
+		err = os.ErrNotExist
+	}
 	if err != nil {
-		if os.IsNotExist(err) {
-			worktreeErr := err
-			headSrc, headExists, err = repo.CatFile(ctx, "HEAD", path)
-			if err == nil && headExists {
-				src = headSrc
-			} else if err == nil {
-				err = worktreeErr
-			}
-		}
-		if err != nil || !headExists {
-			fmt.Fprintf(stderr, "rgit: cannot read %q: %v\n", positional, err)
-			return nil, exitcode.GitFailure
-		}
+		fmt.Fprintf(stderr, "rgit: cannot read %q: %v\n", positional, err)
+		return nil, exitcode.GitFailure
+	}
+	var headSrc []byte
+	if headExists {
+		headSrc = src
 	}
 
 	if util.LooksBinary(src) {
