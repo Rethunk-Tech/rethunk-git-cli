@@ -378,6 +378,14 @@ func TestResolvePrefix(t *testing.T) {
 		qt.Assert(t, qt.Equals(got, "/custom/prefix"))
 	})
 
+	t.Run("relative flag becomes absolute", func(t *testing.T) {
+		t.Parallel()
+		got, err := resolvePrefix("bin")
+		qt.Assert(t, qt.IsNil(err))
+		qt.Assert(t, qt.IsTrue(filepath.IsAbs(got)))
+		qt.Assert(t, qt.Equals(filepath.Base(got), "bin"))
+	})
+
 	t.Run("empty flag uses go env GOBIN", func(t *testing.T) {
 		t.Parallel()
 		got, err := resolvePrefix("")

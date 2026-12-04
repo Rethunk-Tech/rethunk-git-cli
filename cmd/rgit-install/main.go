@@ -697,7 +697,7 @@ func cgoCFlagsWithHash(dir string, env []string, hash string) string {
 }
 
 // sqlCSRCContentHash hashes every file under pkgDir/csrc, in path order, so
-// buildBinary can fold the result into CGO_CFLAGS. See buildBinary for why
+// runInstall can fold the result into CGO_CFLAGS. See runInstall for why
 // this exists rather than relying on Go's ordinary dependency tracking.
 func sqlCSRCContentHash(pkgDir string) (result string, err error) {
 	csrc := filepath.Join(pkgDir, "csrc")
@@ -750,7 +750,8 @@ func sqlCSRCContentHash(pkgDir string) (result string, err error) {
 // $(go env GOPATH)/bin. -prefix overrides both.
 func resolvePrefix(flagPrefix string) (string, error) {
 	if flagPrefix != "" {
-		return flagPrefix, nil
+		// cmd/go refuses a relative GOBIN.
+		return filepath.Abs(flagPrefix)
 	}
 	if gobin := goEnv("GOBIN"); gobin != "" {
 		return gobin, nil
