@@ -1873,9 +1873,10 @@ func (r *Repo) LsFilesTracked(ctx context.Context, extra ...string) ([]string, e
 
 // LiteralPathspec returns spec as ":(literal)"+spec when it holds glob
 // characters yet names a path that exists in the worktree, the index or HEAD, so
-// app/[id]/page.tsx is not also read as a pattern over its siblings. Any
+// app/[id]/page.tsx is not also read as a pattern over its siblings. A path
+// that exists only in one of revs (a range's endpoints) counts too. Any
 // other spec (magic, no glob characters, a real pattern) comes back as given.
-func (r *Repo) LiteralPathspec(ctx context.Context, spec string) string {
+func (r *Repo) LiteralPathspec(ctx context.Context, spec string, revs ...string) string {
 	if strings.HasPrefix(spec, ":") || !strings.ContainsAny(spec, "*?[\\") {
 		return spec
 	}
@@ -1885,8 +1886,10 @@ func (r *Repo) LiteralPathspec(ctx context.Context, spec string) string {
 	if tracked, err := r.LsFilesTracked(ctx, "--", ":(literal)"+spec); err == nil && len(tracked) > 0 {
 		return ":(literal)" + spec
 	}
-	if res, err := r.run(ctx, nil, "cat-file", "-e", "HEAD:"+spec); err == nil && res.ExitCode == 0 {
-		return ":(literal)" + spec
+	for _, rev := range append([]string{"HEAD"}, revs...) {
+		if res, err := r.run(ctx, nil, "cat-file", "-e", rev+":"+spec); err == nil && res.ExitCode == 0 {
+			return ":(literal)" + spec
+		}
 	}
 	return spec
 }

@@ -50,7 +50,7 @@ func Run(ctx context.Context, repo *gitx.Repo, root string, opts Options) (*Repo
 	// only the git-level pathspec is skipped here.
 	var pathspecs []string
 	if len(opts.RevPaths) != 2 {
-		pathspecs = effectivePathspecs(ctx, repo, opts)
+		pathspecs = effectivePathspecs(ctx, repo, opts, scope)
 	}
 
 	entries, err := repo.DiffNumstat(ctx, withPathspecs(scope.NumstatArgs, pathspecs)...)
@@ -456,7 +456,13 @@ func filterPaths(paths []string, keep []bool) []string {
 // effectivePathspecs unions --file/bare-pathspec targets with --sym/bare-
 // anchor targets' own files, so the git-level query only ever has to look
 // at files that could possibly appear in the filtered output.
-func effectivePathspecs(ctx context.Context, repo *gitx.Repo, opts Options) []string {
+func effectivePathspecs(ctx context.Context, repo *gitx.Repo, opts Options, scope Scope) []string {
+	var revs []string
+	for _, side := range []contentSide{scope.Old, scope.New} {
+		if side.kind == sideRev {
+			revs = append(revs, side.rev)
+		}
+	}
 	seen := map[string]bool{}
 	var out []string
 	add := func(p string) {
@@ -467,7 +473,7 @@ func effectivePathspecs(ctx context.Context, repo *gitx.Repo, opts Options) []st
 		out = append(out, p)
 	}
 	for _, f := range opts.Files {
-		add(repo.LiteralPathspec(ctx, f))
+		add(repo.LiteralPathspec(ctx, f, revs...))
 	}
 	for _, s := range opts.Syms {
 		add(s.File)
