@@ -1871,13 +1871,30 @@ func (r *Repo) LsFilesTracked(ctx context.Context, extra ...string) ([]string, e
 	return SplitNUL(out), nil
 }
 
+// LiteralPathspec returns spec as ":(literal)"+spec when it holds glob
+// characters yet names a path that exists in the worktree or the index, so
+// app/[id]/page.tsx is not also read as a pattern over its siblings. Any
+// other spec (magic, no glob characters, a real pattern) comes back as given.
+func (r *Repo) LiteralPathspec(ctx context.Context, spec string) string {
+	if strings.HasPrefix(spec, ":") || !strings.ContainsAny(spec, "*?[\\") {
+		return spec
+	}
+	if _, err := os.Lstat(filepath.Join(r.root, spec)); err == nil {
+		return ":(literal)" + spec
+	}
+	if tracked, err := r.LsFilesTracked(ctx, "--", ":(literal)"+spec); err == nil && len(tracked) > 0 {
+		return ":(literal)" + spec
+	}
+	return spec
+}
+
 // LsFilesTrackedAndOthers lists the files `git add <pathspec>` would stage:
 // the tracked entries the pathspec selects plus the untracked,
 // non-ignored ones, which is the pair `git add` itself expands. It exists
 // so a caller can tell whether a pathspec reaches a given file without
 // reimplementing git's pathspec matching.
 func (r *Repo) LsFilesTrackedAndOthers(ctx context.Context, pathspec string) ([]string, error) {
-	out, err := r.checked(ctx, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", pathspec)
+	out, err := r.checked(ctx, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", r.LiteralPathspec(ctx, pathspec))
 	if err != nil {
 		return nil, err
 	}

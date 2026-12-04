@@ -1545,3 +1545,50 @@ func TestRun_CommitStageOnlyRefusals(t *testing.T) {
 	}
 	qt.Assert(t, qt.Equals(strings.TrimSpace(gitOut(t, dir, "diff", "--cached", "--name-only")), ""))
 }
+
+// bracketRepo commits app/[id]/page.py beside siblings app/i and app/d that a
+// glob reading of "[id]" would also match.
+func bracketRepo(t *testing.T) string {
+	t.Helper()
+	dir := tempRepo(t)
+	for _, p := range []string{"app/[id]/page.py", "app/i/page.py", "app/d/page.py"} {
+		writeAppFile(t, dir, p, "def A():\n    return 1\n")
+	}
+	gittest.Commit(t.Context(), t, dir, "chore: fixture")
+	return dir
+}
+
+func TestRun_CommitBracketPathUnchangedIsNotAGlob(t *testing.T) {
+	t.Parallel()
+	dir := bracketRepo(t)
+	writeAppFile(t, dir, "app/d/page.py", "def A():\n    return 2\n")
+
+	_, stderr, code := runApp(t, "-C", dir, "commit", "--dry-run", "--porcelain", "-m", "chore: none", "app/[id]/page.py")
+	qt.Assert(t, qt.Equals(code, exitcode.NothingToCommit), qt.Commentf("%s", stderr))
+
+	stdout, stderr, code := runApp(t, "-C", dir, "commit", "--dry-run", "--porcelain", "-m", "chore: none", "app/[id]/page.py", "app/d/page.py")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	qt.Assert(t, qt.IsFalse(strings.Contains(stdout, "[id]")), qt.Commentf("%s", stdout))
+}
+
+func TestRun_CommitBracketPathDeletedStaysLiteral(t *testing.T) {
+	t.Parallel()
+	dir := bracketRepo(t)
+	writeAppFile(t, dir, "app/i/page.py", "def A():\n    return 2\n")
+	qt.Assert(t, qt.IsNil(os.Remove(filepath.Join(dir, "app/[id]/page.py"))))
+
+	_, stderr, code := runApp(t, "-C", dir, "commit", "-m", "chore: del", "app/[id]/page.py")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	files := gittest.Git(t.Context(), t, dir, "show", "--name-only", "--format=", "HEAD")
+	qt.Assert(t, qt.Equals(strings.TrimSpace(files), "app/[id]/page.py"))
+}
+
+func TestRun_CommitBracketPathBesideAnchorInSibling(t *testing.T) {
+	t.Parallel()
+	dir := bracketRepo(t)
+	writeAppFile(t, dir, "app/[id]/page.py", "def A():\n    return 3\n")
+	writeAppFile(t, dir, "app/i/page.py", "def A():\n    return 2\n")
+
+	_, stderr, code := runApp(t, "-C", dir, "commit", "--dry-run", "-m", "chore: both", "app/[id]/page.py", "app/i/page.py:A")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+}

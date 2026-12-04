@@ -320,14 +320,11 @@ func (p *Plan) planPathspec(ctx context.Context, repo *gitx.Repo, root string, t
 	literal := isLiteralFile(root, t.Pathspec)
 	// An existing path is literal whatever characters it holds: the magic keeps
 	// app/[id]/page.tsx from also reading as a glob over app/i and app/d.
-	gitSpec := t.Pathspec
-	if literal && strings.ContainsAny(gitSpec, "*?[\\") {
-		gitSpec = ":(literal)" + gitSpec
-	}
+	gitSpec := repo.LiteralPathspec(ctx, t.Pathspec)
 	if literal {
 		p.pathspecs = append(p.pathspecs, gitSpec)
 	} else {
-		p.trackedSpecs = append(p.trackedSpecs, t.Pathspec)
+		p.trackedSpecs = append(p.trackedSpecs, gitSpec)
 	}
 
 	// A literal path or directory that exists but changes nothing is
@@ -341,7 +338,7 @@ func (p *Plan) planPathspec(ctx context.Context, repo *gitx.Repo, root string, t
 	// change down this way, and the two are supposed to agree.
 	files, warnings := pathspecFileCounts(ctx, repo, root, gitSpec, literal)
 	p.CountingWarnings = append(p.CountingWarnings, warnings...)
-	if len(files) == 0 && len(warnings) == 0 && !strings.HasPrefix(t.Pathspec, ":") && !strings.ContainsAny(t.Pathspec, "*?[\\") {
+	if len(files) == 0 && len(warnings) == 0 && !strings.HasPrefix(t.Pathspec, ":") && (gitSpec != t.Pathspec || !strings.ContainsAny(t.Pathspec, "*?[\\")) {
 		// Skip-worktree and assume-unchanged entries hide edits from the counts; git add answers for them.
 		skip, assume, _, berr := repo.IndexWorktreeBits(ctx, t.Pathspec)
 		if berr != nil {
@@ -356,7 +353,7 @@ func (p *Plan) planPathspec(ctx context.Context, repo *gitx.Repo, root string, t
 			p.Results = append(p.Results, TargetResult{Target: t, Outcome: Unchanged, Path: t.Pathspec})
 			return nil
 		}
-		tracked, err := repo.LsFilesTracked(ctx, "--", t.Pathspec)
+		tracked, err := repo.LsFilesTracked(ctx, "--", gitSpec)
 		if err != nil {
 			return err
 		}
@@ -782,7 +779,11 @@ func (p *Plan) StageInto(ctx context.Context, repo *gitx.Repo, root string, inde
 			return err
 		}
 		if len(staged) > 0 {
-			if err := index.Add(ctx, staged...); err != nil {
+			literals := make([]string, len(staged))
+			for i, path := range staged {
+				literals[i] = ":(literal)" + path
+			}
+			if err := index.Add(ctx, literals...); err != nil {
 				return err
 			}
 		}
