@@ -674,6 +674,7 @@ func landRepos(ctx context.Context, repos []string, wait, asJSON, install bool, 
 
 func finishLandRepos(ctx context.Context, results []landResult, wait, asJSON, install, red, caughtUpFail, blocked, notEnqueued bool, d landDeps) exitcode.Code {
 	if d.cancelled() {
+		printLandResults(results, asJSON, d)
 		return exitcode.Interrupted
 	}
 
@@ -698,10 +699,22 @@ func finishLandRepos(ctx context.Context, results []landResult, wait, asJSON, in
 		}
 	}
 
+	printLandResults(results, asJSON, d)
 	if d.cancelled() {
 		return exitcode.Interrupted
 	}
 
+	instFail := false
+	if install {
+		instFail = installPushedRepos(ctx, results, d)
+	}
+
+	return landExit(red, instFail || caughtUpFail, blocked, notEnqueued)
+}
+
+// printLandResults writes every gathered result, so a repo already pushed is
+// recorded even when a signal ends the run.
+func printLandResults(results []landResult, asJSON bool, d landDeps) {
 	if asJSON {
 		enc := json.NewEncoder(d.stdout)
 		_ = enc.Encode(landJSON{Repos: jsonResults(results)})
@@ -722,13 +735,6 @@ func finishLandRepos(ctx context.Context, results []landResult, wait, asJSON, in
 			}
 		}
 	}
-
-	instFail := false
-	if install {
-		instFail = installPushedRepos(ctx, results, d)
-	}
-
-	return landExit(red, instFail || caughtUpFail, blocked, notEnqueued)
 }
 
 func landExit(red, installFailed, blocked, notEnqueued bool) exitcode.Code {

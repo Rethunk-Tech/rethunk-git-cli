@@ -3931,3 +3931,38 @@ func TestPassOf(t *testing.T) {
 		}
 	}
 }
+
+// An interrupt during a later repo must still print the repos already pushed:
+// the pushed line is what the caller records and watches CI from.
+func TestLandRepos_InterruptKeepsPushedLines(t *testing.T) {
+	a, _ := repoWithOrigin(t)
+	b, _ := repoWithOrigin(t)
+	for _, r := range []string{a, b} {
+		gittest.Write(t, r, "ahead.txt", "x\n")
+		gittest.Commit(t.Context(), t, r, "ahead")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	var stdout, stderr strings.Builder
+	d := defaultLandDeps(ctx, &stdout, &stderr)
+	cache := t.TempDir()
+	d.cacheHome = func() string { return cache }
+	d.passed = func(string, string) bool { return false }
+	d.gh = &fakeGH{}
+	d.clock = &fakeClock{now: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
+	n := 0
+	d.gate = func(string, bool) (string, error) {
+		n++
+		if n == 2 {
+			cancel()
+			return "", context.Canceled
+		}
+		return "", nil
+	}
+	code := landSignalExit(landRepos(ctx, []string{a, b}, false, false, false, d), d)
+	if code != exitcode.Interrupted {
+		t.Fatalf("code = %v; want Interrupted", code)
+	}
+	if !strings.Contains(stdout.String(), "pushed ") {
+		t.Errorf("stdout = %q; want the first repo's pushed line", stdout.String())
+	}
+}
