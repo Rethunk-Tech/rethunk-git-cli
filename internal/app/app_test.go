@@ -1592,3 +1592,28 @@ func TestRun_CommitBracketPathBesideAnchorInSibling(t *testing.T) {
 	_, stderr, code := runApp(t, "-C", dir, "commit", "--dry-run", "-m", "chore: both", "app/[id]/page.py", "app/i/page.py:A")
 	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
 }
+
+func TestRun_CommitBracketPathStagedDeletionStaysLiteral(t *testing.T) {
+	t.Parallel()
+	dir := bracketRepo(t)
+	writeAppFile(t, dir, "app/i/page.py", "def A():\n    return 2\n")
+	writeAppFile(t, dir, "app/d/page.py", "def A():\n    return 2\n")
+	gittest.Git(t.Context(), t, dir, "rm", "-q", ":(literal)app/[id]/page.py")
+
+	_, stderr, code := runApp(t, "-C", dir, "commit", "-m", "chore: rm", "app/[id]/page.py")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	files := gittest.Git(t.Context(), t, dir, "show", "--name-only", "--format=", "HEAD")
+	qt.Assert(t, qt.Equals(strings.TrimSpace(files), "app/[id]/page.py"))
+}
+
+func TestRun_CommitBracketPathRenamedAwayStaysLiteral(t *testing.T) {
+	t.Parallel()
+	dir := bracketRepo(t)
+	writeAppFile(t, dir, "app/i/page.py", "def A():\n    return 2\n")
+	gittest.Git(t.Context(), t, dir, "mv", "app/[id]/page.py", "app/new.py")
+
+	_, stderr, code := runApp(t, "-C", dir, "commit", "-m", "chore: mv", "app/[id]/page.py", "app/new.py")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	files := gittest.Git(t.Context(), t, dir, "show", "--name-only", "--format=", "--no-renames", "HEAD")
+	qt.Assert(t, qt.Equals(strings.TrimSpace(files), "app/[id]/page.py\napp/new.py"))
+}
