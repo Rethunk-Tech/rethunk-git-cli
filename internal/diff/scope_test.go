@@ -352,6 +352,18 @@ func TestExtractRangeToken_DetectsRangeNotAPath(t *testing.T) {
 			t.Errorf("rest = %v; want ../shared/util.go left untouched", rest)
 		}
 	})
+
+	t.Run("an existing ../path:SYMBOL is an anchor, not a range", func(t *testing.T) {
+		t.Parallel()
+		dir, repo := gittest.New(ctx, t)
+		gittest.Write(t, dir, "shared/util.go", "package shared\n")
+		subChecker := &cli.GitPathChecker{Root: dir, Prefix: "sub", Repo: repo}
+
+		token, rest, err := ExtractRangeToken(ctx, []string{"../shared/util.go:Foo"}, subChecker)
+		if err != nil || token != "" || len(rest) != 1 {
+			t.Errorf("ExtractRangeToken = %q, %v, %v; want no token and the arg left in rest", token, rest, err)
+		}
+	})
 }
 
 func TestPrefetchBlobs_IndexSideListsUnmergedOnce(t *testing.T) {

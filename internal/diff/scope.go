@@ -397,6 +397,20 @@ func resolveRangeScope(ctx context.Context, repo *gitx.Repo, rangeToken string) 
 	return Scope{Old: revSide(rangeToken), New: worktreeSide(), NumstatArgs: []string{rangeToken}}, nil
 }
 
+// anchorFileExists reports whether a is FILE:NAME for an existing FILE, with the
+// same last-colon-leftward walk as the classifier's anchor rule.
+func anchorFileExists(ctx context.Context, a string, paths *cli.GitPathChecker) (bool, error) {
+	for idx := strings.LastIndexByte(a, ':'); idx > 0; idx = strings.LastIndexByte(a[:idx], ':') {
+		if idx >= len(a)-1 {
+			continue
+		}
+		if ok, err := paths.ExistsInWorktreeOrHEAD(ctx, a[:idx]); err != nil || ok {
+			return ok, err
+		}
+	}
+	return false, nil
+}
+
 // ExtractRangeToken pulls a bare ".."/"..." shaped revision-range
 // positional out of args before cli.ClassifyArgs sees it: rule 3 verifies
 // via `git rev-parse --verify`, which names exactly one object and fails
@@ -431,6 +445,12 @@ func ExtractRangeToken(ctx context.Context, args []string, paths *cli.GitPathChe
 		exists, perr := paths.ExistsInWorktreeOrHEAD(ctx, a)
 		if perr != nil {
 			return "", nil, perr
+		}
+		if !exists {
+			exists, perr = anchorFileExists(ctx, a, paths)
+			if perr != nil {
+				return "", nil, perr
+			}
 		}
 		if exists {
 			continue
