@@ -1547,7 +1547,7 @@ func TestCommit_ClosedLSPSocketStillCommits(t *testing.T) {
 	gittest.Write(t, repo, "a.go", "package main\n\nfunc A() int { return 1 }\n")
 
 	sock := filepath.Join(t.TempDir(), "lsp.sock")
-	ln, err := net.Listen("unix", sock)
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", sock)
 	qt.Assert(t, qt.IsNil(err))
 	t.Cleanup(func() { _ = ln.Close() })
 	go func() {
