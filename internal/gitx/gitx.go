@@ -26,6 +26,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -1421,6 +1422,16 @@ if [ -x "$user" ]; then
 fi
 `
 
+// hookRunnable reports whether git would run the hook file. Windows has no
+// executable bit (os.Stat never reports one), and git for Windows runs any
+// regular hook file through its own sh.
+func hookRunnable(info os.FileInfo, goos string) bool {
+	if goos == "windows" {
+		return info.Mode().IsRegular()
+	}
+	return info.Mode()&0o111 != 0
+}
+
 // installGuardHooks writes onlyGuardHook into a private hooks directory and
 // wraps every other executable user hook so core.hooksPath does not skip them.
 func (o *OnlyIndex) installGuardHooks(ctx context.Context, repo *Repo) (hooksPath, userHooks string, err error) {
@@ -1442,7 +1453,7 @@ func (o *OnlyIndex) installGuardHooks(ctx context.Context, repo *Repo) (hooksPat
 			continue
 		}
 		// A wrapper, not a symlink: a hook that finds its siblings through $0 must see its real path.
-		if info, err := os.Stat(filepath.Join(userHooks, name)); err != nil || info.Mode()&0o111 == 0 {
+		if info, err := os.Stat(filepath.Join(userHooks, name)); err != nil || !hookRunnable(info, runtime.GOOS) {
 			continue
 		}
 		wrapper := "#!/bin/sh\nexec " + ShellQuote(filepath.Join(userHooks, name)) + " \"$@\"\n"

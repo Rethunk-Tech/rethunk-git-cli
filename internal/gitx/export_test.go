@@ -37,3 +37,6 @@ func (r *Repo) FinishOnlyCommit(ctx context.Context, opts CommitOptions) error {
 
 // ResetCommand exposes resetCommand to the external test package.
 var ResetCommand = resetCommand
+
+// HookRunnable exposes hookRunnable so a Linux test covers the Windows rule.
+var HookRunnable = hookRunnable

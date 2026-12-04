@@ -1427,3 +1427,40 @@ func TestNew_DisablesCredentialPromptWithoutTerminal(t *testing.T) {
 		})
 	}
 }
+
+// TestHookRunnable pins the per-platform rule behind --only's hook wrapping:
+// Windows has no exec bit, so every regular hook file counts there.
+func TestHookRunnable(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	plain := filepath.Join(dir, "pre-commit")
+	if err := os.WriteFile(plain, []byte("#!/bin/sh\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(dir, "commit-msg")
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o700); err != nil { //nolint:gosec // executable hook is the behavior under test
+		t.Fatal(err)
+	}
+	stat := func(p string) os.FileInfo {
+		info, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info
+	}
+	for _, tc := range []struct {
+		goos string
+		path string
+		want bool
+	}{
+		{"linux", plain, false},
+		{"linux", exe, true},
+		{"windows", plain, true},
+		{"windows", exe, true},
+		{"windows", dir, false},
+	} {
+		if got := gitx.HookRunnable(stat(tc.path), tc.goos); got != tc.want {
+			t.Errorf("HookRunnable(%s, %s) = %v; want %v", filepath.Base(tc.path), tc.goos, got, tc.want)
+		}
+	}
+}
