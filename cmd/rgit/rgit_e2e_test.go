@@ -1630,7 +1630,7 @@ func TestGitChildRunsWithDefaultSIGPIPE(t *testing.T) {
 	cmd.Dir = repo
 	o, err := cmd.CombinedOutput()
 	qt.Assert(t, qt.IsNil(err), qt.Commentf("%s", o))
-	b, err := os.ReadFile(out)
+	b, err := os.ReadFile(filepath.Clean(out))
 	qt.Assert(t, qt.IsNil(err))
 	mask, err := strconv.ParseUint(strings.TrimSpace(strings.TrimPrefix(string(b), "SigIgn:")), 16, 64)
 	qt.Assert(t, qt.IsNil(err))
