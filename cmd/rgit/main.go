@@ -30,7 +30,7 @@ func main() {
 	info, ok := debug.ReadBuildInfo()
 	resolved := resolveVersion(version, info, ok)
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGPIPE)
 	code := app.Run(ctx, resolved, os.Args[1:], os.Stdout, os.Stderr)
 	stop() // not deferred: os.Exit would skip it
 	os.Exit(int(code))
