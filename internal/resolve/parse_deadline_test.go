@@ -46,6 +46,29 @@ func TestParseSource_MalformedInputReturnsQuickly(t *testing.T) {
 		if errors.Is(err, errParseDeadline) {
 			t.Errorf("%s: parse ran to the deadline: %v", ext, err)
 		}
+		if ext != ".zsh" && err != nil {
+			t.Errorf("%s: masking the invalid byte should let the parse finish: %v", ext, err)
+		}
+	}
+}
+
+// A Latin-1 byte in a comment must not hide the declaration after it, and the
+// name comes from the original bytes.
+func TestParseSource_InvalidUTF8CommentKeepsDeclaration(t *testing.T) {
+	t.Parallel()
+	for _, ext := range []string{".tsx", ".jsx"} {
+		lang, ok := ForExtension(ext)
+		if !ok {
+			t.Fatalf("%s is not registered", ext)
+		}
+		f, err := Open(lang, []byte("// caf\xe9\nfunction Greet() {}\n"))
+		if err != nil {
+			t.Fatalf("%s: %v", ext, err)
+		}
+		if _, err := f.Resolve("Greet"); err != nil {
+			t.Errorf("%s: Greet did not resolve: %v", ext, err)
+		}
+		f.Close()
 	}
 }
 
