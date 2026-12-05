@@ -3963,3 +3963,37 @@ func TestLandRejectsWait(t *testing.T) {
 		t.Errorf("stderr = %q", stderr.String())
 	}
 }
+
+// A branch already descended from main must not be rebased: a plain rebase flattens its merge
+// commits and replays the conflict one of them had resolved.
+func TestLandBranchKeepsResolvedMergeOfDescendant(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	wt := filepath.Join(t.TempDir(), "wt")
+	gitOut(t, dir, "worktree", "add", "-b", "feat", wt)
+	gittest.Write(t, wt, "base.txt", "feat\n")
+	gitOut(t, wt, "commit", "-q", "-am", "feat")
+	gitOut(t, wt, "branch", "side", "main")
+	gitOut(t, wt, "checkout", "-q", "side")
+	gittest.Write(t, wt, "base.txt", "side\n")
+	gitOut(t, wt, "commit", "-q", "-am", "side")
+	gitOut(t, wt, "checkout", "-q", "feat")
+	merge := exec.Command("git", "merge", "--no-ff", "-q", "side")
+	merge.Dir = wt
+	if err := merge.Run(); err == nil {
+		t.Fatal("setup merge did not conflict")
+	}
+	gittest.Write(t, wt, "base.txt", "resolved\n")
+	gitOut(t, wt, "commit", "-q", "-a", "-m", "merge side")
+
+	d := testLandDeps(t)
+	var stdout, stderr strings.Builder
+	d.stdout, d.stderr = &stdout, &stderr
+	if code := runLandWith(t.Context(), dir, []string{"--branch", "feat"}, d); code != exitcode.Success {
+		t.Fatalf("code = %v stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "base.txt")) //nolint:gosec // fixture path under t.TempDir
+	if err != nil || string(got) != "resolved\n" {
+		t.Errorf("base.txt = %q (%v); want the merge's resolution", got, err)
+	}
+}

@@ -87,7 +87,7 @@ exits 1 with "origin moved; nothing pushed, re-run" on stderr ("origin moved
 during the gate" with --branch), so only verified commits are pushed.
 
 Control returns after the push or the merge/queue request. PRs not yet
-merged are watched by bosun (nomad-hud records the PR line).
+merged are not watched by land: it prints the PR line and returns.
 
 Flags:
   --repos DIR...  repositories to land (default: the current directory)
@@ -1511,13 +1511,28 @@ func prepareLandBranch(repoArg, branch, chainBase string, noPush bool, d landDep
 		return landBranchPrep{}, exitcode.GitFailure
 	}
 	defer unlock()
-	if _, err := d.git.run(wt, "rebase", base); err != nil {
+	if err := rebaseLandBranch(wt, base, d); err != nil {
 		files, _ := d.git.run(wt, "diff", "--name-only", "-z", "--diff-filter=U")
 		abortRebase(wt, d)
 		fmt.Fprintf(d.stderr, "conflict: hand to solver (worktree %s, files %s)\n", wt, strings.Join(gitx.SplitNUL([]byte(files)), ", "))
 		return landBranchPrep{}, exitcode.LandConflict
 	}
 	return prep, exitcode.Success
+}
+
+// rebaseLandBranch puts the branch on base. A branch already descended from base needs no rebase (a plain one
+// would flatten its merge commits and redo conflicts they resolved); a branch holding merges is rebased with
+// --rebase-merges so those resolutions survive.
+func rebaseLandBranch(wt, base string, d landDeps) error {
+	if _, err := d.git.run(wt, "merge-base", "--is-ancestor", base, "HEAD"); err == nil {
+		return nil
+	}
+	args := []string{"rebase"}
+	if n, err := d.git.run(wt, "rev-list", "--merges", "--count", base+"..HEAD"); err == nil && strings.TrimSpace(n) != "0" {
+		args = append(args, "--rebase-merges")
+	}
+	_, err := d.git.run(wt, append(args, base)...)
+	return err
 }
 
 // landBranches lands branches locally in order behind one gate. Each is rebased onto the one before, so the
