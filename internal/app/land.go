@@ -836,8 +836,13 @@ func installPushedRepos(ctx context.Context, results []landResult, d landDeps) b
 }
 
 func makefileName(dir string) string {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = root.Close() }()
 	for _, name := range []string{"GNUmakefile", "Makefile", "makefile"} {
-		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+		if _, err := root.Stat(name); err == nil {
 			return name
 		}
 	}
