@@ -17,7 +17,7 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/exitcode"
 )
 
-const usageLine = "usage: rgit [--version] [--json] [-C <path>] <diff|commit|show|blame|log|context|languages|doctor|completion|symbols|find|land> [flags] [target...]"
+const usageLine = "usage: rgit [--version] [--json] [-C <path>] <diff|commit|show|blame|log|context|languages|doctor|completion|symbols|find|land|release> [flags] [target...]"
 
 // tsOnlyNotice is what any command that runs the diff cross-check --
 // currently rgit diff, rgit commit, and rgit context -- prints when no live
@@ -49,6 +49,7 @@ Commands:
   symbols     List declared symbols in a worktree file
   find        Find symbols by name and print their code
   land        Gate, then push ahead commits, or open a PR when branch rules require it
+  release     Bump version sites, land, tag and push the tag, install
 
 Global flags:
   -C <path>    run as if rgit was started in <path> (before the command)
@@ -163,6 +164,8 @@ func Run(ctx context.Context, version string, args []string, stdout, stderr io.W
 		return runFind(ctx, dir, args[1:], stdout, stderr)
 	case "land":
 		return runLand(ctx, dir, args[1:], stdout, stderr)
+	case "release":
+		return runRelease(ctx, dir, args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "rgit: unknown command %q\n", args[0])
 		fmt.Fprintln(stderr, usageLine)
@@ -205,6 +208,8 @@ func runHelp(ctx context.Context, dir string, args []string, stdout, stderr io.W
 		return runFind(ctx, dir, helpArgs, stdout, stderr)
 	case "land":
 		return runLand(ctx, dir, helpArgs, stdout, stderr)
+	case "release":
+		return runRelease(ctx, dir, helpArgs, stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "rgit: unknown command %q\n", cmd)
 		fmt.Fprintln(stderr, usageLine)

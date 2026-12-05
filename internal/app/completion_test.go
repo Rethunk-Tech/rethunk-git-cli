@@ -151,6 +151,7 @@ func TestCompletionFlags_MatchLiveFlagSets(t *testing.T) {
 		{"symbols", runSymbolsHelpText(), rgitSymbolsFlags, []string{"-h", "--help"}},
 		{"find", runFindHelpText(), rgitFindFlags, []string{"-h", "--help"}},
 		{"land", runLandHelpText(), rgitLandFlags, []string{"-h", "--help"}},
+		{"release", runReleaseHelpText(), rgitReleaseFlags, []string{"-h", "--help"}},
 	}
 	pwshFlagVariables := map[string]string{
 		"diff":       "$rgitDiffFlags",
@@ -165,6 +166,7 @@ func TestCompletionFlags_MatchLiveFlagSets(t *testing.T) {
 		"symbols":    "$rgitSymbolsFlags",
 		"find":       "$rgitFindFlags",
 		"land":       "$rgitLandFlags",
+		"release":    "$rgitReleaseFlags",
 	}
 
 	for _, tt := range tests {
@@ -315,6 +317,12 @@ func runLandHelpText() string {
 	return stdout.String()
 }
 
+func runReleaseHelpText() string {
+	var stdout, stderr strings.Builder
+	runRelease(context.Background(), "", []string{"--help"}, &stdout, &stderr)
+	return stdout.String()
+}
+
 func TestHandWrittenHelpFullReferenceFooter(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -334,6 +342,7 @@ func TestHandWrittenHelpFullReferenceFooter(t *testing.T) {
 		{"symbols", runSymbolsHelpText(), true},
 		{"find", runFindHelpText(), true},
 		{"land", runLandHelpText(), true},
+		{"release", runReleaseHelpText(), true},
 	}
 
 	const footer = "Full reference: docs/USAGE.md"

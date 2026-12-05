@@ -4048,3 +4048,83 @@ func TestLandStreamEmitsRepoLinesThenFinalObject(t *testing.T) {
 		t.Errorf("--stream without --json: code = %v", code)
 	}
 }
+
+func releaseDeps(t *testing.T) (landDeps, *strings.Builder, *strings.Builder) {
+	t.Helper()
+	d := testLandDeps(t)
+	var stdout, stderr strings.Builder
+	d.stdout, d.stderr = &stdout, &stderr
+	return d, &stdout, &stderr
+}
+
+func TestReleaseBumpsPackageJSONAndPyproject(t *testing.T) {
+	t.Parallel()
+	dir, bare := repoWithOrigin(t)
+	gittest.Write(t, dir, "package.json", "{\n  \"name\": \"x\",\n  \"version\": \"1.2.3\"\n}\n")
+	gittest.Write(t, dir, "pyproject.toml", "[project]\nname = \"x\"\nversion = \"1.2.3\"\n[tool.other]\nversion = \"9\"\n")
+	gittest.Write(t, dir, "CHANGELOG.md", "# Changelog\n\n## [Unreleased]\n\n- thing\n")
+	gittest.Write(t, dir, "Makefile", ".PHONY: install\ninstall:\n\t@echo rel-bin\n")
+	gittest.Commit(t.Context(), t, dir, "add manifests")
+	gitOut(t, dir, "push", "origin", "HEAD")
+
+	d, stdout, stderr := releaseDeps(t)
+	if code := runReleaseWith(t.Context(), dir, []string{"v1.3.0"}, d); code != exitcode.Success {
+		t.Fatalf("code = %v stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	read := func(f string) string {
+		b, err := os.ReadFile(filepath.Join(dir, f)) //nolint:gosec // test fixture path
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	if got := read("package.json"); !strings.Contains(got, `"version": "1.3.0"`) {
+		t.Errorf("package.json = %q", got)
+	}
+	if got := read("pyproject.toml"); !strings.Contains(got, "version = \"1.3.0\"") || !strings.Contains(got, "version = \"9\"") {
+		t.Errorf("pyproject.toml = %q", got)
+	}
+	if got := read("CHANGELOG.md"); !strings.Contains(got, "## [Unreleased]\n\n## [1.3.0] - 2026-11-18\n") {
+		t.Errorf("CHANGELOG.md = %q", got)
+	}
+	if got := strings.TrimSpace(gitOut(t, bare, "log", "-1", "--format=%s", "main")); got != "chore(release): v1.3.0" {
+		t.Errorf("remote subject = %q", got)
+	}
+	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	if got := strings.TrimSpace(gitOut(t, bare, "rev-parse", "v1.3.0^{commit}")); got != head {
+		t.Errorf("remote tag at %s; want %s", got, head)
+	}
+	if got := strings.TrimSpace(gitOut(t, bare, "cat-file", "-t", "v1.3.0")); got != "tag" {
+		t.Errorf("tag type = %q; want annotated", got)
+	}
+	for _, want := range []string{"bumped package.json version", "bumped pyproject.toml version", ": tagged v1.3.0 at ", ": installed rel-bin"} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("stdout missing %q: %q", want, stdout)
+		}
+	}
+}
+
+func TestReleaseRefusesExistingTag(t *testing.T) {
+	t.Parallel()
+	for _, where := range []string{"local", "remote"} {
+		t.Run(where, func(t *testing.T) {
+			t.Parallel()
+			dir, bare := repoWithOrigin(t)
+			if where == "local" {
+				gitOut(t, dir, "tag", "v2.0.0")
+			} else {
+				gitOut(t, dir, "push", "origin", "HEAD:refs/tags/v2.0.0")
+			}
+			d, stdout, stderr := releaseDeps(t)
+			if code := runReleaseWith(t.Context(), dir, []string{"v2.0.0"}, d); code != exitcode.LandSkipped {
+				t.Fatalf("code = %v stdout=%q stderr=%q", code, stdout, stderr)
+			}
+			if !strings.Contains(stderr.String(), "refused: tag v2.0.0 exists") {
+				t.Errorf("stderr = %q", stderr)
+			}
+			if got := strings.TrimSpace(gitOut(t, bare, "log", "-1", "--format=%s", "main")); got == "chore(release): v2.0.0" {
+				t.Errorf("a refused release pushed a release commit")
+			}
+		})
+	}
+}

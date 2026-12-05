@@ -159,7 +159,7 @@ func TestRun_HelpCommandMatchesFlagHelp(t *testing.T) {
 	cwd := t.TempDir()
 	for _, cmd := range []string{
 		"diff", "commit", "show", "blame", "log",
-		"context", "languages", "doctor", "completion", "symbols", "find", "land",
+		"context", "languages", "doctor", "completion", "symbols", "find", "land", "release",
 	} {
 		t.Run(cmd, func(t *testing.T) {
 			t.Parallel()
@@ -1032,11 +1032,11 @@ func TestRun_Completion(t *testing.T) {
 		qt.Assert(t, qt.StringContains(stdout, "complete -F _rgit_completion rgit"))
 		qt.Assert(t, qt.StringContains(stdout, "rgit symbols"))
 		// docs/USAGE.md § Help: -h is --help's equivalent at the top level
-		// and on every subcommand -- fourteen word lists (rgitSubcommands at
+		// and on every subcommand -- fifteen word lists (rgitSubcommands at
 		// the first word and again after help, plus each of
 		// diff/commit/show/blame/log/context/languages/doctor/
-		// completion/symbols/find/land's own flags).
-		qt.Assert(t, qt.Equals(strings.Count(stdout, "-h --help"), 14))
+		// completion/symbols/find/land/release's own flags).
+		qt.Assert(t, qt.Equals(strings.Count(stdout, "-h --help"), 15))
 		assertShellParses(t, "bash", stdout)
 	})
 
@@ -1047,7 +1047,7 @@ func TestRun_Completion(t *testing.T) {
 		qt.Assert(t, qt.Equals(stderr, ""))
 		qt.Assert(t, qt.StringContains(stdout, "compdef _rgit rgit"))
 		qt.Assert(t, qt.StringContains(stdout, "rgit symbols"))
-		qt.Assert(t, qt.Equals(strings.Count(stdout, "-h --help"), 14))
+		qt.Assert(t, qt.Equals(strings.Count(stdout, "-h --help"), 15))
 		assertShellParses(t, "zsh", stdout)
 	})
 
@@ -1058,7 +1058,7 @@ func TestRun_Completion(t *testing.T) {
 		qt.Assert(t, qt.Equals(stderr, ""))
 		qt.Assert(t, qt.StringContains(stdout, "complete -c rgit -f -a '(__rgit_complete)'"))
 		qt.Assert(t, qt.StringContains(stdout, "rgit symbols"))
-		qt.Assert(t, qt.Equals(strings.Count(stdout, "-h --help"), 14))
+		qt.Assert(t, qt.Equals(strings.Count(stdout, "-h --help"), 15))
 		assertShellParses(t, "fish", stdout)
 	})
 
@@ -1071,7 +1071,7 @@ func TestRun_Completion(t *testing.T) {
 		qt.Assert(t, qt.StringContains(stdout, "param($wordToComplete, $commandAst, $cursorPosition)"))
 		qt.Assert(t, qt.StringContains(stdout, "[System.Management.Automation.CompletionResult]::new"))
 		qt.Assert(t, qt.StringContains(stdout, "--follow-rename"))
-		qt.Assert(t, qt.Equals(strings.Count(stdout, "-h --help"), 13))
+		qt.Assert(t, qt.Equals(strings.Count(stdout, "-h --help"), 14))
 		assertPwshParses(t, stdout)
 	})
 

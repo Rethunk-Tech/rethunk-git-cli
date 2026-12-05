@@ -31,7 +31,7 @@ binaries collapse to one `(untracked)` row.
 as `rgit version`). `--json` and `-h`/`--help` before or after it.
 
 `--json` prints one object on stdout (`diff`, `commit`, `log`, `context`,
-`languages`, `doctor`, `symbols`, `find`, `land`) and nothing else there. Human narration
+`languages`, `doctor`, `symbols`, `find`, `land`) and nothing else there (`release` takes no `--json`). Human narration
 stays on stderr. Other commands: 129. Envelope:
 [`CODES.md`](CODES.md#output-records).
 
@@ -484,6 +484,36 @@ with `--push`. Without `--branch`, `--push` is usage
 | Merge queue that does not enqueue | names the branch | 4 |
 | `--install` failure | the failing tail | 5 |
 | Local ff-merge refused: the dirty checkout edits files BR changes | the overlapping paths | 13 |
+
+## Release
+
+```console
+$ rgit release v1.3.0 --repo ~/src/foo
+/src/foo: bumped package.json version
+/src/foo: bumped CHANGELOG.md heading
+/src/foo: pushed 3f2a9c1d0e5b7a8c9d0e1f2a3b4c5d6e7f8a9b0c
+/src/foo: tagged v1.3.0 at 3f2a9c1d0e5b7a8c9d0e1f2a3b4c5d6e7f8a9b0c
+/src/foo: installed make install
+```
+
+One call per version: bump, commit `chore(release): vX.Y.Z`, `land` (gate, direct
+push), annotated tag on the pushed commit, push the tag, `make install` as
+`land --install` does. Refused (14) before any change when the tag exists locally
+or on the remote, tracked files are dirty, HEAD is not the default branch, or it is
+behind its upstream. A red gate exits 1 and no tag is made; a land that goes to a
+PR exits 14 before the tag.
+
+Sites bumped when present: `package.json` `"version"`; `pyproject.toml`
+`[project]`/`[tool.poetry]` `version` (then `uv lock` when `uv.lock` exists);
+`Cargo.toml` `[package]` `version` (then `cargo update -p NAME --offline`; a
+failure only warns, the gate fixes `Cargo.lock`); a tracked Go file's
+`var Version = "..."`; `build/config.yml` `version:`; the
+`| X.Y.x (current) | Yes |` row of `SECURITY.md` (new row inserted, the old one
+loses `(current)`); `CHANGELOG.md` `## [Unreleased]` (a dated `## [X.Y.Z]` heading
+goes under a fresh one). A higher major on a Go module path ending `/vN` rewrites
+it to `/vM` in `go.mod` and tracked `.go` files. Every site changed is printed;
+with none, `no version site found; tagging only`. Go CLIs versioned from
+`git describe` need no file. `--repo PATH` defaults to the current directory.
 
 ## Shell completion
 
