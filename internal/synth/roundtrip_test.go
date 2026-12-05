@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/resolve"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve"
 )
 
 // TestApplyEdits_IdentitySpliceIsByteIdentical is the write-side counterpart

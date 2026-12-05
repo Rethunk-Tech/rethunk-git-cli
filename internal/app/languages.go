@@ -16,10 +16,10 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/diff"
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/exitcode"
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/lsp"
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/resolve"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/diff"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/exitcode"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/lsp"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve"
 )
 
 const languagesHelp = `usage: rgit languages [--porcelain | --json] [--in-repo]

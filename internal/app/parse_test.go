@@ -4,9 +4,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/cli"
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/gittest"
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/resolve"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/cli"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gittest"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve"
 )
 
 func TestHasConventionalShape(t *testing.T) {

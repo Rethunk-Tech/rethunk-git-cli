@@ -18,9 +18,9 @@ import (
 	"strconv"
 	"strings"
 
-	diffpkg "github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/diff"
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/exitcode"
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/gitx"
+	diffpkg "github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/diff"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/exitcode"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
 )
 
 const contextHelp = `usage: rgit context [--json] [--brief]

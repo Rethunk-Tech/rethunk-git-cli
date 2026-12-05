@@ -9,7 +9,7 @@ import (
 
 	ts "github.com/tree-sitter/go-tree-sitter"
 
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/exitcode"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/exitcode"
 )
 
 // ResolveError is a typed resolution failure. Callers map Code directly onto

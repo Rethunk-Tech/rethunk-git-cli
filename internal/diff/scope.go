@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/cli"
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/gitx"
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/util"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/cli"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/util"
 )
 
 // sideKind is which of the three places a file's content for one side of a

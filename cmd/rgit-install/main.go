@@ -23,9 +23,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/gitx"
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/prereq"
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/util"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/prereq"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/util"
 )
 
 // sqlGrammarModule is the Go module that publishes the SQL grammar's

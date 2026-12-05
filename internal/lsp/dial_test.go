@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/lsptest"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/lsptest"
 )
 
 // shortTempDir returns a fresh, short-named temp directory, cleaned up when

@@ -7,8 +7,8 @@ import (
 
 	"github.com/go-quicktest/qt"
 
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/exitcode"
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/gittest"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/exitcode"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gittest"
 )
 
 // TestTakeJSON pins the split of ownership: takeJSON claims --json only in

@@ -14,12 +14,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/diff"
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/exitcode"
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/gitx"
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/lsp"
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/resolve"
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/util"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/diff"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/exitcode"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/lsp"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/util"
 )
 
 // SymbolTarget names one symbol anchor to stage within one file.

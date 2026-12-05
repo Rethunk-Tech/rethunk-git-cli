@@ -25,7 +25,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/gitx"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
 )
 
 // These package-level assignments cut every test process that imports this

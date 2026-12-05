@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/util"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/util"
 )
 
 // stopGrace is how long a stranded daemon gets to honour SIGTERM before

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/resolve"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve"
 )
 
 // buildLargeGoClassFixture generates a Go file with a 200-method struct,

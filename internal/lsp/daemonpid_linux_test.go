@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/lsptest"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/lsptest"
 )
 
 // standInSpec launches sh as a stand-in daemon whose argv names sockPath,

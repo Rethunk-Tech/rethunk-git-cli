@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/util"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/util"
 )
 
 // settingsTTL is how long a GitHub answer that rarely changes (branch rules, allowed merge methods) is reused.

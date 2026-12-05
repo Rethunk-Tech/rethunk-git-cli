@@ -1,4 +1,4 @@
-module github.com/Rethunk-Tech/rethunk-git-cli/v3
+module github.com/Rethunk-Tech/rethunk-git-cli/v4
 
 go 1.27.4
 

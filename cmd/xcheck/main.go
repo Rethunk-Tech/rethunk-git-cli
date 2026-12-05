@@ -50,8 +50,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/lsp"
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/resolve"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/lsp"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve"
 )
 
 func main() {

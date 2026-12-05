@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/exitcode"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/exitcode"
 )
 
 const completionHelp = `usage: rgit completion <bash|zsh|fish|pwsh>
