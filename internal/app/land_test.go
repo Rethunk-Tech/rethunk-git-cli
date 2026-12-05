@@ -4016,3 +4016,35 @@ func TestLandBranchKeepsResolvedMergeOfDescendant(t *testing.T) {
 		t.Errorf("base.txt = %q (%v); want the merge's resolution", got, err)
 	}
 }
+
+// TestLandStreamEmitsRepoLinesThenFinalObject pins --stream: one repo line per repo in run order, then the unchanged object.
+func TestLandStreamEmitsRepoLinesThenFinalObject(t *testing.T) {
+	t.Parallel()
+	a, _ := repoWithOrigin(t)
+	b, _ := repoWithOrigin(t)
+	d := testLandDeps(t)
+	var stdout strings.Builder
+	d.stdout = &stdout
+	if code := runLandWith(t.Context(), "", []string{"--json", "--stream", "--no-gate", a, b}, d); code != exitcode.Success && code != exitcode.LandSkipped {
+		t.Fatalf("code = %v stdout=%q", code, stdout.String())
+	}
+	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("lines = %q; want 2 repo lines and the final object", lines)
+	}
+	var final landJSON
+	if err := json.Unmarshal([]byte(lines[2]), &final); err != nil || len(final.Repos) != 2 {
+		t.Fatalf("final = %q err=%v", lines[2], err)
+	}
+	for i, path := range []string{final.Repos[0].Path, final.Repos[1].Path} {
+		var got landStreamLine
+		if err := json.Unmarshal([]byte(lines[i]), &got); err != nil || got.Repo != final.Repos[i] || got.Repo.Path != path {
+			t.Errorf("line %d = %q err=%v; want %+v", i, lines[i], err, final.Repos[i])
+		}
+	}
+	var stderr strings.Builder
+	d.stderr = &stderr
+	if code := runLandWith(t.Context(), "", []string{"--stream", a}, d); code != exitcode.InvalidUsage {
+		t.Errorf("--stream without --json: code = %v", code)
+	}
+}

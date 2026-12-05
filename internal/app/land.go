@@ -24,7 +24,7 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v3/internal/gitx"
 )
 
-const landUsageLine = "usage: rgit land [--repos DIR...] [--sha SHA] [--no-gate] [--dry-run] [--json] [--install] | rgit land --branch BR... [--repos DIR] [--push] [--keep-worktree] [--json] [--install]"
+const landUsageLine = "usage: rgit land [--repos DIR...] [--sha SHA] [--no-gate] [--dry-run] [--json [--stream]] [--install] | rgit land --branch BR... [--repos DIR] [--push] [--keep-worktree] [--json] [--install]"
 
 const landHelp = landUsageLine + `
 
@@ -98,6 +98,7 @@ Flags:
   --push          with --branch: also push through the repo's branch rules
   --keep-worktree with --branch: leave BR's worktree and branch in place after the land
   --json          one JSON object on stdout
+  --stream        with --json: first one {"repo":{...}} line per repo as it is decided
   --install       after a direct push, make install from that HEAD
   -h, --help      show this help and exit
 
@@ -377,6 +378,8 @@ type landDeps struct {
 	// keepWorktree is --keep-worktree: a successful --branch land removes neither BR's worktree nor BR.
 	keepWorktree bool
 	asJSON       bool
+	// stream is --stream: landRepos also writes each repo's result as a {"repo":...} line as it is decided.
+	stream bool
 	// fetched is set when catchUp has just fetched origin for the repo landOne is about to read.
 	fetched bool
 	stdout  io.Writer
@@ -391,6 +394,11 @@ func (d landDeps) info() io.Writer {
 		return d.stderr
 	}
 	return d.stdout
+}
+
+// landStreamLine is one --stream line: the same object as an entry of landJSON.Repos.
+type landStreamLine struct {
+	Repo landJSONRepo `json:"repo"`
 }
 
 type landBranchJSON struct {
@@ -479,6 +487,8 @@ func runLandWith(ctx context.Context, dir string, args []string, d landDeps) exi
 			d.keepWorktree = true
 		case a == "--json":
 			argJSON = true
+		case a == "--stream":
+			d.stream = true
 		case a == "--repos":
 			reposFlag = true
 		case landValueFlags[a] != "":
@@ -522,6 +532,11 @@ func runLandWith(ctx context.Context, dir string, args []string, d landDeps) exi
 		}
 	}
 	d.asJSON = jsonFlag(ctx) || argJSON
+	if d.stream && !d.asJSON {
+		fmt.Fprintln(d.stderr, "rgit land: --stream needs --json")
+		fmt.Fprintln(d.stderr, landUsageLine)
+		return exitcode.InvalidUsage
+	}
 	if dryRun {
 		if len(branches) > 0 || d.sha != "" || push || install {
 			fmt.Fprintln(d.stderr, "rgit land: --dry-run combines only with --repos, --no-gate and --json")
@@ -615,10 +630,16 @@ func landRepos(ctx context.Context, repos []string, asJSON, install bool, d land
 	}
 	redRepos := map[string]bool{}
 	var results []landResult
+	add := func(res landResult) {
+		results = append(results, res)
+		if d.stream {
+			_ = json.NewEncoder(d.stdout).Encode(landStreamLine{Repo: jsonResults([]landResult{res})[0]})
+		}
+	}
 	red, subRed, caughtUpFail, blocked, notEnqueued := false, false, false, false, false
 	for _, r := range ordered {
 		if d.draining != nil && d.draining.Load() {
-			results = append(results, landResult{Repo: r, Kind: landSkipped, Lines: []string{r + ": skipped (draining)"}})
+			add(landResult{Repo: r, Kind: landSkipped, Lines: []string{r + ": skipped (draining)"}})
 			continue
 		}
 		od := d
@@ -629,16 +650,16 @@ func landRepos(ctx context.Context, repos []string, asJSON, install bool, d land
 		}
 		if subRed && isUmbrella(r) {
 			// An umbrella pushed past a red submodule can point at a commit that never reached its remote.
-			results = append(results, landResult{Repo: r, Kind: landSkipped, Lines: []string{r + ": skipped (a submodule repo is red)"}})
+			add(landResult{Repo: r, Kind: landSkipped, Lines: []string{r + ": skipped (a submodule repo is red)"}})
 			continue
 		}
 		if pinned := redDep(deps[r], redRepos); pinned != "" {
 			// The consumer's pin names a commit of a repo that was not pushed, so the remote could never resolve it.
-			results = append(results, landResult{Repo: r, Kind: landSkipped, Lines: []string{r + ": skipped (pinned repo " + pinned + " is red)"}})
+			add(landResult{Repo: r, Kind: landSkipped, Lines: []string{r + ": skipped (pinned repo " + pinned + " is red)"}})
 			continue
 		}
 		res := landOne(r, od)
-		results = append(results, res)
+		add(res)
 		blocked = blocked || skipNeedsAction(res)
 		notEnqueued = notEnqueued || res.NotEnqueued
 		if res.Kind == landRed {

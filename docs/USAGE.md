@@ -554,6 +554,7 @@ symbols FILE` (or `--for-commit` for `commit`). Failure (no repo, not on
 | `--match REGEX` | (`symbols`) Keep symbol names matching REGEX. |
 | `--porcelain` | (`symbols`) NUL records. |
 | `--json` | Global. One object on stdout for `diff`, `commit`, `log`, `context`, `languages`, `doctor`, `symbols`, `find`, `land`. Before or after the command. Other commands: 129. |
+| `land --stream` | With `--json`: also one `{"repo":{...}}` line per repo as it is decided, before the final object. Needs `--json`. |
 | `--json` | (`symbols`) One object. Exclusive with `--porcelain`. |
 | `--bodies N` | (`find`) Print bodies for the top N hits (default 3). |
 | `--names` | (`find`) Header lines only. |
