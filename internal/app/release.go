@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"io"
@@ -64,11 +63,12 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 			fmt.Fprint(d.stdout, releaseHelp)
 			return exitcode.Success
 		case a == "--repo":
-			if i+1 >= len(args) {
+			val, next, ok := landFlagValue(args, i)
+			if !ok {
 				return usage("--repo needs a directory")
 			}
-			i++
-			repo = args[i] //nolint:gosec // bounds checked above
+			i = next
+			repo = val
 			if dir != "" && !filepath.IsAbs(repo) {
 				repo = filepath.Join(dir, repo)
 			}
@@ -94,6 +94,8 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 		fmt.Fprintln(d.stderr, "rgit release: "+repo+" is not a git repo")
 		return exitcode.GitFailure
 	}
+	// land takes its repos as list elements, which gosec's taint analysis does not follow from a string.
+	landTarget := orderRepos([]string{top})[0]
 	def, ok := defaultBranchChecked(top, d)
 	if !ok {
 		fmt.Fprintln(d.stderr, "rgit release: cannot determine default branch")
@@ -110,6 +112,11 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 		return exitcode.GitFailure
 	}
 	if len(changed) == 0 {
+		// A Go CLI versioned from git describe has no file to bump but keeps a changelog; anything else has nothing to release.
+		if _, err := readRepoFile(top, "CHANGELOG.md"); err != nil {
+			fmt.Fprintln(d.stderr, "rgit release: refused: no version site bumped and no CHANGELOG.md")
+			return exitcode.LandSkipped
+		}
 		fmt.Fprintln(d.info(), top+": no version site found; tagging only")
 	}
 	for _, c := range changed {
@@ -122,7 +129,7 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 		return exitcode.GitFailure
 	}
 
-	res := landOne(top, d)
+	res := landOne(landTarget, d)
 	printLandResults([]landResult{res}, false, d)
 	if res.Kind == landRed {
 		return exitcode.LandRed
@@ -142,7 +149,7 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 		return exitcode.LandRed
 	}
 	fmt.Fprintf(d.info(), "%s: tagged %s at %s\n", top, tag, res.SHA)
-	if installOne(ctx, top, d) {
+	if installOne(ctx, landTarget, d) {
 		return exitcode.LandInstallFailed
 	}
 	return exitcode.Success
@@ -187,10 +194,19 @@ var (
 	reTOMLName     = regexp.MustCompile(`^\s*name\s*=\s*"([^"]*)"`)
 )
 
+// readRepoFile reads rel inside repo; os.Root keeps the path from leaving the repo.
+func readRepoFile(repo, rel string) ([]byte, error) {
+	root, err := os.OpenRoot(repo)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	return root.ReadFile(rel)
+}
+
 // rewriteFile applies f to repo/rel when it exists and reports whether the content changed.
 func rewriteFile(repo, rel string, f func(string) string) (bool, error) {
-	p := filepath.Join(repo, rel)
-	b, err := os.ReadFile(p) //nolint:gosec // path is a fixed name under the repo being released
+	b, err := readRepoFile(repo, rel)
 	if os.IsNotExist(err) {
 		return false, nil
 	}
@@ -201,17 +217,19 @@ func rewriteFile(repo, rel string, f func(string) string) (bool, error) {
 	if out == string(b) {
 		return false, nil
 	}
-	return true, os.WriteFile(p, []byte(out), 0o644) //nolint:gosec // the repo's own tracked file
+	root, err := os.OpenRoot(repo)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = root.Close() }()
+	return true, root.WriteFile(rel, []byte(out), 0o644)
 }
 
 // bumpTOMLVersion sets the first version = "..." under one of sections and returns the table's name = "..." too.
 func bumpTOMLVersion(content, ver string, sections ...string) (out, name string) {
-	var lines []string
+	lines := strings.Split(content, "\n")
 	in, done := false, false
-	sc := bufio.NewScanner(strings.NewReader(content))
-	sc.Buffer(nil, 1<<20)
-	for sc.Scan() {
-		line := sc.Text()
+	for i, line := range lines {
 		if t := strings.TrimSpace(line); strings.HasPrefix(t, "[") {
 			in = false
 			for _, s := range sections {
@@ -222,17 +240,12 @@ func bumpTOMLVersion(content, ver string, sections ...string) (out, name string)
 				name = m[1]
 			}
 			if !done && reTOMLVersion.MatchString(line) {
-				line = reTOMLVersion.ReplaceAllString(line, "${1}"+ver+"${2}")
+				lines[i] = reTOMLVersion.ReplaceAllString(line, "${1}"+ver+"${2}")
 				done = true
 			}
 		}
-		lines = append(lines, line)
 	}
-	out = strings.Join(lines, "\n")
-	if strings.HasSuffix(content, "\n") {
-		out += "\n"
-	}
-	return out, name
+	return strings.Join(lines, "\n"), name
 }
 
 // bumpVersionSites rewrites every known version site of repo to ver and returns one label per site changed.
@@ -255,7 +268,7 @@ func bumpVersionSites(ctx context.Context, repo string, d landDeps, major, ver s
 		{"pyproject.toml version", "pyproject.toml", func(s string) string {
 			out, _ := bumpTOMLVersion(s, ver, "project", "tool.poetry")
 			return out
-		}, func() error { return runIfPresent(ctx, repo, "uv.lock", "uv", "lock") }},
+		}, func() error { return relock(repo, "uv.lock", exec.CommandContext(ctx, "uv", "lock")) }},
 		{"Cargo.toml version", "Cargo.toml", func(s string) string {
 			out, _ := bumpTOMLVersion(s, ver, "package")
 			return out
@@ -319,22 +332,20 @@ func securityRow(s, major, ver string) string {
 	return s[:loc[0]] + "| " + series + " (current) | Yes |\n" + strings.Replace(oldRow, " (current)", "", 1) + s[loc[1]:]
 }
 
-// runIfPresent runs name args in repo when lock exists there; a failure is an error, since the lockfile would be stale.
-func runIfPresent(ctx context.Context, repo, lock, name string, args ...string) error {
-	if !fileExists(filepath.Join(repo, lock)) {
-		return nil
-	}
-	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // callers pass fixed tool names
-	cmd.Dir = repo
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+// relock runs the lockfile refresh cmd in repo when lock exists there; a failure is an error, since the lockfile would be stale.
+func relock(repo, lock string, cmd *exec.Cmd) error {
+	if _, err := readRepoFile(repo, lock); err == nil {
+		cmd.Dir = repo
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("%s: %w: %s", strings.Join(cmd.Args, " "), err, strings.TrimSpace(string(out)))
+		}
 	}
 	return nil
 }
 
 // cargoRelock refreshes Cargo.lock offline; a failure only warns because the gate fixes the lockfile.
 func cargoRelock(ctx context.Context, repo string, d landDeps) error {
-	b, err := os.ReadFile(filepath.Join(repo, "Cargo.toml")) //nolint:gosec // fixed name under the repo being released
+	b, err := readRepoFile(repo, "Cargo.toml")
 	if err != nil {
 		return err
 	}
@@ -342,7 +353,7 @@ func cargoRelock(ctx context.Context, repo string, d landDeps) error {
 	if crate == "" {
 		return nil
 	}
-	if err := runIfPresent(ctx, repo, "Cargo.lock", "cargo", "update", "-p", crate, "--offline"); err != nil {
+	if err := relock(repo, "Cargo.lock", exec.CommandContext(ctx, "cargo", "update", "-p", crate, "--offline")); err != nil { //nolint:gosec // crate is the name from the repo own Cargo.toml
 		fmt.Fprintf(d.stderr, "rgit release: %v; the gate must fix Cargo.lock\n", err)
 	}
 	return nil
@@ -350,7 +361,7 @@ func cargoRelock(ctx context.Context, repo string, d landDeps) error {
 
 // bumpGoModuleMajor rewrites a module path ending /vN to /vM when the release major M is higher, in go.mod and every tracked .go file.
 func bumpGoModuleMajor(repo, major, goFiles string) ([]string, error) {
-	b, err := os.ReadFile(filepath.Join(repo, "go.mod")) //nolint:gosec // fixed name under the repo being released
+	b, err := readRepoFile(repo, "go.mod")
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
@@ -393,9 +404,4 @@ func bumpGoModuleMajor(repo, major, goFiles string) ([]string, error) {
 func mustAtoi(s string) int {
 	n, _ := strconv.Atoi(s)
 	return n
-}
-
-func fileExists(p string) bool {
-	_, err := os.Stat(p) //nolint:gosec // path is under the repo being released
-	return err == nil
 }

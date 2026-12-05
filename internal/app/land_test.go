@@ -4128,3 +4128,18 @@ func TestReleaseRefusesExistingTag(t *testing.T) {
 		})
 	}
 }
+
+func TestReleaseRefusesWhenNothingToBump(t *testing.T) {
+	t.Parallel()
+	dir, bare := repoWithOrigin(t)
+	d, stdout, stderr := releaseDeps(t)
+	if code := runReleaseWith(t.Context(), "", []string{"--repo", dir, "v2.1.0"}, d); code != exitcode.LandSkipped {
+		t.Fatalf("code = %v stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if !strings.Contains(stderr.String(), "no version site bumped and no CHANGELOG.md") {
+		t.Errorf("stderr = %q", stderr)
+	}
+	if got := strings.TrimSpace(gitOut(t, bare, "tag", "-l", "v2.1.0")); got != "" {
+		t.Errorf("a refused release tagged %q", got)
+	}
+}
