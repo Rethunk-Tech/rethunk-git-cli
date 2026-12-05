@@ -2493,6 +2493,25 @@ func TestCatchUpLeavesDivergedAndUnrelated(t *testing.T) {
 	}
 }
 
+// A squash-merged PR leaves the pre-squash commit on local main: ahead 1, behind 1, same tree.
+func TestCatchUpDropsSquashMergedLocalCommit(t *testing.T) {
+	t.Parallel()
+	dir, bare := repoWithOrigin(t)
+	gittest.Write(t, dir, "feat.txt", "x\n")
+	gittest.Commit(t.Context(), t, dir, "feat: thing")
+	tip := pushToOrigin(t, bare, "feat.txt", "x\n", "feat: thing (#54)")
+	d := testLandDeps(t)
+	var stdout strings.Builder
+	d.stdout = &stdout
+	_, _ = catchUp(t.Context(), dir, d)
+	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != tip {
+		t.Errorf("HEAD = %s; want %s", got, tip)
+	}
+	if !strings.Contains(stdout.String(), "(merged PR #54)") {
+		t.Errorf("stdout = %q", stdout.String())
+	}
+}
+
 func TestCatchUpRebaseMergeWithoutPRNumber(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)

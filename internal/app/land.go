@@ -737,14 +737,21 @@ func catchUp(ctx context.Context, r string, d landDeps) (installFailed, fetched 
 	if _, err := d.git.run(repo, "fetch", "-q", remote); err != nil {
 		return false, false
 	}
-	if n, err := d.git.run(repo, "rev-list", "--count", remote+"/"+def+"..HEAD"); err != nil || strings.TrimSpace(n) != "0" {
+	upstream := remote + "/" + def
+	n, err := d.git.run(repo, "rev-list", "--count", upstream+"..HEAD")
+	if err != nil {
 		return false, true
 	}
-	subjects, err := d.git.run(repo, "log", "--format=%s", "HEAD.."+remote+"/"+def)
+	ahead := strings.TrimSpace(n) != "0"
+	subjects, err := d.git.run(repo, "log", "--format=%s", "HEAD.."+upstream)
 	if err != nil {
 		return false, true
 	}
 	if strings.TrimSpace(subjects) == "" {
+		return false, true
+	}
+	before := strings.TrimSpace(mustGit(repo, d, "rev-parse", "HEAD"))
+	if ahead && !dropAppliedLocalCommits(repo, upstream, d) {
 		return false, true
 	}
 	pr := ""
@@ -754,7 +761,6 @@ func catchUp(ctx context.Context, r string, d landDeps) (installFailed, fetched 
 			break
 		}
 	}
-	before := strings.TrimSpace(mustGit(repo, d, "rev-parse", "HEAD"))
 	fastForwardDefaultAfterMerge(repo, def, d)
 	after := strings.TrimSpace(mustGit(repo, d, "rev-parse", "HEAD"))
 	if after == before {
@@ -767,6 +773,27 @@ func catchUp(ctx context.Context, r string, d landDeps) (installFailed, fetched 
 	}
 	fmt.Fprintf(d.info(), "%s: caught up to %s%s\n", repo, short, merged)
 	return installOne(ctx, repo, d), true
+}
+
+// dropAppliedLocalCommits moves HEAD onto upstream when every local-only commit is already there
+// (a squash or rebase merge left the pre-merge commits on local main): the trees are identical, or
+// git cherry marks each commit as applied upstream. A commit whose change is not upstream keeps HEAD
+// where it is. It reports whether HEAD is now an ancestor of upstream.
+func dropAppliedLocalCommits(repo, upstream string, d landDeps) bool {
+	if _, err := d.git.run(repo, "diff", "--quiet", "HEAD", upstream); err == nil {
+		// Same tree, so the worktree already matches; --keep refuses rather than touch local changes.
+		_, err := d.git.run(repo, "reset", "--keep", upstream)
+		return err == nil
+	}
+	cherry, err := d.git.run(repo, "cherry", upstream, "HEAD")
+	if err != nil || strings.Contains(cherry, "+ ") {
+		return false
+	}
+	if _, err := d.git.run(repo, "rebase", upstream); err != nil {
+		_, _ = d.git.run(repo, "rebase", "--abort")
+		return false
+	}
+	return true
 }
 
 func installPushedRepos(ctx context.Context, results []landResult, d landDeps) bool {
