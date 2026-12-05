@@ -3978,7 +3978,7 @@ func TestLandBranchKeepsResolvedMergeOfDescendant(t *testing.T) {
 	gittest.Write(t, wt, "base.txt", "side\n")
 	gitOut(t, wt, "commit", "-q", "-am", "side")
 	gitOut(t, wt, "checkout", "-q", "feat")
-	merge := exec.Command("git", "merge", "--no-ff", "-q", "side")
+	merge := exec.CommandContext(t.Context(), "git", "merge", "--no-ff", "-q", "side")
 	merge.Dir = wt
 	if err := merge.Run(); err == nil {
 		t.Fatal("setup merge did not conflict")
