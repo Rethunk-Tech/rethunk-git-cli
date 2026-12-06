@@ -1705,12 +1705,15 @@ func TestGateVerdictsBlankVerdict(t *testing.T) {
 }
 
 type fakeGitRunner struct {
+	mu      sync.Mutex
 	dirs    []string
 	respond func(dir string, args []string) (string, error)
 }
 
 func (f *fakeGitRunner) run(dir string, args ...string) (string, error) {
+	f.mu.Lock()
 	f.dirs = append(f.dirs, dir)
+	f.mu.Unlock()
 	return f.respond(dir, args)
 }
 
@@ -1849,6 +1852,7 @@ func testLandDeps(t *testing.T) landDeps {
 	cache := t.TempDir()
 	d := defaultLandDeps(t.Context(), &strings.Builder{}, &strings.Builder{})
 	d.cacheHome = func() string { return cache }
+	d.jobs = 1
 	d.gate = func(string, bool) (string, error) { return "", nil }
 	d.passed = func(string, string) bool { return false }
 	d.clock = &fakeClock{now: time.Date(2026, 11, 18, 0, 0, 0, 0, time.UTC)}
@@ -3780,6 +3784,7 @@ func TestLandRepos_InterruptKeepsPushedLines(t *testing.T) {
 	d := defaultLandDeps(ctx, &stdout, &stderr)
 	cache := t.TempDir()
 	d.cacheHome = func() string { return cache }
+	d.jobs = 1
 	d.passed = func(string, string) bool { return false }
 	d.gh = &fakeGH{}
 	d.clock = &fakeClock{now: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
@@ -4141,5 +4146,69 @@ func TestReleaseRefusesWhenNothingToBump(t *testing.T) {
 	}
 	if got := strings.TrimSpace(gitOut(t, bare, "tag", "-l", "v2.1.0")); got != "" {
 		t.Errorf("a refused release tagged %q", got)
+	}
+}
+
+// TestLandRunsIndependentReposTogether pins that two unrelated repos gate at the same time, an
+// umbrella gates only after both finish, and --stream stays one whole JSON object per repo.
+func TestLandRunsIndependentReposTogether(t *testing.T) {
+	t.Parallel()
+	a, _ := repoWithOrigin(t)
+	b, _ := repoWithOrigin(t)
+	umb, _ := repoWithOrigin(t)
+	gittest.Write(t, umb, ".gitmodules", "")
+	gittest.Commit(t.Context(), t, umb, "umbrella")
+	for _, r := range []string{a, b} {
+		gittest.Write(t, r, "ahead.txt", "x\n")
+		gittest.Commit(t.Context(), t, r, "ahead")
+	}
+	var mu sync.Mutex
+	inGate, finished := 0, 0
+	bothIn := make(chan struct{})
+	umbSawFinished := -1
+	d := testLandDeps(t)
+	d.jobs = 2
+	d.stream = true
+	d.asJSON = true
+	d.gate = func(dir string, _ bool) (string, error) {
+		mu.Lock()
+		if dir == umb {
+			umbSawFinished = finished
+			mu.Unlock()
+			return "", nil
+		}
+		inGate++
+		if inGate == 2 {
+			close(bothIn)
+		}
+		mu.Unlock()
+		select {
+		case <-bothIn:
+		case <-time.After(10 * time.Second):
+			return "", errors.New("the other repo never entered its gate: repos landed one at a time")
+		}
+		mu.Lock()
+		finished++
+		mu.Unlock()
+		return "", nil
+	}
+	var stdout strings.Builder
+	d.stdout = &stdout
+	if code := landRepos(t.Context(), []string{umb, a, b}, true, false, d); code != exitcode.Success {
+		t.Fatalf("code = %v stdout=%q", code, stdout.String())
+	}
+	if umbSawFinished != 2 {
+		t.Errorf("umbrella gated after %d of 2 repos finished", umbSawFinished)
+	}
+	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
+	streamed := 0
+	for _, line := range lines {
+		var l landStreamLine
+		if json.Unmarshal([]byte(line), &l) == nil && l.Repo.Path != "" {
+			streamed++
+		}
+	}
+	if streamed != 3 {
+		t.Errorf("%d whole stream lines of %d; stdout=%q", streamed, len(lines), stdout.String())
 	}
 }

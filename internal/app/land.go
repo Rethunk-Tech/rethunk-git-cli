@@ -13,9 +13,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode"
@@ -24,7 +26,7 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
 )
 
-const landUsageLine = "usage: rgit land [--repos DIR...] [--sha SHA] [--no-gate] [--dry-run] [--json [--stream]] [--install] | rgit land --branch BR... [--repos DIR] [--push] [--keep-worktree] [--json] [--install]"
+const landUsageLine = "usage: rgit land [--repos DIR...] [--sha SHA] [--no-gate] [--dry-run] [--json [--stream]] [--jobs N] [--install] | rgit land --branch BR... [--repos DIR] [--push] [--keep-worktree] [--json] [--install]"
 
 const landHelp = landUsageLine + `
 
@@ -38,6 +40,9 @@ a repo, or not started after SIGUSR1; see docs/CODES.md). Each repo's full gate 
 directory) runs on HEAD first; a red gate pushes nothing for that repo, and
 its line names the failing gates and the log path. If HEAD or the tree
 changes during the gate, nothing is pushed.
+
+Repos land concurrently, --jobs N at a time (default: a quarter of the CPUs, at least 2).
+A repo waits for the repos it pins, and an umbrella for every repo before it.
 
 SIGUSR1 drains: the repo in flight finishes and each later one is skipped
 ("skipped (draining)"); SIGINT and SIGTERM stop the step in flight.
@@ -156,11 +161,32 @@ func (g execGit) run(dir string, args ...string) (string, error) {
 	return string(out), err
 }
 
+// landStepMu guards every step pointer: concurrent repos write it while a signal reads it.
+var landStepMu sync.Mutex
+
 func setLandStep(step *string, name string) {
 	if step != nil {
+		landStepMu.Lock()
 		*step = name
+		landStepMu.Unlock()
 	}
 }
+
+// lockedWriter serialises writes so concurrent repos never interleave inside a line.
+type lockedWriter struct {
+	mu *sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
+}
+
+// defaultLandJobs is how many repos land at once. Each gate already runs its own steps in
+// parallel, so a quarter of the CPUs (at least 2) keeps a full fleet from oversubscribing the machine.
+func defaultLandJobs() int { return max(2, runtime.NumCPU()/4) }
 
 func orBackground(ctx context.Context) context.Context {
 	if ctx == nil {
@@ -380,6 +406,8 @@ type landDeps struct {
 	asJSON       bool
 	// stream is --stream: landRepos also writes each repo's result as a {"repo":...} line as it is decided.
 	stream bool
+	// jobs is --jobs: how many independent repos land at once; 0 lands one at a time.
+	jobs int
 	// fetched is set when catchUp has just fetched origin for the repo landOne is about to read.
 	fetched bool
 	stdout  io.Writer
@@ -432,6 +460,7 @@ func defaultLandDeps(ctx context.Context, stdout, stderr io.Writer) landDeps {
 		},
 		failedGates: func(dir string) []failedGate { return gateFailuresRecorded(ctx, dir) },
 		cacheHome:   cacheHome,
+		jobs:        defaultLandJobs(),
 		pid:         os.Getpid(),
 		stdout:      stdout,
 		stderr:      stderr,
@@ -455,6 +484,7 @@ func cacheHome() string {
 var landValueFlags = map[string]string{
 	"--branch": "a name",
 	"--sha":    "a commit",
+	"--jobs":   "a count",
 }
 
 func runLand(ctx context.Context, dir string, args []string, stdout, stderr io.Writer) exitcode.Code {
@@ -499,11 +529,10 @@ func runLandWith(ctx context.Context, dir string, args []string, d landDeps) exi
 				return exitcode.InvalidUsage
 			}
 			i = next
-			switch a {
-			case "--branch":
-				branches = append(branches, val)
-			case "--sha":
-				d.sha = val
+			if !applyLandValueFlag(a, val, &branches, &d) {
+				fmt.Fprintln(d.stderr, "rgit land: --jobs needs a positive count")
+				fmt.Fprintln(d.stderr, landUsageLine)
+				return exitcode.InvalidUsage
 			}
 		case strings.HasPrefix(a, "-"):
 			fmt.Fprintf(d.stderr, "rgit land: unknown argument: %s\n", a)
@@ -606,11 +635,28 @@ func landSignalExit(code exitcode.Code, d landDeps) exitcode.Code {
 		return code
 	}
 	step := "land"
+	landStepMu.Lock()
 	if d.step != nil && *d.step != "" {
 		step = *d.step
 	}
+	landStepMu.Unlock()
 	fmt.Fprintf(d.stderr, "rgit land: interrupted (%s)\n", step)
 	return exitcode.Interrupted
+}
+
+// applyLandValueFlag stores a value flag's value; false is a bad --jobs count.
+func applyLandValueFlag(flag, val string, branches *[]string, d *landDeps) bool {
+	switch flag {
+	case "--branch":
+		*branches = append(*branches, val)
+	case "--sha":
+		d.sha = val
+	case "--jobs":
+		n, ok := parseLandJobs(val)
+		d.jobs = n
+		return ok
+	}
+	return true
 }
 
 func landFlagValue(args []string, i int) (value string, next int, ok bool) {
@@ -628,47 +674,10 @@ func landRepos(ctx context.Context, repos []string, asJSON, install bool, d land
 		deps = pinDeps(ordered, d)
 		ordered = orderByPins(ordered, deps)
 	}
-	redRepos := map[string]bool{}
-	var results []landResult
-	add := func(res landResult) {
-		results = append(results, res)
-		if d.stream {
-			_ = json.NewEncoder(d.stdout).Encode(landStreamLine{Repo: jsonResults([]landResult{res})[0]})
-		}
-	}
-	red, subRed, caughtUpFail, blocked, notEnqueued := false, false, false, false, false
-	for _, r := range ordered {
-		if d.draining != nil && d.draining.Load() {
-			add(landResult{Repo: r, Kind: landSkipped, Lines: []string{r + ": skipped (draining)"}})
-			continue
-		}
-		od := d
-		if d.sha == "" {
-			failed, fetched := catchUp(ctx, r, d)
-			caughtUpFail = caughtUpFail || failed
-			od.fetched = fetched
-		}
-		if subRed && isUmbrella(r) {
-			// An umbrella pushed past a red submodule can point at a commit that never reached its remote.
-			add(landResult{Repo: r, Kind: landSkipped, Lines: []string{r + ": skipped (a submodule repo is red)"}})
-			continue
-		}
-		if pinned := redDep(deps[r], redRepos); pinned != "" {
-			// The consumer's pin names a commit of a repo that was not pushed, so the remote could never resolve it.
-			add(landResult{Repo: r, Kind: landSkipped, Lines: []string{r + ": skipped (pinned repo " + pinned + " is red)"}})
-			continue
-		}
-		res := landOne(r, od)
-		add(res)
-		blocked = blocked || skipNeedsAction(res)
-		notEnqueued = notEnqueued || res.NotEnqueued
-		if res.Kind == landRed {
-			red = true
-			redRepos[r] = true
-			subRed = subRed || !isUmbrella(r)
-		}
-	}
-
+	run := newLandRun(ctx, ordered, deps, d)
+	run.landAll()
+	red, caughtUpFail, blocked, notEnqueued := run.red, run.caughtUpFail, run.blocked, run.notEnqueued
+	results := run.results
 	return finishLandRepos(ctx, results, asJSON, install, red, caughtUpFail, blocked, notEnqueued, d)
 }
 
