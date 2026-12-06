@@ -4235,6 +4235,9 @@ func TestLandSubmodulePinOnTagOnly(t *testing.T) {
 			gitOut(t, umb, "-c", "protocol.file.allow=always", "submodule", "add", subBare, "sub")
 			gittest.Commit(t.Context(), t, umb, "add sub")
 			gitOut(t, umb, "push", "origin", "HEAD")
+			// The submodule clone has no identity of its own, and CI has no global one.
+			gitOut(t, umb+"/sub", "config", "user.name", "rgit test")
+			gitOut(t, umb+"/sub", "config", "user.email", "rgit@example.invalid")
 			gittest.Write(t, umb+"/sub", "pin.txt", "x\n")
 			gittest.Commit(t.Context(), t, umb+"/sub", "pin")
 			if tc.tag {
