@@ -19,8 +19,8 @@ brew install rethunk-tech/tap/rgit
 Windows:
 
 ```powershell
-scoop bucket add rethunk https://github.com/Rethunk-Tech/scoop-bucket
-scoop install rgit
+scoop bucket add mortar https://github.com/Rethunk-Tech/scoop-bucket
+scoop install mortar/rgit
 ```
 
 Build, env vars, verify, uninstall: [docs/INSTALL.md](docs/INSTALL.md).
