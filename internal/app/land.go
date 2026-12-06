@@ -2565,8 +2565,7 @@ func unpublishedPin(dir, logRange string, d landDeps) string {
 			continue
 		}
 		_, _ = d.git.run(sub, "fetch", "--quiet", "--tags", "origin")
-		held, err := d.git.run(sub, "for-each-ref", "--contains", sha, "--count=1", "--format=%(refname)", "refs/remotes/origin", "refs/tags")
-		if err == nil && strings.TrimSpace(held) == "" {
+		if !pinPublished(sub, sha, d) {
 			return path + " at " + sha
 		}
 	}
@@ -2580,4 +2579,26 @@ func pushSubmodulePin(dir, logRange string, d landDeps) (flag, refusal string) {
 		return "", "submodule " + pin + " is not on any remote branch or tag; push the submodule first"
 	}
 	return "--recurse-submodules=no", ""
+}
+
+// pinPublished reports whether a remote branch contains sha, or sha is an
+// ancestor of a tag the remote lists. Local tags are not consulted: one never
+// pushed would otherwise count.
+func pinPublished(sub, sha string, d landDeps) bool {
+	held, err := d.git.run(sub, "for-each-ref", "--contains", sha, "--count=1", "--format=%(refname)", "refs/remotes/origin")
+	if err == nil && strings.TrimSpace(held) != "" {
+		return true
+	}
+	tags, err := d.git.run(sub, "ls-remote", "--tags", "origin")
+	if err != nil {
+		return false
+	}
+	for line := range strings.SplitSeq(tags, "\n") {
+		if f := strings.Fields(line); len(f) > 0 {
+			if _, err := d.git.run(sub, "merge-base", "--is-ancestor", sha, f[0]); err == nil {
+				return true
+			}
+		}
+	}
+	return false
 }

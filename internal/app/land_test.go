@@ -4219,11 +4219,13 @@ func TestLandSubmodulePinOnTagOnly(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		tag       bool
+		localTag  bool
 		wantKind  landKind
 		wantInMsg string
 	}{
-		{"tag-only pin pushes", true, landPushed, ""},
-		{"unpublished pin is refused by name", false, landRed, "submodule sub at "},
+		{"tag-only pin pushes", true, false, landPushed, ""},
+		{"unpublished pin is refused by name", false, false, landRed, "submodule sub at "},
+		{"local-only tag is refused", false, true, landRed, "submodule sub at "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -4237,6 +4239,9 @@ func TestLandSubmodulePinOnTagOnly(t *testing.T) {
 			gittest.Commit(t.Context(), t, umb+"/sub", "pin")
 			if tc.tag {
 				gitOut(t, umb+"/sub", "push", "origin", "HEAD:refs/tags/v1")
+			}
+			if tc.localTag {
+				gitOut(t, umb+"/sub", "tag", "v1")
 			}
 			gitOut(t, umb, "add", "sub")
 			gittest.Commit(t.Context(), t, umb, "bump sub")
