@@ -683,6 +683,17 @@ func (r *Repo) add(ctx context.Context, tracked bool, pathspecs []string) error 
 		if staged, serr := r.hasStagedChange(ctx, []string{spec}); serr == nil && staged {
 			continue
 		}
+		// Tracked in HEAD but gone from the index while the worktree copy
+		// matches .gitignore: add refuses it as ignored, yet the removal
+		// is exactly what was asked to be committed.
+		if !tracked {
+			if entry, found, lerr := r.LsTreeTolerant(ctx, "HEAD", spec); lerr == nil && found && entry.Type == "blob" {
+				if rerr := r.RemoveFromIndex(ctx, entry.Path); rerr != nil {
+					return rerr
+				}
+				continue
+			}
+		}
 		// Report the original combined failure, not the dry-run's own: it
 		// names every pathspec the caller typed, which is what the message
 		// should show.

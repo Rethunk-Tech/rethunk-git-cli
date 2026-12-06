@@ -23,6 +23,8 @@ Notable changes to `rgit`. The format follows
 
 ### Fixed
 
+- `rgit commit PATH` commits the removal of a tracked file that `.gitignore` now matches, instead of failing on git's "paths are ignored" hint.
+
 - `rgit land` cancelled by SIGINT or SIGTERM exits 130 and names the step it stopped at.
 - `rgit land` stops its gate, git and gh on SIGINT/SIGTERM.
 - `rgit land --branch --push` fetches and fast-forwards a clean main first, so a stale main no longer reads as an origin move.

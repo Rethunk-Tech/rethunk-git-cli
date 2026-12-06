@@ -861,6 +861,39 @@ func TestCommit_PathAlreadyStagedAsDeleted(t *testing.T) {
 	qt.Assert(t, qt.Not(qt.StringContains(gittest.Git(t.Context(), t, repo, "ls-files"), "gone.md")))
 }
 
+// TestCommit_IgnoredTrackedRemoval: a tracked file that .gitignore now
+// matches, removed from the index only or from the worktree too, commits
+// as a deletion instead of failing on git's "paths are ignored" hint; an
+// unrelated ignored file stays out.
+func TestCommit_IgnoredTrackedRemoval(t *testing.T) {
+	t.Parallel()
+	const pyc = "d/__pycache__/a.pyc"
+	for name, rm := range map[string][]string{
+		"index only": {"rm", "-q", "--cached", "--", pyc},
+		"worktree":   {"rm", "-q", "-f", "--", pyc},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			repo := initRepoWithFile(t, "auth.go", commitHappyV1)
+			gittest.Write(t, repo, pyc, "x\n")
+			gittest.Git(t.Context(), t, repo, "add", "-A")
+			gittest.Git(t.Context(), t, repo, "commit", "-q", "-m", "chore: add pyc")
+			gittest.Write(t, repo, ".gitignore", "__pycache__/\n")
+			gittest.Write(t, repo, "d/__pycache__/b.pyc", "y\n")
+			gittest.Git(t.Context(), t, repo, rm...)
+			if name == "worktree" {
+				// Plain `rm`: the index entry stays.
+				gittest.Git(t.Context(), t, repo, "reset", "-q", "--", pyc)
+			}
+
+			got := runRgit(t, repo, "commit", pyc, "-m", "chore: untrack pyc")
+			qt.Assert(t, qt.Equals(got.ExitCode, 0))
+			qt.Assert(t, qt.Not(qt.StringContains(gittest.Git(t.Context(), t, repo, "ls-files"), "a.pyc")))
+			qt.Assert(t, qt.Equals(strings.TrimSpace(gittest.Git(t.Context(), t, repo, "show", "--name-status", "--format=", "HEAD")), "D\t"+pyc))
+		})
+	}
+}
+
 // TestCommit_OtherPathsSurviveAnAlreadyStagedDeletion is
 // TestCommit_PathAlreadyStagedAsDeleted's sibling: the same tolerated
 // pathspec named *alongside* other, genuinely dirty paths in one commit.
