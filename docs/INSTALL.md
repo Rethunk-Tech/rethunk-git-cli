@@ -183,7 +183,7 @@ env vars: `VERSION=v2.0.0 PREFIX=/usr/local/bin sh install.sh`.
 
 `install.sh`: linux/amd64 and linux/arm64; errors on macOS. `install.ps1`:
 Windows/amd64. Neither installs a language server. Homebrew
-(`brew install rethunk-tech/tap/rgit`) and Scoop (`rethunk` bucket) are in
+(`brew install rethunk-tech/tap/rgit`) and Scoop (`mortar` bucket) are in
 [HUMANS.md](../HUMANS.md).
 
 ## Verify
