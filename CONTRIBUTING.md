@@ -150,9 +150,8 @@ per fact; the other links.
 
 - **`docs/` ships with the tool.** Why-the-code lives beside the code; unbuilt
   decisions live in canon pattern `patterns-todo-00002`.
-- **An `@-reference` in `AGENTS.md` is a budget line.** `CLAUDE.md` is
-  `@AGENTS.md`, so every `@path` loads in every session. Only
-  `@CONTRIBUTING.md` stays: its test rules bind changes that would not look
-  them up. Everything else is a markdown link.
+- **An `@-reference` in `AGENTS.md` is a budget line.** `CLAUDE.md` is a
+  symlink to `AGENTS.md`, so every `@path` loads in every session;
+  `AGENTS.md` has none and links every doc, `CONTRIBUTING.md` included.
 
 Doc-linter exemptions: [`.doc-audit.json`](.doc-audit.json).

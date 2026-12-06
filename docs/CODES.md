@@ -8,7 +8,7 @@ Authoritative exit codes and machine-readable output. Flags:
 | Exit | Condition |
 | --- | --- |
 | 0 | Success (stderr warnings for unchanged targets allowed). `land --dry-run` always exits 0 once its arguments parse; skips show in the plan, not the exit code |
-| 1 | `diff` only, under `--exit-code`/`--quiet`: something is committable. `land` (plain and `--sha`): a repo is red, including a red gate or push; `--branch`: the push is red or origin moved (a red gate is 3). `find`: no match |
+| 1 | `diff` only, under `--exit-code`/`--quiet`: something is committable. `land` (plain and `--sha`): a repo is red, including a red gate or push; `--branch`: the push is red or origin moved (a red gate is 3). `find`: no match. `release`: a red gate or push; no tag is made |
 | 2 | `land --branch`: the rebase conflicted |
 | 3 | Anchor unresolvable — missing in worktree and HEAD; candidates listed. `land --branch`: the gate was red |
 | 4 | Ambiguous anchor — candidates listed. `land` (plain, `--sha`, `--branch --push`): a PR is neither queued nor set to auto-merge, or its state is unknown |
@@ -20,7 +20,7 @@ Authoritative exit codes and machine-readable output. Flags:
 | 11 | All named targets resolve but have no uncommitted changes |
 | 12 | Symbol anchor on JSON/JSONC/JSON5/YAML/TOML (`commit` only) |
 | 13 | `land --branch` (without `--push`) could not fast-forward: the checkout's own uncommitted edits touch files the branch changes. Retry later |
-| 14 | `land` skipped a repo that needs action: dirty tracked files (`--branch`: the branch's worktree is dirty or holds untracked, non-ignored files, or the gate edited tracked files), wrong branch, behind origin with a conflicting rebase (under `--no-gate`, behind at all), no upstream, not a git repo, an umbrella held back by a red submodule repo, or a repo not started after SIGUSR1 (drain). Nothing to land (not ahead, already upstream) stays 0. `--json` still prints status and detail |
+| 14 | `land` skipped a repo that needs action: dirty tracked files (`--branch`: the branch's worktree is dirty or holds untracked, non-ignored files, or the gate edited tracked files), wrong branch, behind origin with a conflicting rebase (under `--no-gate`, behind at all), no upstream, not a git repo, an umbrella held back by a red submodule repo, or a repo not started after SIGUSR1 (drain). `release` refused before any change: tag exists, tracked files dirty, HEAD not the default branch, behind upstream; or its land went to a PR. Nothing to land (not ahead, already upstream) stays 0. `--json` still prints status and detail |
 | 128 | Fatal git / system failure (hook rejection, GPG, `-C` unenterable). `land --branch` setup: not a git repo, no default branch, worktree add failed; later: cache or log write failed, fast-forward refused without overlap, HEAD not at the branch tip afterwards |
 | 129 | Invalid usage. `land --branch` setup: not the main checkout, branch missing or the default branch, main checkout on another branch |
 | 130 | `land` stopped by SIGINT or SIGTERM; the line names the step (gate, git, or gh) |
