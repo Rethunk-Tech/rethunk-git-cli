@@ -686,8 +686,15 @@ func (r *Repo) add(ctx context.Context, tracked bool, pathspecs []string) error 
 		// Tracked in HEAD but gone from the index while the worktree copy
 		// matches .gitignore: add refuses it as ignored, yet the removal
 		// is exactly what was asked to be committed.
+		// A skip-worktree or assume-unchanged entry is hidden on purpose, not removed.
 		if !tracked {
-			if entry, found, lerr := r.LsTreeTolerant(ctx, "HEAD", spec); lerr == nil && found && entry.Type == "blob" {
+			flagged, ierr := r.LsFilesTracked(ctx, "-v", "--", spec)
+			plain := ierr == nil
+			for _, line := range flagged {
+				plain = plain && strings.HasPrefix(line, "H ")
+			}
+			entry, found, lerr := r.LsTreeTolerant(ctx, "HEAD", spec)
+			if plain && lerr == nil && found && entry.Type == "blob" {
 				if rerr := r.RemoveFromIndex(ctx, entry.Path); rerr != nil {
 					return rerr
 				}
