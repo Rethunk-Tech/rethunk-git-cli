@@ -29,8 +29,9 @@ workflow fails if any artifact's `rgit languages` has no `sql` row:
 - linux/arm64 runs in an arm64 container under QEMU (dynamically linked;
   bare QEMU has no aarch64 glibc sysroot)
 
-See [`docs/INSTALL.md`](docs/INSTALL.md#cross-builds). Move Unreleased under
-the new heading and bump the README version badge (a static shield).
+See [`docs/INSTALL.md`](docs/INSTALL.md#cross-builds). `rgit release vX.Y.Z`
+does the version bump, land, tag and tag push
+([`docs/USAGE.md`](docs/USAGE.md#release)).
 
 Check `sqlGrammarVersion` in
 [`cmd/rgit-install/main.go`](cmd/rgit-install/main.go) against
