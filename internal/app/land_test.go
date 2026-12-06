@@ -4212,3 +4212,47 @@ func TestLandRunsIndependentReposTogether(t *testing.T) {
 		t.Errorf("%d whole stream lines of %d; stdout=%q", streamed, len(lines), stdout.String())
 	}
 }
+
+// A submodule pin that only a tag holds is published; git's =check would refuse it.
+func TestLandSubmodulePinOnTagOnly(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		tag       bool
+		wantKind  landKind
+		wantInMsg string
+	}{
+		{"tag-only pin pushes", true, landPushed, ""},
+		{"unpublished pin is refused by name", false, landRed, "submodule sub at "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			sub, subBare := repoWithOrigin(t)
+			_ = sub
+			umb, umbBare := repoWithOrigin(t)
+			gitOut(t, umb, "-c", "protocol.file.allow=always", "submodule", "add", subBare, "sub")
+			gittest.Commit(t.Context(), t, umb, "add sub")
+			gitOut(t, umb, "push", "origin", "HEAD")
+			gittest.Write(t, umb+"/sub", "pin.txt", "x\n")
+			gittest.Commit(t.Context(), t, umb+"/sub", "pin")
+			if tc.tag {
+				gitOut(t, umb+"/sub", "push", "origin", "HEAD:refs/tags/v1")
+			}
+			gitOut(t, umb, "add", "sub")
+			gittest.Commit(t.Context(), t, umb, "bump sub")
+			head := strings.TrimSpace(gitOut(t, umb, "rev-parse", "HEAD"))
+
+			res := landOne(umb, testLandDeps(t))
+			if res.Kind != tc.wantKind {
+				t.Fatalf("kind = %v lines=%v", res.Kind, res.Lines)
+			}
+			got := strings.TrimSpace(gitOut(t, umbBare, "rev-parse", "main"))
+			if tc.wantKind == landPushed && got != head {
+				t.Errorf("origin main = %s, want %s", got, head)
+			}
+			if tc.wantInMsg != "" && !strings.Contains(strings.Join(res.Lines, "\n"), tc.wantInMsg) {
+				t.Errorf("lines = %v, want %q", res.Lines, tc.wantInMsg)
+			}
+		})
+	}
+}

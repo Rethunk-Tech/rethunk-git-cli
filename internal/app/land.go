@@ -1391,7 +1391,13 @@ func landByRules(repo, def string, d landDeps, opts landPushOpts) landResult {
 		_, _ = d.git.run(repo, "branch", "-D", br)
 		_, _ = d.git.run(repo, "update-ref", "-d", "refs/remotes/"+remote+"/"+br)
 	}()
-	pushOut, err := pushRetryingDrop(d, repo, "push", "--recurse-submodules=check", remote, br)
+	flag, refusal := pushSubmodulePin(repo, logRange, d)
+	if refusal != "" {
+		res.Kind = landRed
+		res.Lines = []string{summaryRed(repo, refusal)}
+		return res
+	}
+	pushOut, err := pushRetryingDrop(d, repo, "push", flag, remote, br)
 	if err != nil {
 		dropSettingsOnHint(d.gh, slug, pushOut)
 		res.Kind = landRed
@@ -2108,7 +2114,13 @@ func dirtyTracked(repo string, d landDeps) bool {
 // done is false only when a protected branch sends the caller to the PR route.
 func pushDirect(repo, pushDir, remote string, d landDeps, opts landPushOpts, res landResult) (landResult, bool) {
 	pushed := opts.pushRef
-	out, err := pushRetryingDrop(d, pushDir, "push", "--recurse-submodules=check", remote, pushed+":refs/heads/"+opts.pushTo)
+	flag, refusal := pushSubmodulePin(pushDir, remote+"/"+opts.pushTo+".."+pushed, d)
+	if refusal != "" {
+		res.Kind = landRed
+		res.Lines = []string{summaryRed(repo, refusal)}
+		return res, true
+	}
+	out, err := pushRetryingDrop(d, pushDir, "push", flag, remote, pushed+":refs/heads/"+opts.pushTo)
 	if err != nil {
 		dropSettingsOnHint(d.gh, opts.slug, out)
 	}
@@ -2525,4 +2537,47 @@ func gitErrDetail(out string, err error) string {
 		return err.Error()
 	}
 	return "unknown error"
+}
+
+// unpublishedPin returns "path at sha" for the first submodule pin the range
+// changes that no ref of the submodule's origin (tags included) contains, or ""
+// when every pin is published. git's own --recurse-submodules=check looks at
+// remote-tracking branches only, so it refuses a pin that exists only on a tag.
+// A submodule that is not checked out, or whose commit is absent, is skipped.
+func unpublishedPin(dir, logRange string, d landDeps) string {
+	base, tip, ok := strings.Cut(logRange, "..")
+	if !ok || base == "" || tip == "" {
+		return ""
+	}
+	out, err := d.git.run(dir, "diff", "--raw", "--no-renames", "--ignore-submodules=none", base, tip)
+	if err != nil {
+		return ""
+	}
+	for line := range strings.SplitSeq(out, "\n") {
+		meta, path, ok := strings.Cut(line, "\t")
+		f := strings.Fields(meta)
+		if !ok || len(f) < 5 || f[1] != "160000" || strings.Trim(f[3], "0") == "" {
+			continue
+		}
+		sha := f[3]
+		sub := filepath.Join(dir, path)
+		if _, err := d.git.run(sub, "cat-file", "-e", sha+"^{commit}"); err != nil {
+			continue
+		}
+		_, _ = d.git.run(sub, "fetch", "--quiet", "--tags", "origin")
+		held, err := d.git.run(sub, "for-each-ref", "--contains", sha, "--count=1", "--format=%(refname)", "refs/remotes/origin", "refs/tags")
+		if err == nil && strings.TrimSpace(held) == "" {
+			return path + " at " + sha
+		}
+	}
+	return ""
+}
+
+// pushSubmodulePin returns the recurse flag for a push of the range: "no" once
+// every changed pin is published, else a refusal naming the unpublished pin.
+func pushSubmodulePin(dir, logRange string, d landDeps) (flag, refusal string) {
+	if pin := unpublishedPin(dir, logRange, d); pin != "" {
+		return "", "submodule " + pin + " is not on any remote branch or tag; push the submodule first"
+	}
+	return "--recurse-submodules=no", ""
 }
