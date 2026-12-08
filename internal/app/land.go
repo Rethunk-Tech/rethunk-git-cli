@@ -861,6 +861,7 @@ func makefileName(dir string) string {
 func makeHasInstall(ctx context.Context, dir string) bool {
 	cmd := exec.CommandContext(ctx, "make", "-q", "install")
 	cmd.Dir = dir
+	cmd.Env = topLevelMakeEnv()
 	cmd.Stdin = nil
 	if err := cmd.Run(); err == nil {
 		return true
@@ -871,9 +872,19 @@ func makeHasInstall(ctx context.Context, dir string) bool {
 	return false
 }
 
+// topLevelMakeEnv drops a calling make's state: another repo's install is not
+// its sub-make, and an inherited MAKELEVEL makes it print "Entering directory".
+func topLevelMakeEnv() []string {
+	return slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		return name == "MAKELEVEL" || name == "MAKEFLAGS" || name == "MFLAGS"
+	})
+}
+
 func runMakeInstall(ctx context.Context, dir string) (string, error) {
 	cmd := exec.CommandContext(ctx, "make", "install")
 	cmd.Dir = dir
+	cmd.Env = topLevelMakeEnv()
 	cmd.Stdin = nil
 	out, err := cmd.CombinedOutput()
 	return string(out), err

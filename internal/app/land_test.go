@@ -278,6 +278,18 @@ func TestLandInstallAfterDirectPush(t *testing.T) {
 	}
 }
 
+// Not parallel: it sets the environment a calling make would leave behind.
+func TestMakeInstallIgnoresACallingMake(t *testing.T) {
+	t.Setenv("MAKELEVEL", "1")
+	t.Setenv("MAKEFLAGS", "w")
+	dir := t.TempDir()
+	gittest.Write(t, dir, "Makefile", ".PHONY: install\ninstall:\n\t@echo test-bin\n")
+	out, err := runMakeInstall(t.Context(), dir)
+	if err != nil || out != "test-bin\n" {
+		t.Fatalf("out = %q err = %v", out, err)
+	}
+}
+
 func TestLandInstallSkipsWithoutMakefile(t *testing.T) {
 	t.Parallel()
 	dir, _ := repoWithOrigin(t)
