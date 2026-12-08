@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -213,6 +215,17 @@ func TestTrySpawnDaemon_StartFailureIsToleratedSilently(t *testing.T) {
 	spec := serverSpec{name: "test", bin: "not-a-real-executable", daemonArgs: noopDaemonArgs}
 
 	trySpawnDaemon(t.Context(), spec, sockPath)
+
+	// A failed Start must leave no pidfile; if something did spawn, kill
+	// it by its recorded PID so the test never leaks a process.
+	if raw, err := os.ReadFile(pidPath(sockPath)); err == nil {
+		if pid, convErr := strconv.Atoi(strings.TrimSpace(string(raw))); convErr == nil {
+			if p, findErr := os.FindProcess(pid); findErr == nil {
+				_ = p.Kill()
+			}
+		}
+		t.Errorf("pidfile %q exists; want no process spawned when Start() failed", pidPath(sockPath))
+	}
 
 	// The lock is still cleaned up by the same deferred cleanup regardless
 	// of whether the spawn it guarded actually succeeded.
