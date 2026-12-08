@@ -109,6 +109,9 @@ func TestStopStrandedDaemon_RecycledPIDIsLeftAlone(t *testing.T) {
 func TestDialSocket_HandshakeFailureStopsStrandedDaemon(t *testing.T) {
 	// cannot Parallel because t.Setenv("XDG_RUNTIME_DIR", ...) below
 	t.Setenv("XDG_RUNTIME_DIR", shortTempDir(t))
+	// The 150ms default dial budget lapses on a CPU-starved CI runner before
+	// the connect runs; the dial is skipped then and no daemon is ever stopped.
+	t.Setenv("RGIT_LSP_DIAL_TIMEOUT", "10s")
 	spec := standInSpec(false)
 	spec.name = "test-handshake-stop"
 
@@ -126,11 +129,14 @@ func TestDialSocket_HandshakeFailureStopsStrandedDaemon(t *testing.T) {
 		t.Error("dialSocket() degraded = false; want true after a handshake failure")
 	}
 
-	done := make(chan struct{})
-	go func() { _ = cmd.Wait(); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("daemon behind the failed handshake is still running")
+	// A stopped daemon is a zombie until the cleanup's Wait reaps it, and a
+	// zombie reads as an empty cmdline; a second Wait here would race that one.
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, alive := processArgv(cmd.Process.Pid); !alive {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("daemon behind the failed handshake is still running")
+		}
 	}
 }
