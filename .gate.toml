@@ -18,7 +18,8 @@ env = { GOFLAGS = "-race" }
 [gates.test]
 timeout = "5m"
 needs = ["build"]
-run = "go test -race -short ./..."
+run = "make test-short"
+env = { GOFLAGS = "-race" }
 
 [gates.vuln]
 timeout = "5m"
@@ -44,7 +45,7 @@ run = "[ \"${GITHUB_ACTIONS:-}\" = true ] && exit 0; { [ -f internal/resolve/sql
 e2e = true
 timeout = "10m"
 needs = ["build"]
-run = "go test -race ./..."
+run = "make test-race"
 
 # CI's `full` job SQL lane (rgit_sql). e2e: it needs the generated SQL parser
 # (tree-sitter-cli, `make sql-parser`) and about 20 s of extra cgo compile.
