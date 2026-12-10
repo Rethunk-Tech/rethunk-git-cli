@@ -152,7 +152,7 @@ func Run(ctx context.Context, repo *gitx.Repo, root string, opts Options) (*Repo
 // files does not start hundreds of parses at once.
 const maxConcurrentFileReports = 8
 
-var openForReport = resolve.Open
+var openForReport = resolve.OpenContext
 
 func parseStopped(err error) bool {
 	var timeout interface{ Timeout() bool }
@@ -306,7 +306,7 @@ func buildFileReport(ctx context.Context, repo *gitx.Repo, root string, scope Sc
 		return &FileReport{Path: newPath, Rows: []Row{{Status: StatusNoSymbols, Added: addedStr, Deleted: deletedStr}}}, nil, nil
 	}
 
-	oldFile, err := openForReport(lang, oldSrc)
+	oldFile, err := openForReport(ctx, lang, oldSrc)
 	if err != nil {
 		if parseStopped(err) {
 			return noSymbolsReport(newPath, addedStr, deletedStr), []string{newPath + ": " + err.Error()}, nil
@@ -314,7 +314,7 @@ func buildFileReport(ctx context.Context, repo *gitx.Repo, root string, scope Sc
 		return nil, nil, err
 	}
 	defer oldFile.Close()
-	newFile, err := openForReport(lang, newSrc)
+	newFile, err := openForReport(ctx, lang, newSrc)
 	if err != nil {
 		if parseStopped(err) {
 			return noSymbolsReport(newPath, addedStr, deletedStr), []string{newPath + ": " + err.Error()}, nil
@@ -392,7 +392,7 @@ func buildUntrackedReport(ctx context.Context, repo *gitx.Repo, root, path strin
 		return &FileReport{Path: path, Rows: []Row{{Status: StatusUntracked, Added: strconv.Itoa(countLines(content)), Deleted: "0"}}}, nil, nil
 	}
 
-	newFile, err := openForReport(lang, content)
+	newFile, err := openForReport(ctx, lang, content)
 	if err != nil {
 		if parseStopped(err) {
 			return &FileReport{Path: path, Rows: []Row{{Status: StatusUntracked, Added: strconv.Itoa(countLines(content)), Deleted: "0"}}}, []string{path + ": " + err.Error()}, nil
@@ -400,7 +400,7 @@ func buildUntrackedReport(ctx context.Context, repo *gitx.Repo, root, path strin
 		return nil, nil, err
 	}
 	defer newFile.Close()
-	oldFile, err := openForReport(lang, nil)
+	oldFile, err := openForReport(ctx, lang, nil)
 	if err != nil {
 		if parseStopped(err) {
 			return &FileReport{Path: path, Rows: []Row{{Status: StatusUntracked, Added: strconv.Itoa(countLines(content)), Deleted: "0"}}}, []string{path + ": " + err.Error()}, nil
@@ -602,7 +602,7 @@ func validateSym(ctx context.Context, repo *gitx.Repo, root string, scope Scope,
 		}
 	}
 
-	f, err := resolve.Open(lang, src)
+	f, err := resolve.OpenContext(ctx, lang, src)
 	if err != nil {
 		return nil, err
 	}

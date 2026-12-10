@@ -100,7 +100,7 @@ func TestResolve_DeepJSONScaling(t *testing.T) {
 		return strings.Repeat(`{"a":`, depth) + `0` + strings.Repeat("}", depth)
 	}
 	dir, _ := gittest.RepoWithFile(t.Context(), t, "deep.json", nested(12000), "add deep json")
-	src, err := os.ReadFile(filepath.Join(dir, "deep.json"))
+	src, err := os.ReadFile(filepath.Join(dir, "deep.json")) //nolint:gosec // path built from a test temp dir
 	if err != nil {
 		t.Fatal(err)
 	}

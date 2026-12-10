@@ -270,7 +270,7 @@ func TestResolve_CrossCheckLiveHTML(t *testing.T) {
 	ctx := t.Context()
 
 	attempt := func(anchor string) (degraded bool, err error) {
-		res, rerr := resolve.Resolve(lang, src, anchor)
+		res, rerr := resolve.ResolveContext(ctx, lang, src, anchor)
 		qt.Assert(t, qt.IsNil(rerr))
 		sess := lsp.NewSession()
 		defer sess.Close()

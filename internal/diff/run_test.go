@@ -50,7 +50,7 @@ func TestParallelFileReportsCancellationStopsRemaining(t *testing.T) {
 
 func TestRun_ParseTimeoutKeepsOtherFiles(t *testing.T) {
 	original := openForReport
-	openForReport = func(lang resolve.Language, src []byte) (*resolve.File, error) {
+	openForReport = func(ctx context.Context, lang resolve.Language, src []byte) (*resolve.File, error) {
 		if strings.Contains(string(src), "timeout_marker") {
 			return nil, fmt.Errorf("parse: %w", os.ErrDeadlineExceeded)
 		}

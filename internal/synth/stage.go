@@ -695,12 +695,12 @@ func openFilePlanFrom(ctx context.Context, repo *gitx.Repo, root, path, base str
 		worktreeExists: worktreeExists,
 	}
 	if headExists {
-		if fp.headFile, err = resolve.Open(lang, headSrc); err != nil {
+		if fp.headFile, err = resolve.OpenContext(ctx, lang, headSrc); err != nil {
 			return nil, err
 		}
 	}
 	if workExists {
-		if fp.workFile, err = resolve.Open(lang, workSrc); err != nil {
+		if fp.workFile, err = resolve.OpenContext(ctx, lang, workSrc); err != nil {
 			fp.close()
 			return nil, err
 		}
