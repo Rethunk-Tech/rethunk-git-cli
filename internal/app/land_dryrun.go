@@ -55,11 +55,10 @@ func dryRunRepo(r string, d landDeps) landDryRunRepo {
 		p.Status, p.Detail = "skipped", why
 		return p
 	}
-	top, err := d.git.run(r, "rev-parse", "--show-toplevel")
+	repo, err := toplevel(r, d)
 	if err != nil {
 		return skip("not a git repo")
 	}
-	repo := strings.TrimSpace(top)
 	p.Path = repo
 	def, ok := defaultBranchChecked(repo, d)
 	if !ok {
@@ -82,7 +81,7 @@ func dryRunRepo(r string, d landDeps) landDryRunRepo {
 	p.Ahead = strings.Split(log, "\n")
 	remote := upstreamRemote(repo, def, d)
 	var rules []string
-	if slug := slugFromOrigin(strings.TrimSpace(mustGit(repo, d, "config", "--get", "remote."+remote+".url"))); slug != "" {
+	if slug := slugFromOrigin(gitLine(repo, d, "config", "--get", "remote."+remote+".url")); slug != "" {
 		rules = lookupRules(slug, def, d)
 	}
 	needPR, mergeQueue := rulesNeedPR(rules)
@@ -100,7 +99,7 @@ func dryRunRepo(r string, d landDeps) landDryRunRepo {
 		p.Gate = "skipped (--no-gate)"
 	case behind > 0:
 		p.Gate = fmt.Sprintf("would run (after rebasing onto %d upstream commits)", behind)
-	case d.passed != nil && d.passed(repo, mustGit(repo, d, "rev-parse", "HEAD")):
+	case d.passed != nil && d.passed(repo, headSHA(repo, d)):
 		p.Gate = "would reuse pass"
 	}
 	p.Status = "would-land"

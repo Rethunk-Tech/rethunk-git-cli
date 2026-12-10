@@ -780,7 +780,7 @@ func catchUp(ctx context.Context, r string, d landDeps) (installFailed, fetched 
 	if strings.TrimSpace(subjects) == "" {
 		return false, true
 	}
-	before := strings.TrimSpace(mustGit(repo, d, "rev-parse", "HEAD"))
+	before := headSHA(repo, d)
 	if ahead && !dropAppliedLocalCommits(repo, upstream, d) {
 		return false, true
 	}
@@ -792,11 +792,11 @@ func catchUp(ctx context.Context, r string, d landDeps) (installFailed, fetched 
 		}
 	}
 	fastForwardDefaultAfterMerge(repo, def, d)
-	after := strings.TrimSpace(mustGit(repo, d, "rev-parse", "HEAD"))
+	after := headSHA(repo, d)
 	if after == before {
 		return false, true
 	}
-	short := strings.TrimSpace(mustGit(repo, d, "rev-parse", "--short", "HEAD"))
+	short := gitLine(repo, d, "rev-parse", "--short", "HEAD")
 	merged := ""
 	if pr != "" {
 		merged = " (merged PR #" + pr + ")"
@@ -832,7 +832,7 @@ func installPushedRepos(ctx context.Context, results []landResult, d landDeps) b
 		if res.Kind != landPushed {
 			continue
 		}
-		if head := strings.TrimSpace(mustGit(res.Repo, d, "rev-parse", "HEAD")); d.sha == "" && head != res.SHA {
+		if head := headSHA(res.Repo, d); d.sha == "" && head != res.SHA {
 			fmt.Fprintf(d.info(), "%s: skipped install (HEAD %s is not the pushed %s)\n", res.Repo, head, res.SHA)
 			failed = true
 			continue
@@ -1065,7 +1065,7 @@ func landOne(r string, d landDeps) landResult {
 		}
 	}
 
-	gated := strings.TrimSpace(mustGit(repo, d, "rev-parse", "HEAD"))
+	gated := headSHA(repo, d)
 	if gated == "" {
 		res.Kind = landRed
 		res.Lines = []string{summaryRed(repo, "cannot resolve HEAD to gate; nothing pushed")}
@@ -1170,7 +1170,7 @@ func resetToRemote(repo, target, branched string, d landDeps, res *landResult) {
 		return
 	}
 	defer unlock()
-	if head := strings.TrimSpace(mustGit(repo, d, "rev-parse", "HEAD")); head != branched {
+	if head := headSHA(repo, d); head != branched {
 		res.Lines = append(res.Lines, repo+": warning: HEAD moved since the PR was opened; local branch not reset")
 		return
 	}
@@ -1217,7 +1217,7 @@ func landSha(repo, def string, d landDeps) landResult {
 			res.Lines = []string{dirtySkipLine(repo, d)}
 			return res
 		}
-		if head := strings.TrimSpace(mustGit(repo, d, "rev-parse", "HEAD")); head != sha {
+		if head := headSHA(repo, d); head != sha {
 			res.Kind = landRed
 			res.Lines = []string{summaryRed(repo, "--sha can be gated only as HEAD; nothing pushed (--no-gate if already gated)")}
 			return res
@@ -1325,7 +1325,7 @@ func gateHead(repo string, d landDeps) (line, logPath string, ok bool) {
 
 func gateState(repo string, d landDeps) (head, status string) {
 	st, _ := d.git.run(repo, "status", "--porcelain=v1", "-z", "-uno")
-	return mustGit(repo, d, "rev-parse", "HEAD"), st
+	return headSHA(repo, d), st
 }
 
 // gateMoved is the refusal line when HEAD or the tracked tree differs from what was gated.
@@ -1373,7 +1373,7 @@ func landByRules(repo, def string, d landDeps, opts landPushOpts) landResult {
 	if remote == "" {
 		remote = "origin"
 	}
-	origin := strings.TrimSpace(mustGit(repo, d, "config", "--get", "remote."+remote+".url"))
+	origin := gitLine(repo, d, "config", "--get", "remote."+remote+".url")
 	slug := slugFromOrigin(origin)
 	res.Slug = slug
 	opts.slug = slug
@@ -1390,7 +1390,7 @@ func landByRules(repo, def string, d landDeps, opts landPushOpts) landResult {
 	}
 
 	br := "land/" + d.clock.Now().UTC().Format("20060102-150405")
-	subj := strings.TrimSpace(mustGit(repo, d, "log", "--format=- %s", logRange))
+	subj := gitLine(repo, d, "log", "--format=- %s", logRange)
 	if _, err := d.git.run(repo, "branch", br, prRef); err != nil {
 		res.Kind = landRed
 		res.Lines = []string{summaryRed(repo, err.Error())}
@@ -1482,7 +1482,7 @@ func landBranch(ctx context.Context, repoArg, branch string, install, noPush boo
 	if code != exitcode.Success {
 		return code
 	}
-	prep.gated = strings.TrimSpace(mustGit(prep.wt, d, "rev-parse", "HEAD"))
+	prep.gated = headSHA(prep.wt, d)
 	if prep.gated == "" {
 		fmt.Fprintf(d.stderr, "error: cannot resolve HEAD of %s to gate; nothing landed\n", prep.wt)
 		return exitcode.GitFailure
@@ -1643,7 +1643,7 @@ func landBranches(ctx context.Context, repoArg string, branches []string, instal
 		chain = b
 	}
 	last := preps[len(preps)-1]
-	last.gated = strings.TrimSpace(mustGit(last.wt, d, "rev-parse", "HEAD"))
+	last.gated = headSHA(last.wt, d)
 	if last.gated == "" {
 		fmt.Fprintf(d.stderr, "error: cannot resolve HEAD of %s to gate; nothing landed\n", last.wt)
 		return exitcode.GitFailure
@@ -1662,7 +1662,7 @@ func landBranches(ctx context.Context, repoArg string, branches []string, instal
 	}
 	for _, prep := range preps {
 		prep.gated = last.gated
-		sha := strings.TrimSpace(mustGit(prep.repo, d, "rev-parse", prep.branch))
+		sha := gitLine(prep.repo, d, "rev-parse", prep.branch)
 		cleanupLandBranch(prep, &landResult{Kind: landPushed, Route: "direct"}, true, d)
 		printLandBranchLine(prep, sha, logPath, "local", d)
 	}
@@ -1797,8 +1797,8 @@ func ffLandBranch(prep landBranchPrep, noPush bool, d landDeps) exitcode.Code {
 		fmt.Fprintf(d.stderr, "error: %s\n", strings.TrimPrefix(strings.TrimSpace(out), "error: "))
 		return exitcode.GitFailure
 	}
-	head := strings.TrimSpace(mustGit(prep.repo, d, "rev-parse", "HEAD"))
-	tip := strings.TrimSpace(mustGit(prep.repo, d, "rev-parse", prep.branch))
+	head := headSHA(prep.repo, d)
+	tip := gitLine(prep.repo, d, "rev-parse", prep.branch)
 	if head != tip {
 		fmt.Fprintf(d.stderr, "error: HEAD %s != %s %s\n", head, prep.branch, tip)
 		return exitcode.GitFailure
@@ -1812,7 +1812,7 @@ func finishLandBranch(ctx context.Context, prep landBranchPrep, logPath string, 
 			return code
 		}
 	}
-	sha := strings.TrimSpace(mustGit(prep.repo, d, "rev-parse", prep.branch))
+	sha := gitLine(prep.repo, d, "rev-parse", prep.branch)
 	if noPush {
 		// Merged into the local default branch, so the branch and its worktree are done either way.
 		cleanupLandBranch(prep, &landResult{Kind: landPushed, Route: "direct"}, true, d)
@@ -2120,9 +2120,17 @@ func aheadBehind(repo string, d landDeps) (ahead, behind int, err error) {
 	return gitx.ParseAheadBehind(strings.TrimSpace(out))
 }
 
-func mustGit(repo string, d landDeps, args ...string) string {
+func gitLine(repo string, d landDeps, args ...string) string {
 	out, _ := d.git.run(repo, args...)
-	return out
+	return strings.TrimSpace(out)
+}
+
+func mustGit(repo string, d landDeps, args ...string) string {
+	return gitLine(repo, d, args...)
+}
+
+func headSHA(repo string, d landDeps) string {
+	return gitLine(repo, d, "rev-parse", "HEAD")
 }
 
 func dirtyNames(status string) string {
@@ -2202,7 +2210,7 @@ func remoteHolds(dir string, d landDeps, remote, pushed, to string) bool {
 // upstreamRemote is the remote the default branch tracks, so the rules, the push and
 // the ls-remote check all talk to the one remote a bare `git push` would use.
 func upstreamRemote(repo, def string, d landDeps) string {
-	r := strings.TrimSpace(mustGit(repo, d, "config", "--get", "branch."+def+".remote"))
+	r := gitLine(repo, d, "config", "--get", "branch."+def+".remote")
 	if r == "" || r == "." {
 		return "origin"
 	}
