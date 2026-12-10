@@ -228,6 +228,12 @@ func TestDeclOrder_LanguageAdapters(t *testing.T) {
 			want: "foo,bar-baz,bar-baz.nested",
 		},
 		{
+			name: "json keys with escape sequences",
+			ext:  ".json",
+			src:  "{\"caf\\u00e9\": 1, \"caf\": 2, \"a\\\"b\": 3, \"\\u0041\": 4}\n",
+			want: "caf\\u00e9,caf,a\\\"b,\\u0041",
+		},
+		{
 			name: "yaml quoted and bare keys",
 			ext:  ".yaml",
 			src:  "foo: 1\n\"quoted\": 2\n'also': 3\n",

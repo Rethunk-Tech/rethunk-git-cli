@@ -118,25 +118,14 @@ func objectDeclarations(object *ts.Node, container string, src []byte) []Declara
 }
 
 // jsonKeyName reads a pair's own "key" field -- always a "string" node, the
-// only key shape JSON's grammar permits -- as a bare name. The key's own
-// text is quoted; string_content is the grammar's own unquoted inner node
-// (`"name"` parses as string wrapping a single string_content child
-// spanning exactly `name`), so no manual quote-stripping is needed the way
-// lang_yaml.go's quoted keys require. An empty string key (`""`)
-// has no string_content child at all and is left unaddressable rather than
-// resolved to an empty Bare, which would collide with itself the moment a
-// second one appeared and give no useful anchor to type in the first
-// place.
+// only key shape JSON's grammar permits -- as a bare name. An escaped key
+// splits into several children (string_content, escape_sequence, ...), so
+// the name is the quoted node's inner text, the same stripQuotes YAML and
+// JSON5 already use, not the first child. An empty string key (`""`) is
+// left unaddressable rather than resolved to an empty Bare.
 func jsonKeyName(src []byte, key *ts.Node) (string, bool) {
 	if key == nil || key.Kind() != "string" {
 		return "", false
 	}
-	if key.NamedChildCount() == 0 {
-		return "", false
-	}
-	content := key.NamedChild(0)
-	if content.Kind() != "string_content" {
-		return "", false
-	}
-	return nodeText(src, content), true
+	return stripQuotes(nodeText(src, key))
 }
