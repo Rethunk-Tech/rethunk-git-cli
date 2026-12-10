@@ -394,7 +394,10 @@ func runLogFollowRename(ctx context.Context, repo *gitx.Repo, startRev, file str
 			fmt.Fprintf(stderr, "rgit: %v\n", err)
 			return exitcode.GitFailure
 		}
-		_, _ = stdout.Write(out)
+		if err := writeVerbatim(stdout, out); err != nil {
+			fmt.Fprintf(stderr, "rgit: cannot write: %v\n", err)
+			return exitcode.GitFailure
+		}
 		return exitcode.Success
 	})
 }
@@ -490,7 +493,10 @@ func refuseLogFormatConflict(porcelain, asJSON, patch bool, stderr io.Writer) ex
 
 func writeLogOutput(stdout, stderr io.Writer, out []byte, asJSON bool) exitcode.Code {
 	if !asJSON {
-		_, _ = stdout.Write(out)
+		if err := writeVerbatim(stdout, out); err != nil {
+			fmt.Fprintf(stderr, "rgit: cannot write: %v\n", err)
+			return exitcode.GitFailure
+		}
 		return exitcode.Success
 	}
 	if err := writeLogJSON(stdout, out); err != nil {

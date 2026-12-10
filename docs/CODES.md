@@ -84,7 +84,7 @@ with `"schema": 1` first, then the payload (`diffs`, `sha`/`targets`,
 exclusive with `--porcelain` on `diff`, `commit`, `languages`, `doctor`,
 `symbols`, and `log`. `context` has no `--porcelain`; `--json` encodes the
 same stream. Errors under `--json` stay text on stderr; the exit code is
-the verdict. A FILE holding a tab or newline, or starting with a quote, is C-quoted
+the verdict. A FILE holding a tab, newline, or a C0/C1 control byte, or starting with a quote, is C-quoted
 in every `--porcelain` record (`"a\tb.go"`); `--json` carries it raw. Reordering or adding a column is a breaking change.
 
 ### The three `--porcelain` dialects
@@ -284,7 +284,7 @@ server<TAB>vtsls (typescript, tsx)<TAB>MISSING<TAB>not on PATH -- see docs/INSTA
 | `KIND` | `env` or `server` |
 | `NAME` | Check name; a server includes its languages |
 | `STATUS` | `ok` or `MISSING` — `--deep` never changes this column |
-| `DETAIL` | Path when `ok`, note when `MISSING`. `gh` appends ` (authenticated)` or ` (not authenticated -- rgit land cannot read branch rules; run gh auth login)`. `--deep` appends `(reachable)` or `(degraded -- handshake timed out or unanswered)` |
+| `DETAIL` | Path when `ok`, note when `MISSING`. `gh` appends `(authenticated)` or `(not authenticated -- rgit land cannot read branch rules; run gh auth login)`. `--deep` appends `(reachable)` or `(degraded -- handshake timed out or unanswered)` |
 
 Grammars stay in `rgit languages --porcelain`. Missing git is still 128;
 a missing server or CLI is still 0.
@@ -444,7 +444,7 @@ Empty history is `"commits": []`. `--json` with `--porcelain` or `-p` is
 
 ```text
 START,END<TAB>SYMBOL
-12,27	ValidateToken
+12,27 ValidateToken
 ```
 
 Source order. `START,END` is git's 1-based inclusive `-L` range — the same

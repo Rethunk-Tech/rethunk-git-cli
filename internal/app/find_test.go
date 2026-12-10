@@ -262,3 +262,22 @@ func TestRunFindDirThatIsAFileIsUsage(t *testing.T) {
 	qt.Assert(t, qt.StringContains(stderr, `not a directory "afile.txt"`))
 	qt.Assert(t, qt.Not(qt.StringContains(stderr, "rev-parse")))
 }
+
+// TestRunFindJSONKeepsNextLineInBody pins that --json is not control-stripped.
+func TestRunFindJSONKeepsNextLineInBody(t *testing.T) {
+	t.Parallel()
+	dir := tempRepo(t)
+	writeAppFile(t, dir, "a.go", "package a\n\nfunc W() string {\n\treturn \"\u0085\"\n}\n")
+	gittest.Commit(t.Context(), t, dir, "feat(a): W")
+
+	stdout, stderr, code := runApp(t, "-C", dir, "find", "--json", "--bodies", "1", "W")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	var top struct {
+		Hits []struct {
+			Body string `json:"body"`
+		} `json:"hits"`
+	}
+	qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(stdout), &top)))
+	qt.Assert(t, qt.Equals(len(top.Hits), 1))
+	qt.Assert(t, qt.StringContains(top.Hits[0].Body, "\u0085"))
+}

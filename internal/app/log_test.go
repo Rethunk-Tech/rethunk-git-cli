@@ -229,6 +229,18 @@ func TestRun_LogPatchFlagIncludesPatch(t *testing.T) {
 	}
 }
 
+// TestRun_LogPatchKeepsFormFeed pins that a patch body is written verbatim.
+func TestRun_LogPatchKeepsFormFeed(t *testing.T) {
+	t.Parallel()
+	dir := tempRepo(t)
+	writeAppFile(t, dir, "a.go", "package a\n\nfunc A() int {\n\treturn 1 // \f\n}\n\nfunc B() int {\n\treturn 2\n}\n")
+	gittest.Commit(t.Context(), t, dir, "fix(a): form feed")
+
+	stdout, stderr, code := runApp(t, "-C", dir, "log", "-p", "a.go:A")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	qt.Assert(t, qt.StringContains(stdout, "\f"))
+}
+
 // TestRun_LogResolvesAgainstHEADNotWorktree is the regression test for the
 // design decision itself: the anchor is resolved against HEAD's own blob,
 // never the worktree copy. An uncommitted edit that shifts A's line numbers

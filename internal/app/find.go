@@ -563,5 +563,9 @@ func writeFindJSON(w io.Writer, hits []findHit, bodies int) error {
 		}
 		records[i] = rec
 	}
-	return encodeJSON(w, findReport{Schema: jsonSchema, Hits: records})
+	var buf bytes.Buffer
+	if err := encodeJSON(&buf, findReport{Schema: jsonSchema, Hits: records}); err != nil {
+		return err
+	}
+	return writeVerbatim(w, buf.Bytes())
 }

@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -179,6 +180,20 @@ func TestRun_CommitJSONAgreesWithPorcelain(t *testing.T) {
 		qt.Assert(t, qt.Equals(code, exitcode.InvalidUsage), qt.Commentf("%v\n%s", args, stderr))
 		qt.Assert(t, qt.StringContains(stderr, "mutually exclusive"))
 	}
+}
+
+// TestRun_DiffPorcelainCQuotesControlInFile pins that a C1 byte in a path
+// is C-quoted in --porcelain (so stripControl never sees it) and raw in --json.
+func TestRun_DiffPorcelainCQuotesControlInFile(t *testing.T) {
+	t.Parallel()
+	dir := tempRepo(t)
+	name := "p\u0085.go"
+	gittest.Write(t, dir, name, "package p\n")
+
+	porcelain, stderr, code := runApp(t, "-C", dir, "diff", "--porcelain")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	qt.Assert(t, qt.StringContains(porcelain, strconv.Quote(name)))
+	qt.Assert(t, qt.Not(qt.StringContains(porcelain, name)))
 }
 
 func assertCommitJSONTargets(t *testing.T, raw json.RawMessage, porcelain string) {

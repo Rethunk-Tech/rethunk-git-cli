@@ -24,13 +24,34 @@ func RenderPorcelain(report *Report) string {
 }
 
 // QuotePath C-quotes a path that would break a tab- or newline-separated
-// record: one holding a tab or newline, or starting with a quote (so UnquotePath
-// stays unambiguous). Any other path is returned as is.
+// record: one holding a tab, newline, or a control byte that controlWriter
+// would otherwise drop, or starting with a quote (so UnquotePath stays
+// unambiguous). Any other path is returned as is.
 func QuotePath(p string) string {
-	if strings.ContainsAny(p, "\t\n") || strings.HasPrefix(p, `"`) {
+	if pathNeedsCQuote(p) {
 		return strconv.Quote(p)
 	}
 	return p
+}
+
+func pathNeedsCQuote(p string) bool {
+	if strings.HasPrefix(p, `"`) {
+		return true
+	}
+	for i := 0; i < len(p); i++ {
+		c := p[i]
+		switch {
+		case c == '\n' || c == '\t':
+			return true
+		case c == 0:
+		case c == '\r' && i+1 < len(p) && p[i+1] == '\n':
+		case c < 0x20 || c == 0x7f:
+			return true
+		case c == 0xc2 && i+1 < len(p) && p[i+1] >= 0x80 && p[i+1] <= 0x9f:
+			return true
+		}
+	}
+	return false
 }
 
 // UnquotePath reverses QuotePath.

@@ -128,7 +128,10 @@ func runBlame(ctx context.Context, dir string, args []string, stdout, stderr io.
 		fmt.Fprintf(stderr, "rgit: %v\n", err)
 		return exitcode.GitFailure
 	}
-	_, _ = stdout.Write(out)
+	if err := writeVerbatim(stdout, out); err != nil {
+		fmt.Fprintf(stderr, "rgit: cannot write: %v\n", err)
+		return exitcode.GitFailure
+	}
 	return exitcode.Success
 }
 
@@ -144,7 +147,10 @@ func runBlameFollowRename(ctx context.Context, repo *gitx.Repo, startRev, file s
 			fmt.Fprintf(stderr, "rgit: %v\n", err)
 			return exitcode.GitFailure
 		}
-		_, _ = stdout.Write(out)
+		if err := writeVerbatim(stdout, out); err != nil {
+			fmt.Fprintf(stderr, "rgit: cannot write: %v\n", err)
+			return exitcode.GitFailure
+		}
 		return exitcode.Success
 	})
 }

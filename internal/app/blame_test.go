@@ -494,3 +494,16 @@ func TestRun_LogOnUnbornBranchIsEmptyHistory(t *testing.T) {
 	_, stderr, code = runApp(t, "-C", dir, "log", "a.go")
 	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
 }
+
+// TestRun_BlamePorcelainKeepsFormFeed pins that git's porcelain bytes are
+// not stripped: a form feed in the blamed source must survive.
+func TestRun_BlamePorcelainKeepsFormFeed(t *testing.T) {
+	t.Parallel()
+	dir := tempRepo(t)
+	writeAppFile(t, dir, "a.go", "package a\n\nfunc A() int {\n\treturn 1 // \f\n}\n\nfunc B() int {\n\treturn 2\n}\n")
+	gittest.Commit(t.Context(), t, dir, "fix(a): form feed")
+
+	stdout, stderr, code := runApp(t, "-C", dir, "blame", "--porcelain", "a.go:A")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	qt.Assert(t, qt.StringContains(stdout, "\f"))
+}
