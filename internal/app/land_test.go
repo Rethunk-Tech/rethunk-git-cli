@@ -420,8 +420,8 @@ func TestLandPRViaRules(t *testing.T) {
 	if strings.Contains(out, "watching") {
 		t.Errorf("land still announces a watcher: %q", out)
 	}
-	if len(gh.merges) < 2 || gh.merges[0] != "plain" || gh.merges[1] != "auto:--squash" {
-		t.Errorf("merges = %#v; want plain then auto:--squash", gh.merges)
+	if len(gh.merges) < 2 || gh.merges[0] != "plain:--squash" || gh.merges[1] != "auto:--squash" {
+		t.Errorf("merges = %#v; want plain:--squash then auto:--squash", gh.merges)
 	}
 	assertNoFleetTouch(t, d)
 	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "--abbrev-ref", "HEAD")); got != "main" {
@@ -1754,7 +1754,7 @@ func (f *fakeGH) mergePR(_, _ string, auto bool, strategy string) error {
 	if auto {
 		f.merges = append(f.merges, "auto:"+strategy)
 	} else {
-		f.merges = append(f.merges, "plain")
+		f.merges = append(f.merges, "plain:"+strategy)
 	}
 	return nil
 }

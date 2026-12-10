@@ -1452,7 +1452,7 @@ func landByRules(repo, def string, d landDeps, opts landPushOpts) landResult {
 	}
 	// Plain merge first: with no required checks GitHub treats the PR as
 	// mergeable now, so --auto only warns and queues nothing.
-	if err := d.gh.mergePR(repo, br, false, ""); err != nil {
+	if err := d.gh.mergePR(repo, br, false, strategy); err != nil {
 		dropSettingsOnHint(d.gh, slug, err.Error())
 	}
 	// strategy is empty for a merge queue, so the queued request names no merge method.
