@@ -221,11 +221,15 @@ func runGateCmd(ctx context.Context, dir string, pushFollows bool) (string, erro
 	return string(out), err
 }
 
-// gatePassRecorded reads `gate --json record`: a fresh, complete, exit-0 pass of head on a clean tree.
-func gatePassRecorded(ctx context.Context, dir, head string) bool {
+func gateRecord(ctx context.Context, dir string) []byte {
 	cmd := exec.CommandContext(ctx, "gate", "-C", dir, "--json", "record") //nolint:gosec // gate argv is constructed by rgit, never a shell string
 	out, _ := cmd.Output()
-	return passOf(out, head)
+	return out
+}
+
+// gatePassRecorded reads `gate --json record`: a fresh, complete, exit-0 pass of head on a clean tree.
+func gatePassRecorded(ctx context.Context, dir, head string) bool {
+	return passOf(gateRecord(ctx, dir), head)
 }
 
 // passOf judges `gate --json record` output: a fresh, complete, exit-0 pass of head on a clean tree.
@@ -257,8 +261,7 @@ type failedGate struct {
 // gateFailuresRecorded reads the per-gate verdicts in `gate --json record`, so a red gate is named from
 // gate's data rather than its display text. Allowed failures and passes are left out.
 func gateFailuresRecorded(ctx context.Context, dir string) []failedGate {
-	cmd := exec.CommandContext(ctx, "gate", "-C", dir, "--json", "record") //nolint:gosec // gate argv is constructed by rgit, never a shell string
-	out, _ := cmd.Output()
+	out := gateRecord(ctx, dir)
 	var rec struct {
 		Gates []struct {
 			Name    string `json:"name"`
