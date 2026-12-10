@@ -790,6 +790,13 @@ func catchUp(ctx context.Context, r string, d landDeps) (installFailed, fetched 
 	if strings.TrimSpace(subjects) == "" {
 		return false, true
 	}
+	// A commit made between the checks above and the reset would be rewound off the branch.
+	lock, err := gitx.New(repo).LockCommits(d.ctx)
+	if err != nil {
+		return false, true
+	}
+	unlock := sync.OnceFunc(lock)
+	defer unlock()
 	before := headSHA(repo, d)
 	if ahead && !dropAppliedLocalCommits(repo, upstream, d) {
 		return false, true
@@ -803,6 +810,7 @@ func catchUp(ctx context.Context, r string, d landDeps) (installFailed, fetched 
 	}
 	fastForwardDefaultAfterMerge(repo, def, d)
 	after := headSHA(repo, d)
+	unlock()
 	if after == before {
 		return false, true
 	}
