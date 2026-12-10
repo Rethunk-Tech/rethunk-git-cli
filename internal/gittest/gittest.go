@@ -173,6 +173,15 @@ func Clone(ctx context.Context, t testing.TB, src string) string {
 	return dir
 }
 
+// TerminalPromptLog installs a git shim that records GIT_TERMINAL_PROMPT
+// and returns the log path plus the shim directory for PATH.
+func TerminalPromptLog(t *testing.T) (logPath, binDir string) {
+	t.Helper()
+	logPath = filepath.Join(t.TempDir(), "env.log")
+	binDir = GitShim(t, `printf '%s\n' "${GIT_TERMINAL_PROMPT-unset}" >> '`+logPath+`'`)
+	return logPath, binDir
+}
+
 // withFixtureTemplate returns args with --template=<fixtureTemplate> inserted
 // directly after "init". A caller that set its own --template keeps it: the
 // template under test is then the point of that call.

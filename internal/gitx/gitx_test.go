@@ -1457,8 +1457,8 @@ func TestNew_DisablesCredentialPromptWithoutTerminal(t *testing.T) {
 			} else if err := os.Unsetenv("GIT_TERMINAL_PROMPT"); err != nil {
 				t.Fatal(err)
 			}
-			log := filepath.Join(t.TempDir(), "env.log")
-			t.Setenv("PATH", gittest.GitShim(t, `printf '%s\n' "${GIT_TERMINAL_PROMPT-unset}" >> '`+log+`'`))
+			log, bin := gittest.TerminalPromptLog(t)
+			t.Setenv("PATH", bin)
 			dir, repo := gittest.New(t.Context(), t)
 			_ = dir
 			if _, err := repo.IgnoreCase(t.Context()); err != nil {
