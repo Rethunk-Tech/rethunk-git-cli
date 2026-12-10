@@ -134,6 +134,20 @@ const (
 	rgitLandFlags       = "--repos --branch --sha --no-gate --dry-run --push --keep-worktree --json --stream --install -h --help"
 )
 
+const completionSymbolsHelper = `# Symbol candidates come from rgit symbols FILE (commit uses --for-commit).
+_rgit_symbols() {
+    local file="$1" cmd="$2" d
+    local -a c=()
+    shift 2
+    for d in "$@"; do c+=(-C "$d"); done
+    if [[ "$cmd" == "commit" ]]; then
+        rgit "${c[@]}" symbols --for-commit "$file" 2>/dev/null
+    else
+        rgit "${c[@]}" symbols "$file" 2>/dev/null
+    fi
+}
+`
+
 // bashCompletionScript is emitted verbatim by `rgit completion bash`. The
 // one dynamic piece -- symbol names after "FILE:" -- shells back out to
 // `rgit symbols FILE`, or its commit-safe mode for `commit`, lists declarations
@@ -164,19 +178,7 @@ _rgit_find_flags="` + rgitFindFlags + `"
 _rgit_land_flags="` + rgitLandFlags + `"
 _rgit_release_flags="` + rgitReleaseFlags + `"
 
-# Symbol candidates come from rgit symbols FILE (commit uses --for-commit).
-_rgit_symbols() {
-    local file="$1" cmd="$2" d
-    local -a c=()
-    shift 2
-    for d in "$@"; do c+=(-C "$d"); done
-    if [[ "$cmd" == "commit" ]]; then
-        rgit "${c[@]}" symbols --for-commit "$file" 2>/dev/null
-    else
-        rgit "${c[@]}" symbols "$file" 2>/dev/null
-    fi
-}
-
+` + completionSymbolsHelper + `
 _rgit_completion() {
     local cur cmd i d v r
     local -a cdirs=()
@@ -301,19 +303,7 @@ _rgit_find_flags=(` + rgitFindFlags + `)
 _rgit_land_flags=(` + rgitLandFlags + `)
 _rgit_release_flags=(` + rgitReleaseFlags + `)
 
-# Symbol candidates come from rgit symbols FILE (commit uses --for-commit).
-_rgit_symbols() {
-    local file="$1" cmd="$2" d
-    local -a c=()
-    shift 2
-    for d in "$@"; do c+=(-C "$d"); done
-    if [[ "$cmd" == "commit" ]]; then
-        rgit "${c[@]}" symbols --for-commit "$file" 2>/dev/null
-    else
-        rgit "${c[@]}" symbols "$file" 2>/dev/null
-    fi
-}
-
+` + completionSymbolsHelper + `
 _rgit() {
     local cur cmd d
     local -a cdirs=()
