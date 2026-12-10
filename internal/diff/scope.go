@@ -374,8 +374,11 @@ func resolveRevPathScope(a, b cli.RevPath) Scope {
 // merge base has to be resolved explicitly.
 func resolveRangeScope(ctx context.Context, repo *gitx.Repo, rangeToken string) (Scope, error) {
 	if a, b, ok := strings.Cut(rangeToken, "..."); ok {
-		if a == "" || b == "" {
-			return Scope{}, &UsageError{Msg: fmt.Sprintf("malformed revision range %q", rangeToken)}
+		if a == "" {
+			a = "HEAD"
+		}
+		if b == "" {
+			b = "HEAD"
 		}
 		base, ok, err := repo.MergeBase(ctx, a, b)
 		if err != nil {
@@ -387,8 +390,11 @@ func resolveRangeScope(ctx context.Context, repo *gitx.Repo, rangeToken string) 
 		return Scope{Old: revSide(base), New: revSide(b), NumstatArgs: []string{rangeToken}}, nil
 	}
 	if a, b, ok := strings.Cut(rangeToken, ".."); ok {
-		if a == "" || b == "" {
-			return Scope{}, &UsageError{Msg: fmt.Sprintf("malformed revision range %q", rangeToken)}
+		if a == "" {
+			a = "HEAD"
+		}
+		if b == "" {
+			b = "HEAD"
 		}
 		return Scope{Old: revSide(a), New: revSide(b), NumstatArgs: []string{rangeToken}}, nil
 	}

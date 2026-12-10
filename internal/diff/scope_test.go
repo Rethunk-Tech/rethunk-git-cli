@@ -95,42 +95,36 @@ func TestResolveRangeScope_ThreeDotUsesMergeBaseTwoDotUsesLiteralA(t *testing.T)
 	}
 }
 
-// TestResolveRangeScope_ErrorPaths covers every branch in
-// internal/diff/scope.go's resolveRangeScope that reports rather than
-// resolves: a malformed three- or two-dot range with an empty endpoint,
-// and two revisions with no common ancestor at all. Each is reachable from
-// ordinary CLI input (`rgit diff A...`, `rgit diff ..B`), and each has to
-// come back as a *UsageError specifically -- internal/app maps that type,
-// and only that type, to exit 129 rather than exit 128.
-func TestResolveRangeScope_ErrorPaths(t *testing.T) {
+func TestRun_OpenEndedRanges(t *testing.T) {
 	t.Parallel()
-	// One case per separator, not one per missing side: scope.go's own
-	// check is a single `a == "" || b == ""`, so a missing left endpoint
-	// and a missing right endpoint hit the identical branch -- a second
-	// case per separator would cover nothing the first does not already.
-	for _, tc := range []struct {
-		name  string
-		token string
-		want  string
-	}{
-		{"three-dot missing left endpoint", "...HEAD", `malformed revision range "...HEAD"`},
-		{"two-dot missing right endpoint", "HEAD..", `malformed revision range "HEAD.."`},
+	dir, repo := gittest.RepoWithFile(t.Context(), t, "f.py", "def f():\n    return 1\n", "chore: base")
+	gittest.Write(t, dir, "f.py", "def f():\n    return 2\n")
+	gittest.Commit(t.Context(), t, dir, "chore: change")
+	for _, pair := range [][2]string{
+		{"HEAD~1..", "HEAD~1..HEAD"},
+		{"..HEAD~1", "HEAD..HEAD~1"},
+		{"HEAD~1...", "HEAD~1...HEAD"},
+		{"...HEAD~1", "HEAD...HEAD~1"},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(pair[0], func(t *testing.T) {
 			t.Parallel()
-			ctx := t.Context()
-			_, repo := gittest.RepoWithFile(ctx, t, "f.txt", "one\n", "chore: fixture")
-			_, err := resolveRangeScope(ctx, repo, tc.token)
-			var uerr *UsageError
-			if !errors.As(err, &uerr) {
-				t.Fatalf("resolveRangeScope(%q) error = %v (%T); want *UsageError", tc.token, err, err)
+			got, err := Run(t.Context(), repo, dir, Options{RangeFlag: pair[0]})
+			if err != nil {
+				t.Fatal(err)
 			}
-			if uerr.Error() != tc.want {
-				t.Errorf("resolveRangeScope(%q) = %q; want %q", tc.token, uerr.Error(), tc.want)
+			want, err := Run(t.Context(), repo, dir, Options{RangeFlag: pair[1]})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if RenderPorcelain(got) != RenderPorcelain(want) {
+				t.Errorf("got %q; want %q", RenderPorcelain(got), RenderPorcelain(want))
 			}
 		})
 	}
+}
 
+func TestResolveRangeScope_ErrorPaths(t *testing.T) {
+	t.Parallel()
 	t.Run("no merge base between two orphan branches", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

@@ -53,7 +53,8 @@ Git pathspec magic is **leading**-colon. An interior colon is free for
 `git rev-parse --verify` fails on range syntax. Only a token that is not
 an existing worktree/index/HEAD path is a range — `../shared/util.go`
 contains `..` and is a path. At most one range; a second is 129. `--range`
-is the explicit form and exclusive with the positional.
+is the explicit form and exclusive with the positional. An omitted range
+endpoint defaults to `HEAD`, as in git.
 
 First match wins:
 
