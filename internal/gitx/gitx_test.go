@@ -9,9 +9,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1525,5 +1527,62 @@ func TestFindRename_TakesBracketPathLiterally(t *testing.T) {
 	}
 	if _, old, found, err := repo.FindRename(t.Context(), "HEAD", "r/[id].py"); err != nil || !found || old != "r/old.py" {
 		t.Errorf("FindRename(r/[id].py) = %q %t %v", old, found, err)
+	}
+}
+
+func TestLockCommitsNamesTheHolderWhileWaiting(t *testing.T) {
+	t.Parallel()
+	_, repo := gittest.New(t.Context(), t)
+	ctx := t.Context()
+
+	unlock, err := repo.LockCommits(ctx)
+	if err != nil {
+		t.Fatalf("first LockCommits: %v", err)
+	}
+	var notice bytes.Buffer
+	released := make(chan struct{})
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		unlock()
+		close(released)
+	}()
+	second, err := repo.LockCommitsWithNotice(ctx, &notice, 100*time.Millisecond)
+	if err != nil {
+		t.Fatalf("second lockCommits: %v", err)
+	}
+	second()
+	<-released
+	if want := "pid " + strconv.Itoa(os.Getpid()); !strings.Contains(notice.String(), want) {
+		t.Errorf("notice = %q; want it to name %q", notice.String(), want)
+	}
+}
+
+func TestLockCommitsReturnsOnCancel(t *testing.T) {
+	t.Parallel()
+	_, repo := gittest.New(t.Context(), t)
+	unlock, err := repo.LockCommits(t.Context())
+	if err != nil {
+		t.Fatalf("first LockCommits: %v", err)
+	}
+	defer unlock()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		cancel()
+	}()
+	done := make(chan error, 1)
+	go func() {
+		_, err := repo.LockCommitsWithNotice(ctx, io.Discard, 2*time.Second)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("lockCommits after cancel = %v; want context.Canceled", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("lockCommits still blocked 1s after cancel")
 	}
 }

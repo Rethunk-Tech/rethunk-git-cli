@@ -1,11 +1,13 @@
-package gitx
+package gitx_test
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gittest"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
 )
 
 func TestCheckOnlyBaseAcceptsHEADBuiltOnTheSeededCommit(t *testing.T) {
@@ -15,8 +17,8 @@ func TestCheckOnlyBaseAcceptsHEADBuiltOnTheSeededCommit(t *testing.T) {
 	base := headSHA(t, dir)
 	writeCommit(t, dir, "two\n", "chore: two")
 
-	err := repo.checkOnlyBase(t.Context(), CommitOptions{
-		Only: &OnlyIndex{BaseCommit: base},
+	err := repo.CheckOnlyBase(t.Context(), gitx.CommitOptions{
+		Only: &gitx.OnlyIndex{BaseCommit: base},
 	})
 	if err != nil {
 		t.Fatalf("checkOnlyBase(parent is base) = %v; want nil", err)
@@ -30,8 +32,8 @@ func TestCheckOnlyBaseRefusesWhenHEADParentIsNotTheSeededCommit(t *testing.T) {
 	writeCommit(t, dir, "two\n", "chore: two")
 	head := headSHA(t, dir)
 
-	err := repo.checkOnlyBase(t.Context(), CommitOptions{
-		Only: &OnlyIndex{BaseCommit: head},
+	err := repo.CheckOnlyBase(t.Context(), gitx.CommitOptions{
+		Only: &gitx.OnlyIndex{BaseCommit: head},
 	})
 	if err == nil {
 		t.Fatal("checkOnlyBase(base is HEAD) = nil; want HEAD-moved error")
@@ -48,9 +50,9 @@ func TestCheckOnlyBaseAmendAcceptsWhenParentsStillMatch(t *testing.T) {
 	writeCommit(t, dir, "two\n", "chore: two")
 	base := headSHA(t, dir)
 
-	err := repo.checkOnlyBase(t.Context(), CommitOptions{
+	err := repo.CheckOnlyBase(t.Context(), gitx.CommitOptions{
 		Amend: true,
-		Only:  &OnlyIndex{BaseCommit: base},
+		Only:  &gitx.OnlyIndex{BaseCommit: base},
 	})
 	if err != nil {
 		t.Fatalf("checkOnlyBase(amend, same parent) = %v; want nil", err)
@@ -64,9 +66,9 @@ func TestCheckOnlyBaseAmendRefusesWhenAForeignCommitWasReplaced(t *testing.T) {
 	base := headSHA(t, dir)
 	writeCommit(t, dir, "two\n", "chore: two")
 
-	err := repo.checkOnlyBase(t.Context(), CommitOptions{
+	err := repo.CheckOnlyBase(t.Context(), gitx.CommitOptions{
 		Amend: true,
-		Only:  &OnlyIndex{BaseCommit: base},
+		Only:  &gitx.OnlyIndex{BaseCommit: base},
 	})
 	if err == nil {
 		t.Fatal("checkOnlyBase(amend after a later commit) = nil; want parent mismatch")
@@ -82,25 +84,18 @@ func TestCheckOnlyBaseAmendOfARootCommitAcceptsARootHEAD(t *testing.T) {
 	writeCommit(t, dir, "one\n", "chore: one")
 	base := headSHA(t, dir)
 
-	err := repo.checkOnlyBase(t.Context(), CommitOptions{
+	err := repo.CheckOnlyBase(t.Context(), gitx.CommitOptions{
 		Amend: true,
-		Only:  &OnlyIndex{BaseCommit: base},
+		Only:  &gitx.OnlyIndex{BaseCommit: base},
 	})
 	if err != nil {
 		t.Fatalf("checkOnlyBase(amend root) = %v; want nil -- neither side has a parent", err)
 	}
 }
 
-func commitRepo(t *testing.T) (dir string, repo *Repo) {
+func commitRepo(t *testing.T) (dir string, repo *gitx.Repo) {
 	t.Helper()
-	dir = t.TempDir()
-	init := exec.CommandContext(t.Context(), "git", "init", "-q", "-b", "main", dir) //nolint:gosec // dir is a test temp path passed as argv
-	if out, err := init.CombinedOutput(); err != nil {
-		t.Fatalf("git init: %v: %s", err, out)
-	}
-	runGit(t, dir, "config", "user.email", "rgit-test@example.com")
-	runGit(t, dir, "config", "user.name", "rgit Test")
-	return dir, New(dir)
+	return gittest.New(t.Context(), t)
 }
 
 func writeCommit(t *testing.T, dir, content, msg string) {
@@ -108,21 +103,11 @@ func writeCommit(t *testing.T, dir, content, msg string) {
 	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	runGit(t, dir, "add", "a.txt")
-	runGit(t, dir, "commit", "-q", "-m", msg)
+	gittest.Git(t.Context(), t, dir, "add", "a.txt")
+	gittest.Git(t.Context(), t, dir, "commit", "-q", "-m", msg)
 }
 
 func headSHA(t *testing.T, dir string) string {
 	t.Helper()
-	return strings.TrimSpace(runGit(t, dir, "rev-parse", "--verify", "HEAD"))
-}
-
-func runGit(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir}, args...)...) //nolint:gosec // dir and args are fixture argv, never a shell
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v: %s", args, err, out)
-	}
-	return string(out)
+	return strings.TrimSpace(gittest.Git(t.Context(), t, dir, "rev-parse", "--verify", "HEAD"))
 }

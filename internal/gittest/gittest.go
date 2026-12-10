@@ -143,16 +143,25 @@ func RepoWithFile(ctx context.Context, t testing.TB, rel, content, message strin
 // init too -- starts with an identity and auto-maintenance off.
 func Git(ctx context.Context, t testing.TB, dir string, args ...string) string {
 	t.Helper()
+	out, err := GitErr(ctx, t, dir, args...)
+	if err != nil {
+		t.Fatalf("git %v: %v: %s", args, err, out)
+	}
+	return out
+}
+
+// GitErr runs one git command in dir and returns combined output and the
+// error. Tests that expect git to fail use this instead of Git, which
+// fatals.
+func GitErr(ctx context.Context, t testing.TB, dir string, args ...string) (string, error) {
+	t.Helper()
 	if len(args) > 0 && args[0] == "init" {
 		args = withFixtureTemplate(t, args)
 	}
 	cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // fixture arguments go directly to the real git binary, never through a shell
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v: %s", args, err, out)
-	}
-	return string(out)
+	return string(out), err
 }
 
 // Head is the trimmed SHA at dir's HEAD.

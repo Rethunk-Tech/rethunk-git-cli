@@ -19,7 +19,6 @@ package app
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -501,7 +500,7 @@ func TestRun_ConcludeMergeWithoutTargets(t *testing.T) {
 		gitOut(t, dir, "checkout", "-q", "main")
 		writeAppFile(t, dir, "f.txt", "main\n")
 		gitOut(t, dir, "commit", "-qam", "feat: main")
-		_ = exec.CommandContext(t.Context(), "git", "-C", dir, "merge", "--no-ff", "side").Run() //nolint:gosec // test args; conflicts by design
+		_, _ = gittest.GitErr(t.Context(), t, dir, "merge", "--no-ff", "side")
 		writeAppFile(t, dir, "f.txt", "resolved\n")
 		_, stderr, code := runApp(t, "-C", dir, "commit", "--stage-only", "f.txt")
 		qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
@@ -544,8 +543,7 @@ func TestRun_OnlyRefusedDuringConflictedCherryPick(t *testing.T) {
 
 func expectGitFailure(t *testing.T, dir string, args ...string) {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir}, args...)...) //nolint:gosec // test arguments go directly to the real git binary, never through a shell
-	if err := cmd.Run(); err == nil {
+	if _, err := gittest.GitErr(t.Context(), t, dir, args...); err == nil {
 		t.Fatalf("git %v succeeded; want failure", args)
 	}
 }

@@ -2,6 +2,7 @@ package gitx
 
 import (
 	"context"
+	"io"
 	"time"
 )
 
@@ -47,3 +48,14 @@ var ResetCommand = resetCommand
 
 // HookRunnable exposes hookRunnable so a Linux test covers the Windows rule.
 var HookRunnable = hookRunnable
+
+// CheckOnlyBase exposes checkOnlyBase to the external test package.
+func (r *Repo) CheckOnlyBase(ctx context.Context, opts CommitOptions) error {
+	return r.checkOnlyBase(ctx, opts)
+}
+
+// LockCommitsWithNotice exposes lockCommits so tests can pass a notice
+// writer and wait interval.
+func (r *Repo) LockCommitsWithNotice(ctx context.Context, notice io.Writer, after time.Duration) (func(), error) {
+	return r.lockCommits(ctx, notice, after)
+}

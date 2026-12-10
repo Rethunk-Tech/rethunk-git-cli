@@ -464,8 +464,7 @@ func TestLsFilesSplitsTrackedUntrackedAndPathspec(t *testing.T) {
 func TestIgnoreCaseReportsFalseWhenTheSettingIsUnset(t *testing.T) {
 	t.Parallel()
 	dir, _ := gittest.New(t.Context(), t)
-	cmd := exec.CommandContext(t.Context(), "git", "-C", dir, "config", "--unset-all", "core.ignorecase") //nolint:gosec // dir is a test temp path passed as argv
-	_ = cmd.Run()
+	_, _ = gittest.GitErr(t.Context(), t, dir, "config", "--unset-all", "core.ignorecase")
 	repo := gitx.New(dir)
 
 	got, err := repo.IgnoreCase(t.Context())
