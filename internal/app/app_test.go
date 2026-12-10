@@ -483,6 +483,17 @@ func TestRun_CommitExitCodes(t *testing.T) {
 		_, _, code := runApp(t, "-C", dir, "commit", "--allow-empty", "-m", "chore: empty", "a.go:A")
 		qt.Assert(t, qt.Equals(code, exitcode.Success))
 	})
+
+	t.Run("gitignored untracked file is exit 7", func(t *testing.T) {
+		t.Parallel()
+		dir := tempRepo(t)
+		writeAppFile(t, dir, ".gitignore", "secret.log\n")
+		gittest.Commit(t.Context(), t, dir, "chore: ignore secrets")
+		writeAppFile(t, dir, "secret.log", "token\n")
+		_, stderr, code := runApp(t, "-C", dir, "commit", "-m", "chore: leak", "secret.log")
+		qt.Assert(t, qt.Equals(code, exitcode.PathRefused))
+		qt.Assert(t, qt.StringContains(stderr, "gitignored and untracked"))
+	})
 }
 
 // TestRun_CommitWarnsOnNonConventionalMessage pins the advisory: the shape
