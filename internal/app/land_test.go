@@ -826,6 +826,20 @@ func TestExecGitParsedOutputIgnoresStderrWarning(t *testing.T) {
 	}
 }
 
+func TestLandBranchUnrunnableGatePrintsReason(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	featWorktree(t, dir)
+	d, _, stderr := landDepsOut(t)
+	d.gate = func(string, bool) (string, error) { return "", errors.New("gate: not on PATH") }
+	if code := runLandWith(t.Context(), dir, []string{"--branch", "feat", "--push"}, d); code != 3 {
+		t.Fatalf("code = %v; want 3", code)
+	}
+	if !strings.Contains(stderr.String(), "gate: not on PATH") {
+		t.Errorf("stderr = %q", stderr.String())
+	}
+}
+
 func TestLandBranchRedGateExit3(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)

@@ -1729,6 +1729,9 @@ func gateLandBranch(prep landBranchPrep, d landDeps) (string, exitcode.Code) {
 		return exitcode.Success
 	}
 	out, gateErr := d.gate(prep.wt, pushFollows)
+	if gateErr != nil && out == "" {
+		out = gateErr.Error() + "\n"
+	}
 	if werr := os.WriteFile(logPath, []byte(out), 0o600); werr != nil {
 		fmt.Fprintf(d.stderr, "error: %v\n", werr)
 		return "", exitcode.GitFailure
