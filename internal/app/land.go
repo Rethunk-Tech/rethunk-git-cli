@@ -558,9 +558,7 @@ func runLandWith(ctx context.Context, dir string, args []string, d landDeps) exi
 		}
 	} else if dir != "" {
 		for i, r := range repos {
-			if !filepath.IsAbs(r) {
-				repos[i] = filepath.Join(dir, r)
-			}
+			repos[i] = underDir(dir, r)
 		}
 	}
 	d.asJSON = jsonFlag(ctx) || argJSON

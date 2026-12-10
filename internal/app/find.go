@@ -260,19 +260,12 @@ func planFindSearches(ctx context.Context, chdir string, dirs []string, stderr i
 }
 
 func absFindDir(chdir, d string, stderr io.Writer) (string, exitcode.Code) {
-	if filepath.IsAbs(d) {
-		return filepath.Clean(d), exitcode.Success
+	abs, err := invocationPath(chdir, d)
+	if err != nil {
+		fmt.Fprintf(stderr, "rgit: %v\n", err)
+		return "", exitcode.GitFailure
 	}
-	base := chdir
-	if base == "" {
-		cwd, err := os.Getwd()
-		if err != nil {
-			fmt.Fprintf(stderr, "rgit: %v\n", err)
-			return "", exitcode.GitFailure
-		}
-		base = cwd
-	}
-	return filepath.Clean(filepath.Join(base, d)), exitcode.Success
+	return filepath.Clean(abs), exitcode.Success
 }
 
 type findRank int

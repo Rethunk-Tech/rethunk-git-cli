@@ -10,7 +10,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -253,10 +252,8 @@ func parseChdir(args []string, stderr io.Writer) (dir string, rest []string, cod
 		}
 		switch next := args[1]; {
 		case next == "":
-		case dir == "" || filepath.IsAbs(next):
-			dir = next
 		default:
-			dir = filepath.Join(dir, next)
+			dir = underDir(dir, next)
 		}
 		args = args[2:]
 	}

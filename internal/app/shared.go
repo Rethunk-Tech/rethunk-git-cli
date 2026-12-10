@@ -173,6 +173,15 @@ func invocationPath(dir, path string) (string, error) {
 	return filepath.Join(dir, path), nil
 }
 
+// underDir joins p onto dir when p is relative, and leaves an absolute p
+// unchanged — the same `-C dir` accumulation git uses for a later path.
+func underDir(dir, p string) string {
+	if filepath.IsAbs(p) {
+		return p
+	}
+	return filepath.Join(dir, p)
+}
+
 // readPathspecFile reads git's pathspec-file format. Each non-empty line (or
 // NUL-delimited record) is returned as one target; records are appended to the
 // command's positionals and are never parsed as flags.

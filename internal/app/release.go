@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -70,8 +69,8 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 			}
 			i = next
 			repo = val
-			if dir != "" && !filepath.IsAbs(repo) {
-				repo = filepath.Join(dir, repo)
+			if dir != "" {
+				repo = underDir(dir, repo)
 			}
 		case strings.HasPrefix(a, "-"):
 			return usage("unknown argument: " + a)
