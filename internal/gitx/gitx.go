@@ -2107,11 +2107,29 @@ func (r *Repo) blame(ctx context.Context, rev, path string, start, end int, extr
 // -L argument with no escape, and a NUL would truncate the path at the
 // syscall boundary.
 func (r *Repo) LogLineRange(ctx context.Context, path string, start, end int, extra ...string) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := r.LogLineRangeTo(ctx, &buf, path, start, end, extra...); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// LogLineRangeTo is LogLineRange with git's output streamed to w as git
+// produces it, so a long -L history (especially -p) does not have to sit
+// in one []byte first.
+func (r *Repo) LogLineRangeTo(ctx context.Context, w io.Writer, path string, start, end int, extra ...string) error {
 	if strings.ContainsAny(path, ":\n\x00") {
-		return nil, &LineRangePathError{Path: path}
+		return &LineRangePathError{Path: path}
 	}
 	args := append([]string{"log", "--no-textconv", fmt.Sprintf("-L%d,%d:%s", start, end, path)}, extra...)
-	return r.checked(ctx, args...)
+	res, err := r.runTo(ctx, nil, w, args...)
+	if err != nil {
+		return err
+	}
+	if res.ExitCode != 0 {
+		return gitError(args, res)
+	}
+	return nil
 }
 
 // LineRangePathError means LogLineRange refused a path containing ':' --

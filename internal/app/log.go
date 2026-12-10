@@ -26,6 +26,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -294,24 +295,17 @@ func runLogAnchor(ctx context.Context, dir string, opened *openedRepo, args []st
 
 	extra := logDateArgs(opts.since, opts.until, opts.maxCount, opts.maxCountSet, logFormatArgs(opts.patch, opts.porcelain || opts.asJSON))
 
+	startRev := "HEAD"
+	if opts.source != "" {
+		startRev = opts.source
+	}
+	out, finish := logSink(stdout, stderr, opts.asJSON)
 	if opts.followRename {
-		out := stdout
-		var buf bytes.Buffer
-		if opts.asJSON {
-			out = &buf
-		}
-		startRev := "HEAD"
-		if opts.source != "" {
-			startRev = opts.source
-		}
 		code := runLogFollowRename(ctx, repo, startRev, file, blob, res, anchorName, extra, out, stderr)
 		if code != exitcode.Success {
 			return code
 		}
-		if opts.asJSON {
-			return writeLogOutput(stdout, stderr, buf.Bytes(), true)
-		}
-		return exitcode.Success
+		return finish()
 	}
 
 	start, end := lineRange(blob, res.Extent)
@@ -322,12 +316,11 @@ func runLogAnchor(ctx context.Context, dir string, opened *openedRepo, args []st
 		// those numbers against HEAD.
 		logArgs = append([]string{opts.source}, extra...)
 	}
-	out, err := repo.LogLineRange(ctx, file, start, end, logArgs...)
-	if err != nil {
+	if err := repo.LogLineRangeTo(ctx, out, file, start, end, logArgs...); err != nil {
 		fmt.Fprintf(stderr, "rgit: %v\n", err)
 		return exitcode.GitFailure
 	}
-	return writeLogOutput(stdout, stderr, out, opts.asJSON)
+	return finish()
 }
 
 type logAnchorOptions struct {
@@ -389,13 +382,8 @@ func runLogFollowRename(ctx context.Context, repo *gitx.Repo, startRev, file str
 			segRev = renameCommit + "~1.." + rev
 		}
 		segArgs := append([]string{segRev}, extra...)
-		out, err := repo.LogLineRange(ctx, file, start, end, segArgs...)
-		if err != nil {
+		if err := repo.LogLineRangeTo(ctx, stdout, file, start, end, segArgs...); err != nil {
 			fmt.Fprintf(stderr, "rgit: %v\n", err)
-			return exitcode.GitFailure
-		}
-		if err := writeVerbatim(stdout, out); err != nil {
-			fmt.Fprintf(stderr, "rgit: cannot write: %v\n", err)
 			return exitcode.GitFailure
 		}
 		return exitcode.Success
@@ -466,21 +454,15 @@ func runLogPathScoped(ctx context.Context, dir string, args []string, stdout, st
 	}
 
 	if _, born, err := repo.RevParseVerify(ctx, "HEAD"); err == nil && !born {
-		return writeLogOutput(stdout, stderr, nil, asJSON)
+		_, finish := logSink(stdout, stderr, asJSON)
+		return finish()
 	}
-	if !asJSON {
-		if err := repo.LogTo(ctx, stdout, since, until, paths, extra...); err != nil {
-			fmt.Fprintf(stderr, "rgit: %v\n", err)
-			return exitcode.GitFailure
-		}
-		return exitcode.Success
-	}
-	out, err := repo.Log(ctx, since, until, paths, extra...)
-	if err != nil {
+	out, finish := logSink(stdout, stderr, asJSON)
+	if err := repo.LogTo(ctx, out, since, until, paths, extra...); err != nil {
 		fmt.Fprintf(stderr, "rgit: %v\n", err)
 		return exitcode.GitFailure
 	}
-	return writeLogOutput(stdout, stderr, out, asJSON)
+	return finish()
 }
 
 func refuseLogFormatConflict(porcelain, asJSON, patch bool, stderr io.Writer) exitcode.Code {
@@ -491,35 +473,118 @@ func refuseLogFormatConflict(porcelain, asJSON, patch bool, stderr io.Writer) ex
 	return exitcode.InvalidUsage
 }
 
-func writeLogOutput(stdout, stderr io.Writer, out []byte, asJSON bool) exitcode.Code {
+func logSink(stdout, stderr io.Writer, asJSON bool) (io.Writer, func() exitcode.Code) {
 	if !asJSON {
-		if err := writeVerbatim(stdout, out); err != nil {
-			fmt.Fprintf(stderr, "rgit: cannot write: %v\n", err)
+		return verbatimWriter(stdout), func() exitcode.Code { return exitcode.Success }
+	}
+	enc := newLogJSONWriter(stdout)
+	return enc, func() exitcode.Code {
+		if err := enc.Close(); err != nil {
+			fmt.Fprintf(stderr, "rgit: log: %v\n", err)
 			return exitcode.GitFailure
 		}
 		return exitcode.Success
 	}
-	if err := writeLogJSON(stdout, out); err != nil {
-		fmt.Fprintf(stderr, "rgit: log: %v\n", err)
-		return exitcode.GitFailure
+}
+
+// logJSONWriter turns HASH<TAB>SUBJECT lines into the --json envelope as
+// they arrive, so the commits array is never held as one slice and git's
+// stdout is never copied into a []byte first.
+type logJSONWriter struct {
+	w     io.Writer
+	buf   []byte
+	n     int
+	err   error
+	began bool
+}
+
+func newLogJSONWriter(w io.Writer) *logJSONWriter {
+	return &logJSONWriter{w: w}
+}
+
+func (e *logJSONWriter) Write(p []byte) (int, error) {
+	if e.err != nil {
+		return 0, e.err
 	}
-	return exitcode.Success
+	if err := e.ensureBegan(); err != nil {
+		e.err = err
+		return 0, err
+	}
+	e.buf = append(e.buf, p...)
+	for {
+		i := bytes.IndexByte(e.buf, '\n')
+		if i < 0 {
+			break
+		}
+		if err := e.line(e.buf[:i]); err != nil {
+			e.err = err
+			return 0, err
+		}
+		e.buf = e.buf[i+1:]
+	}
+	return len(p), nil
 }
 
-type logReport struct {
-	Schema  int                  `json:"schema"`
-	Commits []gitx.CommitSummary `json:"commits"`
+func (e *logJSONWriter) Close() error {
+	if e.err != nil {
+		return e.err
+	}
+	if err := e.ensureBegan(); err != nil {
+		return err
+	}
+	if len(e.buf) > 0 {
+		if err := e.line(bytes.TrimRight(e.buf, "\r")); err != nil {
+			return err
+		}
+		e.buf = nil
+	}
+	if e.n == 0 {
+		_, err := io.WriteString(e.w, "]\n}\n")
+		return err
+	}
+	_, err := io.WriteString(e.w, "\n  ]\n}\n")
+	return err
 }
 
-func writeLogJSON(w io.Writer, out []byte) error {
-	records, err := gitx.ParseCommitSummaries(out)
+func (e *logJSONWriter) ensureBegan() error {
+	if e.began {
+		return nil
+	}
+	e.began = true
+	_, err := io.WriteString(e.w, "{\n  \"schema\": "+strconv.Itoa(jsonSchema)+",\n  \"commits\": [")
+	return err
+}
+
+func (e *logJSONWriter) line(line []byte) error {
+	line = bytes.TrimRight(line, "\r")
+	if len(line) == 0 {
+		return nil
+	}
+	sums, err := gitx.ParseCommitSummaries(append(line, '\n'))
 	if err != nil {
 		return err
 	}
-	if records == nil {
-		records = []gitx.CommitSummary{}
+	if len(sums) != 1 {
+		return fmt.Errorf("gitx: malformed log summary line %q", line)
 	}
-	return encodeJSON(w, logReport{Schema: jsonSchema, Commits: records})
+	var rec bytes.Buffer
+	enc := json.NewEncoder(&rec)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("    ", "  ")
+	if err := enc.Encode(sums[0]); err != nil {
+		return err
+	}
+	body := bytes.TrimRight(rec.Bytes(), "\n")
+	if e.n == 0 {
+		if _, err := io.WriteString(e.w, "\n"); err != nil {
+			return err
+		}
+	} else if _, err := io.WriteString(e.w, ",\n"); err != nil {
+		return err
+	}
+	e.n++
+	_, err = e.w.Write(body)
+	return err
 }
 
 // logFormatArgs is the extra git-log arguments both of rgit log's forms

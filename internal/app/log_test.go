@@ -3,7 +3,10 @@
 package app
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -670,6 +673,47 @@ func TestRun_LogPathScopedOutputModes(t *testing.T) {
 			qt.Assert(t, qt.Equals(top.Commits[i]["subject"], subject))
 		}
 	})
+}
+
+// TestRun_LogJSONDoesNotBufferFullHistory pins that --json encodes one
+// commit at a time onto stdout: a history whose subjects alone exceed a
+// small pipe buffer must not appear as one Write of the whole payload.
+func TestRun_LogJSONDoesNotBufferFullHistory(t *testing.T) {
+	t.Parallel()
+	dir := tempRepo(t)
+	const commits = 40
+	const pad = 2048
+	for i := range commits {
+		writeAppFile(t, dir, "a.go", fmt.Sprintf("package a\n\nfunc A() int { return %d }\nfunc B() int { return 2 }\n", i))
+		gittest.Commit(t.Context(), t, dir, "fix(a): "+strings.Repeat("x", pad)+fmt.Sprintf("%d", i))
+	}
+
+	peak := &peakWriter{}
+	code := Run(t.Context(), "v0.0.0-test", []string{"-C", dir, "log", "--json", "a.go"}, peak, io.Discard)
+	qt.Assert(t, qt.Equals(code, exitcode.Success))
+	qt.Assert(t, qt.IsTrue(peak.n > pad*commits), qt.Commentf("wrote %d bytes", peak.n))
+	qt.Assert(t, qt.IsTrue(peak.max < peak.n/2), qt.Commentf("largest Write %d of %d bytes; want per-commit streaming", peak.max, peak.n))
+
+	var top struct {
+		Schema  int        `json:"schema"`
+		Commits []struct{} `json:"commits"`
+	}
+	qt.Assert(t, qt.IsNil(json.Unmarshal(peak.buf.Bytes(), &top)))
+	qt.Assert(t, qt.Equals(len(top.Commits), commits+1)) // tempRepo's initial commit
+}
+
+type peakWriter struct {
+	max int
+	n   int
+	buf bytes.Buffer
+}
+
+func (w *peakWriter) Write(p []byte) (int, error) {
+	if len(p) > w.max {
+		w.max = len(p)
+	}
+	w.n += len(p)
+	return w.buf.Write(p)
 }
 
 // TestRun_LogPathScopedPathEscapeIsRefused pins that the path-scoped shape

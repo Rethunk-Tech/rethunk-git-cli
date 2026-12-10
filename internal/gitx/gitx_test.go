@@ -583,6 +583,26 @@ func TestLogTo_MatchesLog(t *testing.T) {
 	}
 }
 
+func TestLogLineRangeTo_MatchesLogLineRange(t *testing.T) {
+	t.Parallel()
+	dir, repo := gittest.New(t.Context(), t)
+	ctx := t.Context()
+	gittest.Write(t, dir, "a.txt", "one\ntwo\n")
+	gittest.Commit(ctx, t, dir, "chore: add a")
+
+	want, err := repo.LogLineRange(ctx, "a.txt", 1, 1, "--no-patch")
+	if err != nil {
+		t.Fatalf("LogLineRange: %v", err)
+	}
+	var got bytes.Buffer
+	if err := repo.LogLineRangeTo(ctx, &got, "a.txt", 1, 1, "--no-patch"); err != nil {
+		t.Fatalf("LogLineRangeTo: %v", err)
+	}
+	if got.String() != string(want) {
+		t.Errorf("LogLineRangeTo = %q; want %q", got.String(), want)
+	}
+}
+
 // TestLog_SinceExcludesEarlierCommits pins that --since is forwarded to
 // git rather than reimplemented: an old commit dated well before the bound
 // is excluded, and a commit dated after it is not -- the actual date

@@ -67,6 +67,7 @@ Notable changes to `rgit`. The format follows
 - `rgit find` includes extensionless shebang scripts and stops parsing once `--limit` exact hits exist (cap 4096 grammar files).
 - `rgit release` after a red gate lands the existing unpushed `chore(release)` commit instead of making a second empty one.
 - `rgit release` bumps a Go `var Version` only outside `vendor/`, `testdata/` and `third_party/`, and refuses when more than one such file remains.
+- `rgit log --json` and `FILE:SYMBOL` log stream git's output instead of buffering the whole history before printing.
 - `rgit log --json` shares gitx's HASH<TAB>SUBJECT parser with `rgit context` instead of splitting the same `%H%x09%s` lines twice.
 - `rgit commit FILE:SYMBOL` on an unborn branch with `core.fileMode=false` (exFAT/NTFS/WSL) no longer fails looking up `HEAD`.
 - `rgit commit` stages a new file as `100644` when `core.fileMode=false`, matching `git add`.
