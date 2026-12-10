@@ -1627,7 +1627,7 @@ func TestLandArgNames(t *testing.T) {
 	if code := runLandWith(t.Context(), absent, []string{"--bogus"}, d); code != exitcode.InvalidUsage {
 		t.Errorf("unknown flag code = %v; want InvalidUsage", code)
 	}
-	if !strings.Contains(stderr.String(), "unknown argument: --bogus") {
+	if !strings.Contains(stderr.String(), `unrecognized argument "--bogus"`) {
 		t.Errorf("stderr = %q", stderr.String())
 	}
 }
@@ -3708,7 +3708,7 @@ func TestLandRejectsWait(t *testing.T) {
 	if code := runLandWith(t.Context(), t.TempDir(), []string{"--wait"}, d); code != exitcode.InvalidUsage {
 		t.Errorf("--wait = %v; want InvalidUsage", code)
 	}
-	if !strings.Contains(stderr.String(), "unknown argument: --wait") {
+	if !strings.Contains(stderr.String(), `unrecognized argument "--wait"`) {
 		t.Errorf("stderr = %q", stderr.String())
 	}
 }

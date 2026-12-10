@@ -538,7 +538,7 @@ func runLandWith(ctx context.Context, dir string, args []string, d landDeps) exi
 				return exitcode.InvalidUsage
 			}
 		case strings.HasPrefix(a, "-"):
-			fmt.Fprintf(d.stderr, "rgit land: unknown argument: %s\n", a)
+			fmt.Fprintf(d.stderr, "rgit land: unrecognized argument %q\n", a)
 			fmt.Fprintln(d.stderr, landUsageLine)
 			return exitcode.InvalidUsage
 		default:

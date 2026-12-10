@@ -73,7 +73,7 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 				repo = underDir(dir, repo)
 			}
 		case strings.HasPrefix(a, "-"):
-			return usage("unknown argument: " + a)
+			return usage(fmt.Sprintf("unrecognized argument %q", a))
 		case tag != "":
 			return usage("one version only")
 		default:

@@ -104,9 +104,7 @@ func parseSymbolsArgs(ctx context.Context, args []string, stdout, stderr io.Writ
 				i++
 			}
 		case strings.HasPrefix(arg, "-") && arg != "-":
-			fmt.Fprintf(stderr, "rgit: symbols: unknown flag %q\n", arg)
-			printUsage(stderr, symbolsHelp)
-			return opts, exitcode.InvalidUsage, true
+			return opts, refuseExtraArgs("symbols", []string{arg}, stderr, symbolsHelp), true
 		default:
 			opts.positionals = append(opts.positionals, arg)
 		}

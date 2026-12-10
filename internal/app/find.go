@@ -101,9 +101,7 @@ func parseFindArgs(ctx context.Context, args []string, stdout, stderr io.Writer)
 			}
 		default:
 			if strings.HasPrefix(arg, "-") {
-				fmt.Fprintf(stderr, "rgit: find: unknown option %q\n", arg)
-				printUsage(stderr, findHelp)
-				return opts, exitcode.InvalidUsage, true
+				return opts, refuseExtraArgs("find", []string{arg}, stderr, findHelp), true
 			}
 			positionals = append(positionals, arg)
 		}

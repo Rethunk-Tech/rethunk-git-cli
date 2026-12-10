@@ -17,6 +17,7 @@ Notable changes to `rgit`. The format follows
 
 ### Changed
 
+- Unrecognized-argument refusals on `find`, `symbols`, `land`, and `release` use the same `unrecognized argument` wording as the other commands.
 - `rgit context` text C rows print a 12-character commit hash; `--json` still carries the full 40.
 - `rgit land` names the dirty tracked files in its skip line.
 - `rgit land --branch --json` always prints one object with the exit code, also on failure.
