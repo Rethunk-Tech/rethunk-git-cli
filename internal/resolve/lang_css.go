@@ -126,21 +126,29 @@ func (c *cssLanguage) declarationFor(src []byte, node *ts.Node) (Declaration, bo
 // anchor a caller types back is ".parent .child", not the dot-joined
 // "parent.child" every other adapter's own convention produces.
 func (c *cssLanguage) ruleSetDeclarations(src []byte, node *ts.Node, container string) []Declaration {
+	var out []Declaration
+	c.appendRuleSetDeclarations(&out, src, node, container)
+	return out
+}
+
+// appendRuleSetDeclarations appends into one shared slice: returning each
+// level's slice and appending it upward copies every descendant once per
+// ancestor, quadratic in nesting depth.
+func (c *cssLanguage) appendRuleSetDeclarations(out *[]Declaration, src []byte, node *ts.Node, container string) {
 	own := c.ruleSetDeclaration(src, node, container)
 	if len(own) == 0 {
-		return nil
+		return
 	}
-	out := own
+	*out = append(*out, own...)
 	if block := cssBodyChild(node); block != nil {
 		for _, child := range namedChildren(block) {
 			if child.Kind() != "rule_set" {
 				continue
 			}
 			nested := child
-			out = append(out, c.ruleSetDeclarations(src, &nested, own[0].Bare)...)
+			c.appendRuleSetDeclarations(out, src, &nested, own[0].Bare)
 		}
 	}
-	return out
 }
 
 // ruleSetDeclaration reports one Declaration per selector in a rule_set's

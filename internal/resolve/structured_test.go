@@ -125,3 +125,22 @@ func TestResolve_DeepJSONScaling(t *testing.T) {
 		t.Fatalf("nested JSON scales too slowly: 1500 levels %s, 12000 levels %s (limit %s)", small, large, limit)
 	}
 }
+
+func TestResolve_DeepCSSLinear(t *testing.T) {
+	const depth = 20000
+	lang, ok := ForExtension(".css")
+	if !ok {
+		t.Fatal(".css is not registered")
+	}
+	start := time.Now()
+	order, err := DeclOrder(lang, []byte(strings.Repeat("a{", depth)+strings.Repeat("}", depth)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(order) != depth {
+		t.Fatalf("got %d declarations, want %d", len(order), depth)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("nested CSS took %s, want linear time", elapsed)
+	}
+}

@@ -322,6 +322,11 @@ func blockMappingIn(blockNode *ts.Node) (*ts.Node, bool) {
 // recursion maintained in parallel with the block-style one.
 func mappingDeclarations(mapping *ts.Node, container string, src []byte) []Declaration {
 	var out []Declaration
+	appendMappingDeclarations(&out, mapping, container, src)
+	return out
+}
+
+func appendMappingDeclarations(out *[]Declaration, mapping *ts.Node, container string, src []byte) {
 	for _, child := range namedChildren(mapping) {
 		if child.Kind() != "block_mapping_pair" {
 			continue
@@ -331,12 +336,11 @@ func mappingDeclarations(mapping *ts.Node, container string, src []byte) []Decla
 		if !ok {
 			continue
 		}
-		out = append(out, Declaration{Node: &pair, Bare: bare, Container: container})
+		*out = append(*out, Declaration{Node: &pair, Bare: bare, Container: container})
 		if nested, ok := nestedMapping(pair.ChildByFieldName("value")); ok {
-			out = append(out, mappingDeclarations(nested, bare, src)...)
+			appendMappingDeclarations(out, nested, bare, src)
 		}
 	}
-	return out
 }
 
 // nestedMapping reports the "block_mapping" a pair's own value node holds,
