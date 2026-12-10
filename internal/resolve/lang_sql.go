@@ -124,6 +124,14 @@ func (l *sqlLanguage) Declarations(src []byte, root *ts.Node) []Declaration {
 	return decls
 }
 
+// extendThroughSeparator grows a statement over its optional trailing ';'
+// (spaces/tabs allowed). The tree-sitter statement node stops before that
+// token, so splicing at End otherwise stripped the previous statement's
+// terminator and left a lone ';' line.
+func (l *sqlLanguage) extendThroughSeparator(src []byte, node *ts.Node) uint {
+	return extentThroughSemicolon(src, node.EndByte())
+}
+
 func sqlDeclarationFor(src []byte, stmt, inner *ts.Node) (Declaration, bool) {
 	switch inner.Kind() {
 	case "create_table", "create_view", "create_function", "create_trigger", "create_type":

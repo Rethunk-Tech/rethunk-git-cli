@@ -75,3 +75,24 @@ func TestRun_SQLAnchorWithTagResolvesNormally(t *testing.T) {
 	qt.Assert(t, qt.Equals(code, exitcode.AnchorUnresolvable))
 	qt.Assert(t, qt.Not(qt.StringContains(stderr, "rgit_sql")))
 }
+
+// TestRun_SQLStatementKeepsTerminator pins that inserting or deleting a
+// CREATE TABLE statement leaves each statement's ';' in the blob, matching
+// the worktree.
+func TestRun_SQLStatementKeepsTerminator(t *testing.T) {
+	t.Parallel()
+	dir, _ := gittest.RepoWithFile(t.Context(), t, "s.sql",
+		"CREATE TABLE a (id int);\n\nCREATE TABLE b (id int);\n", "chore: fixture")
+	inserted := "CREATE TABLE a (id int);\n\nCREATE TABLE c (id int);\n\nCREATE TABLE b (id int);\n"
+	gittest.Write(t, dir, "s.sql", inserted)
+
+	_, stderr, code := runApp(t, "-C", dir, "commit", "-m", "feat: c", "s.sql:c")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr: %s", stderr))
+	qt.Assert(t, qt.Equals(gitOut(t, dir, "show", "HEAD:s.sql"), inserted))
+
+	deleted := "CREATE TABLE a (id int);\n\nCREATE TABLE c (id int);\n"
+	gittest.Write(t, dir, "s.sql", deleted)
+	_, stderr, code = runApp(t, "-C", dir, "commit", "-m", "fix: drop b", "s.sql:b")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr: %s", stderr))
+	qt.Assert(t, qt.Equals(gitOut(t, dir, "show", "HEAD:s.sql"), deleted))
+}
