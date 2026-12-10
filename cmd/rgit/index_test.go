@@ -35,17 +35,6 @@ func assertPathError(t *testing.T, err error, want exitcode.Code) {
 	qt.Assert(t, qt.Equals(perr.Code, want))
 }
 
-// indexBlob reads a path's staged (index) content -- `git cat-file -p
-// :path`, the same ":path" form gitx.CatFile already produces when rev is
-// empty.
-func indexBlob(t *testing.T, repo *gitx.Repo, path string) string {
-	t.Helper()
-	content, exists, err := repo.CatFile(t.Context(), "", path)
-	qt.Assert(t, qt.IsNil(err))
-	qt.Assert(t, qt.IsTrue(exists))
-	return string(content)
-}
-
 func mustStage(t *testing.T, repo *gitx.Repo, dir string, targets ...synth.Target) {
 	t.Helper()
 	err := stageTargets(t.Context(), repo, dir, targets)
@@ -81,7 +70,7 @@ func TestStage_SingleSymbolSynthesizedIntoRealIndex(t *testing.T) {
 	mustStage(t, repo, dir, synth.AnchorTarget("greet.go", "A"))
 
 	want := "package main\n\n// A returns one.\nfunc A() int {\n\treturn 100\n}\n\n// B returns two.\nfunc B() int {\n\treturn 2\n}\n"
-	qt.Assert(t, qt.Equals(indexBlob(t, repo, "greet.go"), want))
+	qt.Assert(t, qt.Equals(gittest.StagedBlob(t, repo, "greet.go"), want))
 
 	// The worktree file itself is never touched by staging.
 	onDisk, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "greet.go")))
@@ -119,7 +108,7 @@ func TestStage_OverlappingAnchorsCoalesceIntoOneExtent(t *testing.T) {
 			synth.AnchorTarget("greet.go", "@toplevel"),
 			synth.AnchorTarget("greet.go", "A"))
 
-		got := indexBlob(t, repo, "greet.go")
+		got := gittest.StagedBlob(t, repo, "greet.go")
 		mustParseGo(t, "overlapping @toplevel and A", got)
 		// @toplevel won, so B's change comes along with it -- naming the
 		// wider extent is what asked for that.
@@ -141,7 +130,7 @@ func TestStage_OverlappingAnchorsCoalesceIntoOneExtent(t *testing.T) {
 			synth.AnchorTarget("greet.go", "@toplevel"),
 			synth.AnchorTarget("greet.go", "C"))
 
-		got := indexBlob(t, repo, "greet.go")
+		got := gittest.StagedBlob(t, repo, "greet.go")
 		mustParseGo(t, "insertion inside @toplevel", got)
 		qt.Assert(t, qt.Equals(got, work))
 		qt.Assert(t, qt.Equals(strings.Count(got, "func C() int"), 1))
@@ -161,7 +150,7 @@ func TestStage_OverlappingAnchorsCoalesceIntoOneExtent(t *testing.T) {
 			synth.AnchorTarget("greet.go", "A"),
 			synth.AnchorTarget("greet.go", "A"))
 
-		got := indexBlob(t, repo, "greet.go")
+		got := gittest.StagedBlob(t, repo, "greet.go")
 		mustParseGo(t, "same anchor twice", got)
 		qt.Assert(t, qt.Equals(got, work))
 	})
@@ -184,7 +173,7 @@ func TestStage_NewFileCarriesHeaderAndImports(t *testing.T) {
 
 		mustStage(t, repo, dir, synth.AnchorTarget("new.go", "Shout"))
 
-		got := indexBlob(t, repo, "new.go")
+		got := gittest.StagedBlob(t, repo, "new.go")
 		mustParseGo(t, "new file staged by symbol", got)
 		qt.Assert(t, qt.StringContains(got, "package main"))
 		qt.Assert(t, qt.StringContains(got, `"strings"`))
@@ -209,7 +198,7 @@ func TestStage_NewFileCarriesHeaderAndImports(t *testing.T) {
 			synth.AnchorTarget("new.go", "@header"),
 			synth.AnchorTarget("new.go", "Shout"))
 
-		got := indexBlob(t, repo, "new.go")
+		got := gittest.StagedBlob(t, repo, "new.go")
 		mustParseGo(t, "explicit @header on a new file", got)
 		qt.Assert(t, qt.Equals(strings.Count(got, "package main"), 1))
 		qt.Assert(t, qt.IsTrue(strings.HasPrefix(got, "package main")))
@@ -222,7 +211,7 @@ func TestStage_NewFileCarriesHeaderAndImports(t *testing.T) {
 
 		mustStage(t, repo, dir, synth.AnchorTarget("tracked.go", "A"))
 
-		got := indexBlob(t, repo, "tracked.go")
+		got := gittest.StagedBlob(t, repo, "tracked.go")
 		mustParseGo(t, "tracked file", got)
 		qt.Assert(t, qt.Equals(strings.Count(got, "package main"), 1))
 		// B is untouched, proving nothing beyond A was restaged.
@@ -249,7 +238,7 @@ func TestStage_ClassMemberAnchors(t *testing.T) {
 
 		mustStage(t, repo, dir, synth.AnchorTarget("svc.ts", "Svc.login"))
 
-		got := indexBlob(t, repo, "svc.ts")
+		got := gittest.StagedBlob(t, repo, "svc.ts")
 		qt.Assert(t, qt.StringContains(got, "return 111"))
 		qt.Assert(t, qt.StringContains(got, "return 2; }")) // logout untouched
 		qt.Assert(t, qt.Not(qt.StringContains(got, "return 222")))
@@ -262,7 +251,7 @@ func TestStage_ClassMemberAnchors(t *testing.T) {
 
 		mustStage(t, repo, dir, synth.AnchorTarget("svc.py", "Svc.login"))
 
-		got := indexBlob(t, repo, "svc.py")
+		got := gittest.StagedBlob(t, repo, "svc.py")
 		qt.Assert(t, qt.StringContains(got, "return 111"))
 		qt.Assert(t, qt.StringContains(got, "return 2\n"))
 		qt.Assert(t, qt.Not(qt.StringContains(got, "return 222")))
@@ -277,7 +266,7 @@ func TestStage_ClassMemberAnchors(t *testing.T) {
 
 		// Naming the container claims every member, which is what asking for
 		// the class means.
-		qt.Assert(t, qt.Equals(indexBlob(t, repo, "svc.ts"), tsWork))
+		qt.Assert(t, qt.Equals(gittest.StagedBlob(t, repo, "svc.ts"), tsWork))
 	})
 
 	t.Run("a member of a class new to HEAD stages the class", func(t *testing.T) {
@@ -289,7 +278,7 @@ func TestStage_ClassMemberAnchors(t *testing.T) {
 
 		mustStage(t, repo, dir, synth.AnchorTarget("svc.ts", "Fresh.hello"))
 
-		got := indexBlob(t, repo, "svc.ts")
+		got := gittest.StagedBlob(t, repo, "svc.ts")
 		qt.Assert(t, qt.StringContains(got, "class Fresh"))
 		qt.Assert(t, qt.StringContains(got, "hello(): number"))
 	})
@@ -303,7 +292,7 @@ func TestStage_ClassMemberAnchors(t *testing.T) {
 
 		mustStage(t, repo, dir, synth.AnchorTarget("a.go", "A.Get"))
 
-		got := indexBlob(t, repo, "a.go")
+		got := gittest.StagedBlob(t, repo, "a.go")
 		mustParseGo(t, "new Go method", got)
 		qt.Assert(t, qt.Equals(strings.Count(got, "type A struct{}"), 1))
 	})
@@ -322,7 +311,7 @@ func TestStage_PythonModuleLevelAssignment(t *testing.T) {
 
 	mustStage(t, repo, dir, synth.AnchorTarget("conf.py", "TIMEOUT"))
 
-	got := indexBlob(t, repo, "conf.py")
+	got := gittest.StagedBlob(t, repo, "conf.py")
 	qt.Assert(t, qt.StringContains(got, "TIMEOUT = 90"))
 	qt.Assert(t, qt.StringContains(got, "RETRIES = 3")) // sibling untouched
 
@@ -346,7 +335,7 @@ func TestStage_MemberDeletionKeepsTheFileParseable(t *testing.T) {
 
 		mustStage(t, repo, dir, synth.AnchorTarget("svc.py", "Svc.gone"))
 
-		qt.Assert(t, qt.Equals(indexBlob(t, repo, "svc.py"),
+		qt.Assert(t, qt.Equals(gittest.StagedBlob(t, repo, "svc.py"),
 			"class Svc:\n    def keep(self):\n        return 1\n\n    def also(self):\n        return 3\n"))
 	})
 
@@ -357,7 +346,7 @@ func TestStage_MemberDeletionKeepsTheFileParseable(t *testing.T) {
 
 		mustStage(t, repo, dir, synth.AnchorTarget("svc.ts", "Svc.gone"))
 
-		qt.Assert(t, qt.Equals(indexBlob(t, repo, "svc.ts"),
+		qt.Assert(t, qt.Equals(gittest.StagedBlob(t, repo, "svc.ts"),
 			"export class Svc {\n  keep(): number { return 1; }\n}\n"))
 	})
 
@@ -368,7 +357,7 @@ func TestStage_MemberDeletionKeepsTheFileParseable(t *testing.T) {
 
 		mustStage(t, repo, dir, synth.AnchorTarget("a.go", "Gone"))
 
-		got := indexBlob(t, repo, "a.go")
+		got := gittest.StagedBlob(t, repo, "a.go")
 		mustParseGo(t, "top-level deletion", got)
 		qt.Assert(t, qt.Equals(got, "package main\n\nfunc Keep() {}\n\nfunc Also() {}\n"))
 	})
@@ -395,7 +384,7 @@ func TestStage_YAMLNestedKeyByteIdenticalRoundTrip(t *testing.T) {
 		// Nothing else in the file changed, so staging the one nested key
 		// that did must reproduce the worktree exactly -- indentation,
 		// sibling jobs, and the block-scalar-free step list all untouched.
-		qt.Assert(t, qt.Equals(indexBlob(t, repo, "ci.yml"), work))
+		qt.Assert(t, qt.Equals(gittest.StagedBlob(t, repo, "ci.yml"), work))
 	})
 
 	t.Run("a sibling job's own pending edit stays unstaged", func(t *testing.T) {
@@ -407,7 +396,7 @@ func TestStage_YAMLNestedKeyByteIdenticalRoundTrip(t *testing.T) {
 
 		mustStage(t, repo, dir, synth.AnchorTarget("ci.yml", "build.runs-on"))
 
-		got := indexBlob(t, repo, "ci.yml")
+		got := gittest.StagedBlob(t, repo, "ci.yml")
 		qt.Assert(t, qt.StringContains(got, "runs-on: macos-latest"))
 		// test's own runs-on is still HEAD's value: naming build.runs-on
 		// alone must never carry test's still-pending edit along with it.
@@ -429,7 +418,7 @@ func TestStage_YAMLNestedKeyByteIdenticalRoundTrip(t *testing.T) {
 		// round-trip byte-identical -- including the block scalar's own
 		// internal indentation, preserved verbatim rather than reasoned
 		// about.
-		qt.Assert(t, qt.Equals(indexBlob(t, repo, "ci.yml"), work))
+		qt.Assert(t, qt.Equals(gittest.StagedBlob(t, repo, "ci.yml"), work))
 	})
 }
 
@@ -449,7 +438,7 @@ func TestStage_UnbornBranchInitialCommit(t *testing.T) {
 	mustStage(t, repo, dir, synth.AnchorTarget("new.go", "Hello"))
 
 	want := "package main\n\nfunc Hello() string {\n\treturn \"hi\"\n}\n"
-	qt.Assert(t, qt.Equals(indexBlob(t, repo, "new.go"), want))
+	qt.Assert(t, qt.Equals(gittest.StagedBlob(t, repo, "new.go"), want))
 
 	gittest.Git(t.Context(), t, dir, "commit", "-q", "-m", "feat: add Hello")
 	head := gittest.Git(t.Context(), t, dir, "cat-file", "-p", "HEAD:new.go")
@@ -482,7 +471,7 @@ func TestStage_NoNewlineAtEOFPreserved(t *testing.T) {
 
 	mustStage(t, repo, dir, synth.AnchorTarget("tail.go", "B"))
 
-	got := indexBlob(t, repo, "tail.go")
+	got := gittest.StagedBlob(t, repo, "tail.go")
 	qt.Assert(t, qt.Equals(got, work))
 	qt.Assert(t, qt.IsFalse(len(got) > 0 && got[len(got)-1] == '\n'))
 }
@@ -498,7 +487,7 @@ func TestStage_AppendedSymbolInheritsEOFNewline(t *testing.T) {
 	gittest.Write(t, dir, "tail.go", "package main\n\nfunc A() {}\n\nfunc Z() int { return 2 }\n")
 	mustStage(t, repo, dir, synth.AnchorTarget("tail.go", "Z"))
 
-	got := indexBlob(t, repo, "tail.go")
+	got := gittest.StagedBlob(t, repo, "tail.go")
 	qt.Assert(t, qt.IsTrue(len(got) > 0 && got[len(got)-1] == '\n'))
 	qt.Assert(t, qt.IsFalse(len(got) > 1 && got[len(got)-2] == '\n'))
 }
@@ -604,7 +593,7 @@ func TestStage_GitattributesCleanFilterRequiresPath(t *testing.T) {
 	// this would read back lower-case (AGENTS.md's invariant table). The
 	// package clause is present because f.go is absent from HEAD, and the
 	// filter has to reach the synthesized preamble too, not just the symbol.
-	qt.Assert(t, qt.Equals(indexBlob(t, repo, "f.go"), "PACKAGE P\n\nFUNC A() INT { RETURN 1 }\n"))
+	qt.Assert(t, qt.Equals(gittest.StagedBlob(t, repo, "f.go"), "PACKAGE P\n\nFUNC A() INT { RETURN 1 }\n"))
 }
 
 func TestStage_GitignoredUntrackedRefused(t *testing.T) {
@@ -655,7 +644,7 @@ func TestStage_NewSymbolInsertsAtNearestSiblingIncludingNewNeighbours(t *testing
 
 	mustStage(t, repo, dir, synth.AnchorTarget("sib.go", "YNew"))
 
-	got := indexBlob(t, repo, "sib.go")
+	got := gittest.StagedBlob(t, repo, "sib.go")
 	qt.Assert(t, qt.StringContains(got, "func YNew() {}"))
 	qt.Assert(t, qt.Not(qt.StringContains(got, "XNew")))
 
@@ -693,7 +682,7 @@ func TestStage_NewSiblingAdjacentToModifiedFunctionNotSwallowed(t *testing.T) {
 
 	mustStage(t, repo, dir, synth.AnchorTarget("adj.go", "A"), synth.AnchorTarget("adj.go", "C"))
 
-	got := indexBlob(t, repo, "adj.go")
+	got := gittest.StagedBlob(t, repo, "adj.go")
 	mustParseGo(t, "new sibling adjacent to modified function", got)
 	qt.Assert(t, qt.StringContains(got, "func A() int {\n\treturn 100\n}"))
 	qt.Assert(t, qt.StringContains(got, "func C() int {\n\treturn 3\n}"))
@@ -726,7 +715,7 @@ func TestStage_MultipleSymbolsSpliceInReverseOffsetOrder(t *testing.T) {
 	gittest.Write(t, dir, "m.go", work)
 
 	mustStage(t, repo, dir, synth.AnchorTarget("m.go", "A"), synth.AnchorTarget("m.go", "C"))
-	got := indexBlob(t, repo, "m.go")
+	got := gittest.StagedBlob(t, repo, "m.go")
 
 	qt.Assert(t, qt.StringContains(got, "func A() int { return 11 }"))
 	qt.Assert(t, qt.StringContains(got, "func C() int { return 33 }"))
@@ -772,7 +761,7 @@ func TestStage_MultiAnchorSameFileMatchesWorktreeByteIdentical(t *testing.T) {
 			synth.AnchorTarget("mod.py", "logger"),
 			synth.AnchorTarget("mod.py", "beta"))
 
-		qt.Assert(t, qt.Equals(indexBlob(t, repo, "mod.py"), work))
+		qt.Assert(t, qt.Equals(gittest.StagedBlob(t, repo, "mod.py"), work))
 	})
 
 	t.Run("anchors reversed on the command line", func(t *testing.T) {
@@ -788,7 +777,7 @@ func TestStage_MultiAnchorSameFileMatchesWorktreeByteIdentical(t *testing.T) {
 			synth.AnchorTarget("mod.py", "logger"),
 			synth.AnchorTarget("mod.py", "@imports"))
 
-		qt.Assert(t, qt.Equals(indexBlob(t, repo, "mod.py"), work))
+		qt.Assert(t, qt.Equals(gittest.StagedBlob(t, repo, "mod.py"), work))
 	})
 }
 
@@ -805,7 +794,7 @@ func TestStage_MultiAnchorOutOfOrderVarAndFunctions(t *testing.T) {
 		synth.AnchorTarget("v.go", "Bump"),
 		synth.AnchorTarget("v.go", "Count"))
 
-	got := indexBlob(t, repo, "v.go")
+	got := gittest.StagedBlob(t, repo, "v.go")
 	mustParseGo(t, "var + function out of order", got)
 	qt.Assert(t, qt.Equals(got, work))
 }
@@ -829,7 +818,7 @@ func TestStage_DeletedSymbolExcisedFromBlob(t *testing.T) {
 		"func C() {}\n")
 
 	mustStage(t, repo, dir, synth.AnchorTarget("d.go", "B"))
-	got := indexBlob(t, repo, "d.go")
+	got := gittest.StagedBlob(t, repo, "d.go")
 
 	qt.Assert(t, qt.Not(qt.StringContains(got, "func B()")))
 	qt.Assert(t, qt.Not(qt.StringContains(got, "B does another")))
@@ -864,7 +853,7 @@ func TestStage_ModeInheritsFromHEADWhenWorktreeFileGone(t *testing.T) {
 	lsFiles := gittest.Git(t.Context(), t, dir, "ls-files", "-s", "gone.go")
 	qt.Assert(t, qt.StringContains(lsFiles, "100755"))
 
-	got := indexBlob(t, repo, "gone.go")
+	got := gittest.StagedBlob(t, repo, "gone.go")
 	qt.Assert(t, qt.Not(qt.StringContains(got, "func A()")))
 	qt.Assert(t, qt.StringContains(got, "func B()"))
 }
@@ -894,7 +883,7 @@ func TestStage_ContainerMemberInsertIsByteIdenticalToWorktree(t *testing.T) {
 
 		mustStage(t, repo, dir, synth.AnchorTarget("p.go", "Point.Z"))
 
-		got := indexBlob(t, repo, "p.go")
+		got := gittest.StagedBlob(t, repo, "p.go")
 		mustParseGo(t, "new struct field", got)
 		qt.Assert(t, qt.Equals(got, work))
 	})
@@ -908,7 +897,7 @@ func TestStage_ContainerMemberInsertIsByteIdenticalToWorktree(t *testing.T) {
 
 		mustStage(t, repo, dir, synth.AnchorTarget("i.go", "Doer.Redo"))
 
-		got := indexBlob(t, repo, "i.go")
+		got := gittest.StagedBlob(t, repo, "i.go")
 		mustParseGo(t, "new interface method", got)
 		qt.Assert(t, qt.Equals(got, work))
 	})
@@ -922,7 +911,7 @@ func TestStage_ContainerMemberInsertIsByteIdenticalToWorktree(t *testing.T) {
 
 		mustStage(t, repo, dir, synth.AnchorTarget("svc.ts", "Svc.logout"))
 
-		got := indexBlob(t, repo, "svc.ts")
+		got := gittest.StagedBlob(t, repo, "svc.ts")
 		qt.Assert(t, qt.Equals(got, work))
 	})
 
@@ -938,7 +927,7 @@ func TestStage_ContainerMemberInsertIsByteIdenticalToWorktree(t *testing.T) {
 
 		mustStage(t, repo, dir, synth.AnchorTarget("svc.py", "Svc.logout"))
 
-		got := indexBlob(t, repo, "svc.py")
+		got := gittest.StagedBlob(t, repo, "svc.py")
 		qt.Assert(t, qt.Equals(got, work))
 	})
 
@@ -958,7 +947,7 @@ func TestStage_ContainerMemberInsertIsByteIdenticalToWorktree(t *testing.T) {
 
 		mustStage(t, repo, dir, synth.AnchorTarget("p.go", "Point.Y"))
 
-		got := indexBlob(t, repo, "p.go")
+		got := gittest.StagedBlob(t, repo, "p.go")
 		qt.Assert(t, qt.Equals(got, work))
 		qt.Assert(t, qt.IsFalse(len(got) > 0 && got[len(got)-1] == '\n'))
 	})
@@ -985,7 +974,7 @@ func TestStage_WidenedMemberDoesNotDuplicateItsNewContainer(t *testing.T) {
 
 		mustStage(t, repo, dir, synth.AnchorTarget("p.go", "T"), synth.AnchorTarget("p.go", "T.a"))
 
-		got := indexBlob(t, repo, "p.go")
+		got := gittest.StagedBlob(t, repo, "p.go")
 		mustParseGo(t, "widened member beside its new container", got)
 		qt.Assert(t, qt.Equals(strings.Count(got, "type T struct"), 1))
 		qt.Assert(t, qt.Equals(got, work))
@@ -1001,7 +990,7 @@ func TestStage_WidenedMemberDoesNotDuplicateItsNewContainer(t *testing.T) {
 		// The member named first this time, container second.
 		mustStage(t, repo, dir, synth.AnchorTarget("p.go", "T.a"), synth.AnchorTarget("p.go", "T"))
 
-		got := indexBlob(t, repo, "p.go")
+		got := gittest.StagedBlob(t, repo, "p.go")
 		mustParseGo(t, "widened member named before its container", got)
 		qt.Assert(t, qt.Equals(strings.Count(got, "type T struct"), 1))
 		qt.Assert(t, qt.Equals(got, work))
@@ -1020,7 +1009,7 @@ func TestStage_WidenedMemberDoesNotDuplicateItsNewContainer(t *testing.T) {
 			synth.AnchorTarget("p.go", "T.b"),
 			synth.AnchorTarget("p.go", "T.c"))
 
-		got := indexBlob(t, repo, "p.go")
+		got := gittest.StagedBlob(t, repo, "p.go")
 		mustParseGo(t, "three widened members beside their new container", got)
 		qt.Assert(t, qt.Equals(strings.Count(got, "type T struct"), 1))
 		qt.Assert(t, qt.Equals(got, work))
@@ -1039,7 +1028,7 @@ func TestStage_WidenedMemberDoesNotDuplicateItsNewContainer(t *testing.T) {
 			synth.AnchorTarget("p.go", "U"),
 			synth.AnchorTarget("p.go", "U.b"))
 
-		got := indexBlob(t, repo, "p.go")
+		got := gittest.StagedBlob(t, repo, "p.go")
 		mustParseGo(t, "two new containers each with a widened member", got)
 		qt.Assert(t, qt.Equals(strings.Count(got, "type T struct"), 1))
 		qt.Assert(t, qt.Equals(strings.Count(got, "type U struct"), 1))
@@ -1063,7 +1052,7 @@ func TestStage_SiblingReceiverMethodKeepsBlankLinePadding(t *testing.T) {
 
 	mustStage(t, repo, dir, synth.AnchorTarget("a.go", "A.Get"))
 
-	got := indexBlob(t, repo, "a.go")
+	got := gittest.StagedBlob(t, repo, "a.go")
 	mustParseGo(t, "new Go receiver method", got)
 	qt.Assert(t, qt.Equals(got, work))
 }
@@ -1087,7 +1076,7 @@ func TestStage_HTMLElementByID(t *testing.T) {
 
 		mustStage(t, repo, dir, synth.AnchorTarget("index.html", "section#content"))
 
-		got := indexBlob(t, repo, "index.html")
+		got := gittest.StagedBlob(t, repo, "index.html")
 		qt.Assert(t, qt.Equals(got, work))
 	})
 
@@ -1106,7 +1095,7 @@ func TestStage_HTMLElementByID(t *testing.T) {
 
 		mustStage(t, repo, dir, synth.AnchorTarget("index.html", "input#field"))
 
-		got := indexBlob(t, repo, "index.html")
+		got := gittest.StagedBlob(t, repo, "index.html")
 		qt.Assert(t, qt.Equals(got, work))
 		qt.Assert(t, qt.StringContains(got, ">v1<"))
 	})
@@ -1160,7 +1149,7 @@ func TestPlanStage_PreambleRowsAppearInResults(t *testing.T) {
 	qt.Assert(t, qt.Equals(results[2].Added, 3)) // Hello's own 3-line body
 
 	qt.Assert(t, qt.IsNil(plan.Apply(t.Context(), repo, dir)))
-	got := indexBlob(t, repo, "new.go")
+	got := gittest.StagedBlob(t, repo, "new.go")
 	mustParseGo(t, "preamble rows reflect what was actually staged", got)
 	qt.Assert(t, qt.Equals(got, "package main\n\nimport \"fmt\"\n\nfunc Hello() {\n\tfmt.Println(\"hi\")\n}\n"))
 
@@ -1226,7 +1215,7 @@ func TestStage_FirstContainerMemberLandsInsideTheContainer(t *testing.T) {
 
 		mustStage(t, repo, dir, synth.AnchorTarget("p.go", "Point.Z"))
 
-		got := indexBlob(t, repo, "p.go")
+		got := gittest.StagedBlob(t, repo, "p.go")
 		mustParseGo(t, "first field of an empty struct", got)
 		qt.Assert(t, qt.Equals(got, work))
 	})
@@ -1240,7 +1229,7 @@ func TestStage_FirstContainerMemberLandsInsideTheContainer(t *testing.T) {
 
 		mustStage(t, repo, dir, synth.AnchorTarget("q.go", "Q.Z"))
 
-		got := indexBlob(t, repo, "q.go")
+		got := gittest.StagedBlob(t, repo, "q.go")
 		mustParseGo(t, "field ahead of the existing one", got)
 		qt.Assert(t, qt.Equals(got, work))
 	})
@@ -1254,6 +1243,6 @@ func TestStage_FirstContainerMemberLandsInsideTheContainer(t *testing.T) {
 
 		mustStage(t, repo, dir, synth.AnchorTarget("svc.ts", "Svc.hello"))
 
-		qt.Assert(t, qt.Equals(indexBlob(t, repo, "svc.ts"), work))
+		qt.Assert(t, qt.Equals(gittest.StagedBlob(t, repo, "svc.ts"), work))
 	})
 }

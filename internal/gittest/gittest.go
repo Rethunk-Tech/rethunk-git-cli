@@ -26,6 +26,7 @@ import (
 	"testing"
 
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
+	"github.com/go-quicktest/qt"
 )
 
 // These package-level assignments cut every test process that imports this
@@ -215,6 +216,16 @@ func Write(t testing.TB, dir, rel, content string) {
 	if err := os.WriteFile(full, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// StagedBlob reads path's staged (index) content — `git cat-file -p :path`,
+// the same ":path" form gitx.CatFile already produces when rev is empty.
+func StagedBlob(t *testing.T, repo *gitx.Repo, path string) string {
+	t.Helper()
+	content, exists, err := repo.CatFile(t.Context(), "", path)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.IsTrue(exists))
+	return string(content)
 }
 
 // Commit stages everything and commits it, for a fixture whose starting

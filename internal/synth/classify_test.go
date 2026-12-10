@@ -8,22 +8,8 @@ import (
 
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/exitcode"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gittest"
-	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve"
 )
-
-// stagedBlob reads path's staged (index) content, the package-local twin of
-// cmd/rgit/index_test.go's own indexBlob -- kept here too since this file's
-// cases exercise classify/escalateToContainer directly through Stage rather
-// than the built binary, and duplicating one three-line helper is cheaper
-// than reaching across the module for it.
-func stagedBlob(t *testing.T, repo *gitx.Repo, path string) string {
-	t.Helper()
-	content, exists, err := repo.CatFile(t.Context(), "", path)
-	qt.Assert(t, qt.IsNil(err))
-	qt.Assert(t, qt.IsTrue(exists))
-	return string(content)
-}
 
 // TestClassify_DefersCrossCheckToOneBatchPerFile guards the batching
 // contract: classify never dials a live language server itself -- it only
@@ -115,7 +101,7 @@ func TestEscalateToContainer_HTMLNestedInsertIgnoresTagCoincidence(t *testing.T)
 	qt.Assert(t, qt.IsNil(err))
 
 	want := "<div id=\"app\">\n  <section id=\"content\">v1</section>\n  <em id=\"tagline\">Hi</em>\n</div>\n"
-	qt.Assert(t, qt.Equals(stagedBlob(t, repo, "index.html"), want))
+	qt.Assert(t, qt.Equals(gittest.StagedBlob(t, repo, "index.html"), want))
 	qt.Assert(t, qt.Equals(strings.Count(want, "<div id=\"app\">"), 1))
 }
 
@@ -141,7 +127,7 @@ func TestPlanStage_StagesNewSiblingsTheAnchorReferences(t *testing.T) {
 	err := stageTargets(t.Context(), repo, dir, []Target{AnchorTarget("types.ts", "VideoPromptOverride")})
 	qt.Assert(t, qt.IsNil(err))
 
-	staged := stagedBlob(t, repo, "types.ts")
+	staged := gittest.StagedBlob(t, repo, "types.ts")
 	qt.Assert(t, qt.IsTrue(strings.Contains(staged, "export interface SvdVideoPrompt")))
 	qt.Assert(t, qt.IsTrue(strings.Contains(staged, "export interface TextToVideoPrompt")))
 	qt.Assert(t, qt.IsTrue(strings.Contains(staged, "export type VideoPromptOverride = SvdVideoPrompt | TextToVideoPrompt;")))
@@ -161,7 +147,7 @@ func TestPlanStage_StagesTransitiveNewSiblings(t *testing.T) {
 	err := stageTargets(t.Context(), repo, dir, []Target{AnchorTarget("a.go", "A")})
 	qt.Assert(t, qt.IsNil(err))
 
-	staged := stagedBlob(t, repo, "a.go")
+	staged := gittest.StagedBlob(t, repo, "a.go")
 	qt.Assert(t, qt.IsTrue(strings.Contains(staged, "func B() int { return C() }")))
 	qt.Assert(t, qt.IsTrue(strings.Contains(staged, "func C() int { return 3 }")))
 }
@@ -179,7 +165,7 @@ func TestStage_RustFieldSitsFlush(t *testing.T) {
 
 	err := stageTargets(t.Context(), repo, dir, []Target{AnchorTarget("lib.rs", "Config::size")})
 	qt.Assert(t, qt.IsNil(err))
-	qt.Assert(t, qt.Equals(stagedBlob(t, repo, "lib.rs"), work))
+	qt.Assert(t, qt.Equals(gittest.StagedBlob(t, repo, "lib.rs"), work))
 }
 
 // TestStage_RustImplMemberSitsFlush pins that a new method staged into an impl block HEAD already
@@ -194,7 +180,7 @@ func TestStage_RustImplMemberSitsFlush(t *testing.T) {
 
 	err := stageTargets(t.Context(), repo, dir, []Target{AnchorTarget("lib.rs", "Config::len")})
 	qt.Assert(t, qt.IsNil(err))
-	qt.Assert(t, qt.Equals(stagedBlob(t, repo, "lib.rs"), work))
+	qt.Assert(t, qt.Equals(gittest.StagedBlob(t, repo, "lib.rs"), work))
 }
 
 // TestStage_RustMemberOfANewImplBringsTheBlock pins the escalation itself:
@@ -215,7 +201,7 @@ func TestStage_RustMemberOfANewImplBringsTheBlock(t *testing.T) {
 		t.Errorf("Escalated = %v; want the method widened to its container", plan.Escalated)
 	}
 	qt.Assert(t, qt.IsNil(plan.Apply(t.Context(), repo, dir)))
-	qt.Assert(t, qt.Equals(stagedBlob(t, repo, "lib.rs"), work))
+	qt.Assert(t, qt.Equals(gittest.StagedBlob(t, repo, "lib.rs"), work))
 }
 
 // TestClassify_MissingAnchorKeepsDidYouMean pins the both-sides-nil path:
@@ -349,7 +335,7 @@ func TestStageTargets_NewSymbolBetweenFlushLinesStaysFlush(t *testing.T) {
 
 	err := stageTargets(t.Context(), repo, dir, []Target{AnchorTarget("f.ts", "n")})
 	qt.Assert(t, qt.IsNil(err))
-	qt.Assert(t, qt.Equals(stagedBlob(t, repo, "f.ts"), work))
+	qt.Assert(t, qt.Equals(gittest.StagedBlob(t, repo, "f.ts"), work))
 }
 
 // TestClassify_CSSIDSelectorIsNotAnOrdinal pins that `a#main` is a distinct
