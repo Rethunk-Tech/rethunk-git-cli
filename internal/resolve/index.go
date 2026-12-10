@@ -243,10 +243,20 @@ func buildIndex(ctx context.Context, lang Language, src []byte, root *ts.Node) (
 			idx.byBare[cq] = append(idx.byBare[cq], s)
 		}
 		// A generic receiver also answers to its type name without type
-		// parameters, "Stack.Len" for "Stack[T].Len", the way Go code names it.
-		if i := strings.IndexByte(s.Decl.Container, '['); i > 0 && lang.Name() == "go" {
-			alias := joinQualified(s.Decl.Container[:i], s.Decl.Bare, s.Decl.Sep)
-			idx.byBare[alias] = append(idx.byBare[alias], s)
+		// parameters, "Stack.Len" for "Stack[T].Len" and "Stack::push" for
+		// "Stack<T>::push".
+		cut := byte(0)
+		switch lang.Name() {
+		case "go":
+			cut = '['
+		case "rust":
+			cut = '<'
+		}
+		if cut != 0 {
+			if i := strings.IndexByte(s.Decl.Container, cut); i > 0 {
+				alias := joinQualified(s.Decl.Container[:i], s.Decl.Bare, s.Decl.Sep)
+				idx.byBare[alias] = append(idx.byBare[alias], s)
+			}
 		}
 	}
 	return idx, nil

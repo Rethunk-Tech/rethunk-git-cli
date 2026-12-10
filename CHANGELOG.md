@@ -55,6 +55,7 @@ Notable changes to `rgit`. The format follows
 - Deeply nested declarations resolve without quadratic sibling traversal or JSON descendant copying.
 - Deeply nested declarations resolve without quadratic sibling traversal or JSON, YAML and CSS descendant copying.
 - A SIGINT or SIGTERM now stops `symbols` and anchor resolution on a huge file instead of running the resolve to the end.
+- Rust generic impl members resolve as `Stack::push` as well as `Stack<T>::push`.
 - An unsupported `.SQL` anchor with `core.ignorecase` names the same `rgit_sql` rebuild hint as `.sql`.
 - Folded JavaScript and JSX extensions (`.JS`, `.JSX`) use the javascript/javascriptreact LSP languageIds instead of typescriptreact.
 - `rgit find` includes extensionless shebang scripts and stops parsing once `--limit` exact hits exist (cap 4096 grammar files).
