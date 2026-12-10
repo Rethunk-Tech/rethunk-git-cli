@@ -1078,10 +1078,9 @@ func targetPaths(targets []synth.Target) (paths, anchorFiles []string) {
 // prove the machinery correct, and rgit diff, blame, and log all resolve
 // the identical anchor fine, since none of them writes a blob.
 func refuseStructuredDataAnchors(ctx context.Context, repo *gitx.Repo, root string, targets []synth.Target, stderr io.Writer) exitcode.Code {
-	fold, err := repo.IgnoreCase(ctx)
-	if err != nil {
-		fmt.Fprintf(stderr, "rgit: %v\n", err)
-		return exitcode.GitFailure
+	fold, code := ignoreCaseOrFail(ctx, repo, stderr)
+	if code != exitcode.Success {
+		return code
 	}
 	for _, t := range targets {
 		if t.Pathspec != "" {
