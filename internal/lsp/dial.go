@@ -58,6 +58,9 @@ func dialSocket(ctx context.Context, spec serverSpec, repoRoot string) (*Client,
 		dialer := net.Dialer{Timeout: dialBudget()}
 		conn, err := dialer.DialContext(ctx, "unix", candidate)
 		if err != nil {
+			if ctx.Err() != nil {
+				return nil, true
+			}
 			continue
 		}
 
@@ -65,6 +68,9 @@ func dialSocket(ctx context.Context, spec serverSpec, repoRoot string) (*Client,
 		client, err := newClient(handshakeCtx, conn, repoRoot, spec.initOptions)
 		cancel()
 		if err != nil {
+			if ctx.Err() != nil {
+				return nil, true
+			}
 			// A socket answered but the handshake failed -- a stale or
 			// incompatible daemon. Degrade rather than hard-fail: nothing
 			// about this is the caller's problem to fix mid-commit.

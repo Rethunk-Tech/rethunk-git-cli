@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"errors"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gittest"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/lsptest"
 )
 
@@ -137,6 +139,55 @@ func TestDialSocket_HandshakeFailureStopsStrandedDaemon(t *testing.T) {
 		}
 		if time.Now().After(deadline) {
 			t.Fatal("daemon behind the failed handshake is still running")
+		}
+	}
+}
+
+func TestDialSocket_CancelledHandshakePreservesDaemon(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", shortTempDir(t))
+	t.Setenv("RGIT_LSP_SOCKET", "")
+	t.Setenv("RGIT_LSP_DIAL_TIMEOUT", "10s")
+	spec := standInSpec(false)
+	spec.name = "test-cancel"
+	sockPath, ok := defaultSocketPath(spec.name)
+	if !ok {
+		t.Fatal("defaultSocketPath() failed")
+	}
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", sockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	cmd := startStandIn(t, spec, sockPath)
+	writePIDFile(sockPath, cmd.Process.Pid)
+	repo, _ := gittest.New(t.Context(), t)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	accepted := make(chan error, 1)
+	go func() {
+		conn, acceptErr := listener.Accept()
+		if acceptErr == nil {
+			defer func() { _ = conn.Close() }()
+			var b [1]byte
+			_, acceptErr = conn.Read(b[:])
+		}
+		cancel()
+		accepted <- acceptErr
+	}()
+	client, degraded := dialSocket(ctx, spec, repo)
+	if err := <-accepted; err != nil {
+		t.Fatalf("read handshake: %v", err)
+	}
+	if client != nil || !degraded {
+		t.Errorf("dialSocket() = (%v, %v); want (nil, true)", client, degraded)
+	}
+	if _, alive := processArgv(cmd.Process.Pid); !alive {
+		t.Error("daemon stopped after caller cancellation")
+	}
+	for _, path := range []string{sockPath, pidPath(sockPath)} {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("%s removed after caller cancellation: %v", path, err)
 		}
 	}
 }

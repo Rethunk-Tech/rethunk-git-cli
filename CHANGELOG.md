@@ -26,6 +26,7 @@ Notable changes to `rgit`. The format follows
 ### Fixed
 
 - `rgit commit --file PATH` works when a global Git pathspec environment variable is set.
+- Cancelling an LSP handshake no longer stops or unlinks the shared daemon.
 - Test fixtures refuse a git template directory owned by another uid before `git init --template`.
 - `rgit show --porcelain` C-quotes FILE in the length-framed header.
 - `rgit commit`, `diff`, and `log` accept an absolute path inside the worktree, matching git.
