@@ -109,30 +109,8 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 		return exitcode.LandSkipped
 	}
 
-	// A red gate left this unpushed chore(release) commit; land it, do not bump or commit again.
-	if !pendingReleaseCommit(top, tag, d) {
-		changed, err := bumpVersionSites(ctx, top, d, m[1], ver)
-		if err != nil {
-			fmt.Fprintln(d.stderr, "rgit release: "+err.Error())
-			return exitcode.GitFailure
-		}
-		if len(changed) == 0 {
-			// A Go CLI versioned from git describe has no file to bump but keeps a changelog; anything else has nothing to release.
-			if _, err := util.ReadFileInRoot(top, "CHANGELOG.md"); err != nil {
-				fmt.Fprintln(d.stderr, "rgit release: refused: no version site bumped and no CHANGELOG.md")
-				return exitcode.LandSkipped
-			}
-			fmt.Fprintln(d.info(), top+": no version site found; tagging only")
-		}
-		for _, c := range changed {
-			fmt.Fprintln(d.info(), top+": bumped "+c)
-		}
-		args2 := []string{"commit", "-q", "--allow-empty", "-m", "chore(release): " + tag}
-		_, _ = d.git.run(top, "add", "-u")
-		if out, err := d.git.run(top, args2...); err != nil {
-			fmt.Fprintln(d.stderr, summaryRed(top, out))
-			return exitcode.GitFailure
-		}
+	if code := commitReleaseBump(ctx, top, tag, m[1], ver, d); code != exitcode.Success {
+		return code
 	}
 
 	res := landOne(landTarget, d)
@@ -187,6 +165,37 @@ func releaseRefusal(repo, def, tag string, d landDeps) string {
 		return fmt.Sprintf("%s is behind its upstream by %d", def, behind)
 	}
 	return ""
+}
+
+// commitReleaseBump bumps sites and commits chore(release) unless HEAD already is
+// that unpushed commit (a prior red gate).
+func commitReleaseBump(ctx context.Context, top, tag, major, ver string, d landDeps) exitcode.Code {
+	if pendingReleaseCommit(top, tag, d) {
+		return exitcode.Success
+	}
+	changed, err := bumpVersionSites(ctx, top, d, major, ver)
+	if err != nil {
+		fmt.Fprintln(d.stderr, "rgit release: "+err.Error())
+		return exitcode.GitFailure
+	}
+	if len(changed) == 0 {
+		// A Go CLI versioned from git describe has no file to bump but keeps a changelog; anything else has nothing to release.
+		if _, err := util.ReadFileInRoot(top, "CHANGELOG.md"); err != nil {
+			fmt.Fprintln(d.stderr, "rgit release: refused: no version site bumped and no CHANGELOG.md")
+			return exitcode.LandSkipped
+		}
+		fmt.Fprintln(d.info(), top+": no version site found; tagging only")
+	}
+	for _, c := range changed {
+		fmt.Fprintln(d.info(), top+": bumped "+c)
+	}
+	args2 := []string{"commit", "-q", "--allow-empty", "-m", "chore(release): " + tag}
+	_, _ = d.git.run(top, "add", "-u")
+	if out, err := d.git.run(top, args2...); err != nil {
+		fmt.Fprintln(d.stderr, summaryRed(top, out))
+		return exitcode.GitFailure
+	}
+	return exitcode.Success
 }
 
 // pendingReleaseCommit is true when HEAD is an unpushed chore(release) for tag,
@@ -307,35 +316,11 @@ func bumpVersionSites(ctx context.Context, repo string, d landDeps, major, ver s
 			}
 		}
 	}
-	var goVersion []string
-	for _, f := range gitx.SplitNUL([]byte(files)) {
-		if skipReleaseGoPath(f) {
-			continue
-		}
-		b, err := util.ReadFileInRoot(repo, f)
-		if os.IsNotExist(err) {
-			continue
-		}
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", f, err)
-		}
-		if reGoVersionVar.Match(b) {
-			goVersion = append(goVersion, f)
-		}
+	goVar, err := bumpGoVersionVar(repo, files, ver)
+	if err != nil {
+		return nil, err
 	}
-	if len(goVersion) > 1 {
-		return nil, fmt.Errorf("multiple Go var Version files: %s", strings.Join(goVersion, ", "))
-	}
-	if len(goVersion) == 1 {
-		f := goVersion[0]
-		ok, err := rewriteFile(repo, f, func(s string) string { return reGoVersionVar.ReplaceAllString(s, "${1}"+ver+"${2}") })
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", f, err)
-		}
-		if ok {
-			changed = append(changed, f+" var Version")
-		}
-	}
+	changed = append(changed, goVar...)
 	goMajor, err := bumpGoModuleMajor(repo, major, files)
 	return append(changed, goMajor...), err
 }
@@ -394,7 +379,9 @@ func bumpGoModuleMajor(repo, major, goFiles string) ([]string, error) {
 	if m == nil {
 		return nil, nil
 	}
-	if cur, _ := strconv.Atoi(m[2]); cur >= mustAtoi(major) {
+	cur, _ := strconv.Atoi(m[2])
+	want, _ := strconv.Atoi(major)
+	if cur >= want {
 		return nil, nil
 	}
 	oldPath, newPath := m[1]+"/v"+m[2], m[1]+"/v"+major
@@ -419,15 +406,44 @@ func bumpGoModuleMajor(repo, major, goFiles string) ([]string, error) {
 	return changed, nil
 }
 
-func mustAtoi(s string) int {
-	n, _ := strconv.Atoi(s)
-	return n
+func bumpGoVersionVar(repo, files, ver string) ([]string, error) {
+	var goVersion []string
+	for _, f := range gitx.SplitNUL([]byte(files)) {
+		if skipReleaseGoPath(f) {
+			continue
+		}
+		b, err := util.ReadFileInRoot(repo, f)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", f, err)
+		}
+		if reGoVersionVar.Match(b) {
+			goVersion = append(goVersion, f)
+		}
+	}
+	if len(goVersion) > 1 {
+		return nil, fmt.Errorf("multiple Go var Version files: %s", strings.Join(goVersion, ", "))
+	}
+	if len(goVersion) == 0 {
+		return nil, nil
+	}
+	f := goVersion[0]
+	ok, err := rewriteFile(repo, f, func(s string) string { return reGoVersionVar.ReplaceAllString(s, "${1}"+ver+"${2}") })
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", f, err)
+	}
+	if !ok {
+		return nil, nil
+	}
+	return []string{f + " var Version"}, nil
 }
 
 // skipReleaseGoPath is true for vendored, fixture and third-party trees that
 // are not this repo's version site.
 func skipReleaseGoPath(f string) bool {
-	for _, p := range strings.Split(f, "/") {
+	for p := range strings.SplitSeq(f, "/") {
 		if p == "vendor" || p == "testdata" || p == "third_party" {
 			return true
 		}
