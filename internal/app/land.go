@@ -242,95 +242,6 @@ func boundedCommand(ctx context.Context, limit time.Duration, name string, args 
 	return cmd, cancel
 }
 
-func runGateCmd(ctx context.Context, dir string, pushFollows bool) (string, error) {
-	// --fuzz: a local gate skips the fuzz gate, and a pre-push hook runs it,
-	// so land gates with it for the hook's pass to match.
-	args := []string{"-C", dir, "--fuzz"}
-	// A pre-push hook that runs gate turns --isolate on by itself, and gate
-	// reuses only a pass that ran the same way, so gate here as the hook
-	// will and the push does not run everything a second time. Without a push
-	// no hook runs, so there is nothing to match.
-	if pushFollows && hasPrePushHook(ctx, dir) {
-		args = append(args, "--isolate")
-	}
-	cmd, cancel := boundedCommand(ctx, gateTimeout, "gate", args...)
-	defer cancel()
-	cmd.Stdin = nil
-	out, err := cmd.CombinedOutput()
-	return string(out), err
-}
-
-func gateRecord(ctx context.Context, dir string) []byte {
-	cmd, cancel := boundedCommand(ctx, childTimeout, "gate", "-C", dir, "--json", "record")
-	defer cancel()
-	out, _ := cmd.Output()
-	return out
-}
-
-// gatePassRecorded reads `gate --json record`: a fresh, complete, exit-0 pass of head on a clean tree.
-func gatePassRecorded(ctx context.Context, dir, head string) bool {
-	return passOf(gateRecord(ctx, dir), head)
-}
-
-// passOf judges `gate --json record` output: a fresh, complete, exit-0 pass of head on a clean tree.
-func passOf(out []byte, head string) bool {
-	var rec struct {
-		Head    string `json:"head"`
-		Dirty   bool   `json:"dirty"`
-		Partial bool   `json:"partial"`
-		Exit    int    `json:"exit"`
-		Fresh   bool   `json:"fresh"`
-		Current struct {
-			Head  string `json:"head"`
-			Dirty bool   `json:"dirty"`
-		} `json:"current"`
-	}
-	if json.NewDecoder(bytes.NewReader(out)).Decode(&rec) != nil {
-		return false
-	}
-	head = strings.TrimSpace(head)
-	return rec.Fresh && rec.Exit == 0 && !rec.Partial && !rec.Dirty && !rec.Current.Dirty && rec.Head == head && rec.Current.Head == head
-}
-
-// failedGate is one red gate from gate's result record.
-type failedGate struct {
-	Name string
-	Log  string
-}
-
-// gateFailuresRecorded reads the per-gate verdicts in `gate --json record`, so a red gate is named from
-// gate's data rather than its display text. Allowed failures and passes are left out.
-func gateFailuresRecorded(ctx context.Context, dir string) []failedGate {
-	return failuresFromRecord(gateRecord(ctx, dir))
-}
-
-func failuresFromRecord(out []byte) []failedGate {
-	var rec struct {
-		Gates []struct {
-			Name    string `json:"name"`
-			Display string `json:"display"`
-			Status  string `json:"status"`
-			Log     string `json:"log"`
-			Allowed bool   `json:"allowed"`
-		} `json:"gates"`
-	}
-	if json.NewDecoder(bytes.NewReader(out)).Decode(&rec) != nil {
-		return nil
-	}
-	var failed []failedGate
-	for _, g := range rec.Gates {
-		if g.Status == "ok" || g.Status == "skipped" || g.Status == "cancelled" || g.Status == "interrupted" || g.Allowed {
-			continue
-		}
-		name := g.Name
-		if name == "" {
-			name = g.Display
-		}
-		failed = append(failed, failedGate{Name: name, Log: g.Log})
-	}
-	return failed
-}
-
 type ghCLI struct {
 	runFn func(dir string, args ...string) (string, error)
 }
@@ -440,14 +351,14 @@ type landDeps struct {
 	gh       gitHub
 	clock    landClock
 	gate     func(dir string, pushFollows bool) (string, error)
-	// passed reports whether gate's result record shows a clean pass of exactly head in dir.
-	passed func(dir, head string) bool
-	// failedGates lists the gates gate's result record in dir marks failed and not excused; nil when there is no record.
-	failedGates func(dir string) []failedGate
-	cacheHome   func() string
-	pid         int
-	sha         string
-	noGate      bool
+	// gateResult is the --result file of the latest gate run in dir; nil when none was written.
+	gateResult func(dir string) *gateResult
+	// wouldReuse reports whether a bare gate run in dir would reuse a stored pass of head.
+	wouldReuse func(dir, head string) bool
+	cacheHome  func() string
+	pid        int
+	sha        string
+	noGate     bool
 	// keepWorktree is --keep-worktree: a successful --branch land removes neither BR's worktree nor BR.
 	keepWorktree bool
 	asJSON       bool
@@ -490,6 +401,7 @@ func defaultLandDeps(ctx context.Context, stdout, stderr io.Writer) landDeps {
 	step := new(string)
 	draining := new(atomic.Bool)
 	notifyDrain(ctx, draining)
+	results := &gateResults{}
 	return landDeps{
 		ctx:      ctx,
 		step:     step,
@@ -499,14 +411,13 @@ func defaultLandDeps(ctx context.Context, stdout, stderr io.Writer) landDeps {
 		clock:    realClock{},
 		gate: func(dir string, pushFollows bool) (string, error) {
 			setLandStep(step, "gate")
-			return runGateCmd(ctx, dir, pushFollows)
+			out, res, err := runGateCmd(ctx, dir, pushFollows)
+			results.set(dir, res)
+			return out, err
 		},
-		passed: func(dir, head string) bool {
-			setLandStep(step, "gate")
-			return gatePassRecorded(ctx, dir, head)
-		},
-		failedGates: func(dir string) []failedGate { return gateFailuresRecorded(ctx, dir) },
-		cacheHome:   cacheHome,
+		gateResult: results.get,
+		wouldReuse: func(dir, head string) bool { return gateReuseListed(ctx, dir, head) },
+		cacheHome:  cacheHome,
 		// Each gate already runs its own steps in parallel, so a quarter of the CPUs keeps a full fleet from oversubscribing.
 		jobs:   max(2, runtime.NumCPU()/4),
 		pid:    os.Getpid(),
@@ -1331,10 +1242,6 @@ func gateHead(repo string, d landDeps) (line, logPath string, ok bool) {
 	if strings.TrimSpace(statusBefore) != "" {
 		return repo + ": error: tracked files changed before the gate (" + dirtyNames(statusBefore) + "); nothing pushed", "", false
 	}
-	if d.passed != nil && d.passed(repo, headBefore) {
-		fmt.Fprintf(d.info(), "%s: gate: reused the recorded pass of %s\n", repo, strings.TrimSpace(headBefore)[:min(7, len(strings.TrimSpace(headBefore)))])
-		return "", "", true
-	}
 	out, gateErr := d.gate(repo, true)
 	logdir := filepath.Join(d.cacheHome(), "land")
 	sum := sha256.Sum256([]byte(repo))
@@ -1357,25 +1264,33 @@ func gateHead(repo string, d landDeps) (line, logPath string, ok bool) {
 		}
 		return repo + ": red (gate failed: " + names + "; log " + logPath + ")", logPath, false
 	}
+	if d.gateResult != nil {
+		if res := d.gateResult(repo); res != nil && res.reused() {
+			fmt.Fprintf(d.info(), "%s: gate: reused the recorded pass of %s\n", repo, strings.TrimSpace(headBefore)[:min(7, len(strings.TrimSpace(headBefore)))])
+		}
+	}
 	if msg := gateMoved(repo, headBefore, statusBefore, d); msg != "" {
 		return msg, "", false
 	}
 	return "", "", true
 }
 
-// redGateNames names the failed gates and the log to show, preferring gate's own record.
+// redGateNames names the failed gates and the log to show from this run's own result; a run that failed
+// before any gate ran is named by gate's own error.
 func redGateNames(repo, out, logPath string, gateErr error, d landDeps) (names, log string) {
 	log = logPath
-	if d.failedGates != nil {
-		if fg := d.failedGates(repo); len(fg) > 0 {
-			var ns []string
-			for _, g := range fg {
-				ns = append(ns, g.Name)
-			}
-			names = strings.Join(ns, ",")
-			if fg[0].Log != "" {
-				log = fg[0].Log
-			}
+	var res *gateResult
+	if d.gateResult != nil {
+		res = d.gateResult(repo)
+	}
+	if res != nil {
+		ns, l := res.failed()
+		names = strings.Join(ns, ",")
+		if l != "" {
+			log = l
+		}
+		if names == "" && res.Error != "" {
+			names = res.Error
 		}
 	}
 	if names == "" {

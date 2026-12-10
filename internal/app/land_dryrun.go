@@ -99,7 +99,7 @@ func dryRunRepo(r string, d landDeps) landDryRunRepo {
 		p.Gate = "skipped (--no-gate)"
 	case behind > 0:
 		p.Gate = fmt.Sprintf("would run (after rebasing onto %d upstream commits)", behind)
-	case d.passed != nil && d.passed(repo, headSHA(repo, d)):
+	case d.wouldReuse != nil && d.wouldReuse(repo, headSHA(repo, d)):
 		p.Gate = "would reuse pass"
 	}
 	p.Status = "would-land"

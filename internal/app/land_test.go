@@ -1869,7 +1869,6 @@ func testLandDeps(t *testing.T) landDeps {
 	d.cacheHome = func() string { return cache }
 	d.jobs = 1
 	d.gate = func(string, bool) (string, error) { return "", nil }
-	d.passed = func(string, string) bool { return false }
 	d.clock = &fakeClock{now: time.Date(2026, 11, 18, 0, 0, 0, 0, time.UTC)}
 	d.pid = 1
 	return d
@@ -2780,7 +2779,10 @@ func TestLandBranchPushHookReusesGatePass(t *testing.T) {
 	_, _ = featWorktree(t, dir)
 
 	d, _, _ := landDepsOut(t)
-	d.gate = func(dir string, p bool) (string, error) { return runGateCmd(t.Context(), dir, p) }
+	d.gate = func(dir string, p bool) (string, error) {
+		out, _, err := runGateCmd(t.Context(), dir, p)
+		return out, err
+	}
 	runLandOK(t, d, dir, "--branch", "feat", "--push")
 	b, err := os.ReadFile(hookLog) //nolint:gosec // path from t.TempDir
 	if err != nil {
@@ -3077,12 +3079,29 @@ func TestLandBranchResetUsesUpstreamRemote(t *testing.T) {
 	}
 }
 
-func TestFailuresFromRecordSkipsCancelledPeers(t *testing.T) {
+func TestGateResultFailedSkipsCancelledPeers(t *testing.T) {
 	t.Parallel()
-	rec := `{"gates":[{"name":"a","status":"fail"},{"name":"b","status":"cancelled"},{"name":"c","status":"interrupted"},{"name":"d","status":"ok"}]}`
-	got := failuresFromRecord([]byte(rec))
-	if len(got) != 1 || got[0].Name != "a" {
-		t.Errorf("failures = %+v, want only a", got)
+	var r gateResult
+	if err := json.Unmarshal([]byte(`{"code":1,"gates":[{"name":"a","status":"failed","log":"/a.log"},{"name":"b","status":"cancelled"},{"name":"c","status":"skipped"},{"name":"d","status":"passed"}]}`), &r); err != nil {
+		t.Fatal(err)
+	}
+	if names, log := r.failed(); len(names) != 1 || names[0] != "a" || log != "/a.log" {
+		t.Errorf("failed = %v %q; want only a", names, log)
+	}
+}
+
+// A gate that fails before any gate runs is named by its own error, not by an older red record.
+func TestLandRedNamesConfigErrorFromResult(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	gittest.Write(t, dir, "ahead.txt", "x\n")
+	gittest.Commit(t.Context(), t, dir, "ahead")
+	d, _, _ := landDepsOut(t)
+	d.gate = func(string, bool) (string, error) { return "", errors.New("exit 2") }
+	d.gateResult = func(string) *gateResult { return &gateResult{Code: 2, Error: "bad .gate.toml: unknown key"} }
+	line, _, ok := gateHead(dir, d)
+	if ok || !strings.Contains(line, "gate failed: bad .gate.toml: unknown key") {
+		t.Errorf("ok=%v line=%q", ok, line)
 	}
 }
 
@@ -3170,17 +3189,22 @@ func TestGateHeadReusesRecordedPass(t *testing.T) {
 		gated++
 		return "", nil
 	}
-	d.passed = func(_, h string) bool { return strings.TrimSpace(h) == head }
-	if _, _, ok := gateHead(dir, d); !ok || gated != 0 || !strings.Contains(stdout.String(), "reused the recorded pass of "+head[:7]) {
-		t.Errorf("recorded pass: ok=%v gated=%d out=%q", ok, gated, stdout.String())
+	d.gateResult = func(string) *gateResult {
+		return &gateResult{Gates: []struct {
+			Name   string `json:"name"`
+			Status string `json:"status"`
+			Log    string `json:"log"`
+		}{{Name: "a", Status: "reused"}}}
 	}
-	d.passed = func(string, string) bool { return false }
-	if _, _, ok := gateHead(dir, d); !ok || gated != 1 {
-		t.Errorf("no record: ok=%v gated=%d", ok, gated)
+	if _, _, ok := gateHead(dir, d); !ok || !strings.Contains(stdout.String(), "reused the recorded pass of "+head[:7]) {
+		t.Errorf("reused pass: ok=%v out=%q", ok, stdout.String())
 	}
-	d.passed = func(string, string) bool { return true }
+	d.gateResult = nil
+	if _, _, ok := gateHead(dir, d); !ok || gated != 2 {
+		t.Errorf("no result: ok=%v gated=%d", ok, gated)
+	}
 	gittest.Write(t, dir, "base.txt", "dirty\n")
-	if _, _, ok := gateHead(dir, d); ok || gated != 1 {
+	if _, _, ok := gateHead(dir, d); ok || gated != 2 {
 		t.Errorf("dirty tree: ok=%v gated=%d", ok, gated)
 	}
 }
@@ -3242,7 +3266,7 @@ func TestLandDryRunPlansWithoutActing(t *testing.T) {
 		gated = true
 		return "", nil
 	}
-	d.passed = func(dir, _ string) bool { return dir == lib }
+	d.wouldReuse = func(dir, _ string) bool { return dir == lib }
 	runLandOK(t, d, "", "--dry-run", "--repos", app, lib)
 	out := stdout.String()
 	wantLib := "1. " + lib + ": would push (gate: would reuse pass; 1 ahead)\n   " + libTip + " lib change\n"
@@ -3663,25 +3687,23 @@ func TestPruneGateLogs(t *testing.T) {
 	}
 }
 
-func TestPassOf(t *testing.T) {
+func TestGateResultReused(t *testing.T) {
 	t.Parallel()
-	const good = `{"head":"h","dirty":false,"partial":false,"exit":0,"fresh":true,"current":{"head":"h","dirty":false}}`
-	for _, tc := range []struct {
-		name, json string
-		want       bool
+	for name, tc := range map[string]struct {
+		json string
+		want bool
 	}{
-		{"fresh pass", good, true},
-		{"not fresh", strings.Replace(good, `"fresh":true`, `"fresh":false`, 1), false},
-		{"partial", strings.Replace(good, `"partial":false`, `"partial":true`, 1), false},
-		{"dirty", strings.Replace(good, `"dirty":false,"partial"`, `"dirty":true,"partial"`, 1), false},
-		{"current dirty", strings.Replace(good, `"current":{"head":"h","dirty":false}`, `"current":{"head":"h","dirty":true}`, 1), false},
-		{"head mismatch", strings.Replace(good, `"head":"h","dirty":false,"partial"`, `"head":"x","dirty":false,"partial"`, 1), false},
-		{"current head mismatch", strings.Replace(good, `"current":{"head":"h"`, `"current":{"head":"x"`, 1), false},
-		{"exit 1", strings.Replace(good, `"exit":0`, `"exit":1`, 1), false},
-		{"bad json", "not json", false},
+		"all reused":   {`{"code":0,"gates":[{"name":"a","status":"reused"}]}`, true},
+		"one ran":      {`{"code":0,"gates":[{"name":"a","status":"reused"},{"name":"b","status":"passed"}]}`, false},
+		"nothing":      {`{"code":0}`, false},
+		"failed reuse": {`{"code":1,"gates":[{"name":"a","status":"reused"}]}`, false},
 	} {
-		if got := passOf([]byte(tc.json), "h\n"); got != tc.want {
-			t.Errorf("%s: passOf = %v; want %v", tc.name, got, tc.want)
+		var r gateResult
+		if err := json.Unmarshal([]byte(tc.json), &r); err != nil {
+			t.Fatal(err)
+		}
+		if got := r.reused(); got != tc.want {
+			t.Errorf("%s: reused = %v; want %v", name, got, tc.want)
 		}
 	}
 }
@@ -3701,7 +3723,6 @@ func TestLandRepos_InterruptKeepsPushedLines(t *testing.T) {
 	cache := t.TempDir()
 	d.cacheHome = func() string { return cache }
 	d.jobs = 1
-	d.passed = func(string, string) bool { return false }
 	d.gh = &fakeGH{}
 	d.clock = &fakeClock{now: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
 	n := 0
@@ -3776,10 +3797,10 @@ func TestLandOneRefusesHeadMovedAfterReusedPass(t *testing.T) {
 	gittest.Write(t, dir, "ahead.txt", "x\n")
 	gittest.Commit(t.Context(), t, dir, "ahead")
 	d := testLandDeps(t)
-	d.passed = func(string, string) bool {
+	d.gate = func(string, bool) (string, error) {
 		gittest.Write(t, dir, "sibling.txt", "s\n")
 		gittest.Commit(t.Context(), t, dir, "sibling")
-		return true
+		return "", nil
 	}
 	res := landOne(dir, d)
 	if res.Kind != landRed || !strings.Contains(strings.Join(res.Lines, "\n"), "HEAD moved during the gate") {
@@ -3833,7 +3854,7 @@ func TestLandDryRunBehindPlansRebaseAndGate(t *testing.T) {
 	gittest.Write(t, dir, "ours.txt", "ours\n")
 	gittest.Commit(t.Context(), t, dir, "ours")
 	d, stdout, _ := landDepsOut(t)
-	d.passed = func(string, string) bool { return true }
+	d.wouldReuse = func(string, string) bool { return true }
 	runLandWith(t.Context(), "", []string{"--dry-run", "--repos", dir}, d)
 	if out := stdout.String(); !strings.Contains(out, "would run (after rebasing onto 1 upstream commits)") || strings.Contains(out, "reuse") {
 		t.Errorf("stdout = %q; want a gate that runs after the rebase", out)
