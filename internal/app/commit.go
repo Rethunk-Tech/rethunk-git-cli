@@ -775,7 +775,11 @@ func (r *commitRun) printPlanNotices(plan *synth.Plan) {
 		fmt.Fprintf(r.stderr, "[notice] %s: container is new, so the whole container is staged\n", e)
 	}
 	for _, anchor := range plan.Ordinals {
-		fmt.Fprintf(r.stderr, "[warning] anchor '%s' is positional; inserting a symbol above it repoints it -- qualify it where the language allows\n", anchor)
+		file, name, ok, _ := splitAnchor(context.Background(), anchor, nil)
+		if !ok {
+			file, name = "", anchor
+		}
+		warnOrdinalAnchor(r.stderr, file, name)
 	}
 	for _, w := range plan.CountingWarnings {
 		fmt.Fprintf(r.stderr, "[warning] %s\n", w)
