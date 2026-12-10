@@ -76,6 +76,25 @@ func checkPathEscape(root, path string) error {
 	return nil
 }
 
+type pathEscapeError struct{ path string }
+
+// relToRoot maps an absolute path onto root and refuses a result that
+// climbs above it. Rel failure is the raw error (GitFailure at the
+// caller); an escape is *pathEscapeError (InvalidUsage). Absolute
+// arguments cannot go through repoPath: PrefixPath has no notion of
+// them, so Rel would be dropped and `rgit symbols /abs/file.go` from a
+// subdirectory would fail.
+func relToRoot(root, abs string) (string, error) {
+	rel, err := filepath.Rel(root, abs)
+	if err != nil {
+		return "", err
+	}
+	if err := checkPathEscape(root, rel); err != nil {
+		return "", err
+	}
+	return rel, nil
+}
+
 // repoPath resolves one caller-supplied path to its root-relative form and
 // refuses it if it climbs above root. Every pathspec and every anchor file
 // diff, commit, blame, and log resolve goes through here, so the one piece

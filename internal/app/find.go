@@ -227,14 +227,14 @@ func planFindSearches(ctx context.Context, chdir string, dirs []string, stderr i
 		if code != exitcode.Success {
 			return nil, code
 		}
-		rel, err := filepath.Rel(root, abs)
+		rel, err := relToRoot(root, abs)
 		if err != nil {
+			if _, ok := errors.AsType[*pathEscapeError](err); ok {
+				fmt.Fprintf(stderr, "rgit: %v\n", err)
+				return nil, exitcode.InvalidUsage
+			}
 			fmt.Fprintf(stderr, "rgit: cannot resolve dir %q: %v\n", d, err)
 			return nil, exitcode.GitFailure
-		}
-		if err := checkPathEscape(root, rel); err != nil {
-			fmt.Fprintf(stderr, "rgit: %v\n", err)
-			return nil, exitcode.InvalidUsage
 		}
 		g, ok := byRoot[root]
 		if !ok {

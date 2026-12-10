@@ -293,24 +293,22 @@ func symbolLines(ctx context.Context, root, prefix string, repo *gitx.Repo, igno
 	path := positional
 	if filepath.IsAbs(path) {
 		var err error
-		path, err = filepath.Rel(root, path)
+		path, err = relToRoot(root, path)
 		if err != nil {
+			if _, ok := errors.AsType[*pathEscapeError](err); ok {
+				fmt.Fprintf(stderr, "rgit: %v\n", err)
+				return nil, exitcode.InvalidUsage
+			}
 			fmt.Fprintf(stderr, "rgit: cannot resolve file %q: %v\n", positional, err)
 			return nil, exitcode.GitFailure
 		}
 	} else {
 		path = filepath.Join(prefix, path)
-	}
-	path = filepath.Clean(path)
-	// The absolute-path branch above is why this cannot simply call
-	// repoPath: PrefixPath has no notion of an absolute argument, so
-	// routing through it would drop the Rel normalization that lets
-	// `rgit symbols /abs/file.go` work from a subdirectory. The escape
-	// check is the half of repoPath that must not be skipped -- without
-	// it symbols reads files above root that diff and blame refuse.
-	if err := checkPathEscape(root, path); err != nil {
-		fmt.Fprintf(stderr, "rgit: %v\n", err)
-		return nil, exitcode.InvalidUsage
+		path = filepath.Clean(path)
+		if err := checkPathEscape(root, path); err != nil {
+			fmt.Fprintf(stderr, "rgit: %v\n", err)
+			return nil, exitcode.InvalidUsage
+		}
 	}
 
 	src, headExists, exists, err := readWorktreeOrHEAD(ctx, repo, root, path)
