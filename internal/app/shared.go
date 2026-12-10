@@ -78,6 +78,10 @@ func checkPathEscape(root, path string) error {
 
 type pathEscapeError struct{ path string }
 
+func (e *pathEscapeError) Error() string {
+	return fmt.Sprintf("path %q escapes the repository root", e.path)
+}
+
 // relToRoot maps an absolute path onto root and refuses a result that
 // climbs above it. Rel failure is the raw error (GitFailure at the
 // caller); an escape is *pathEscapeError (InvalidUsage). Absolute
