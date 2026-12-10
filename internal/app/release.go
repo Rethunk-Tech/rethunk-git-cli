@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/exitcode"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
 )
 
 const releaseUsageLine = "usage: rgit release vX.Y.Z [--repo PATH]"

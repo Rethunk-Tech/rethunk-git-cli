@@ -2125,10 +2125,6 @@ func gitLine(repo string, d landDeps, args ...string) string {
 	return strings.TrimSpace(out)
 }
 
-func mustGit(repo string, d landDeps, args ...string) string {
-	return gitLine(repo, d, args...)
-}
-
 func headSHA(repo string, d landDeps) string {
 	return gitLine(repo, d, "rev-parse", "HEAD")
 }
