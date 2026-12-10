@@ -135,7 +135,9 @@ func TestLandAlreadyUpstream(t *testing.T) {
 	other := gittest.Clone(t.Context(), t, bare)
 	gitOut(t, other, "remote", "add", "local", dir)
 	gitOut(t, other, "fetch", "-q", "local")
-	gitOut(t, other, "cherry-pick", sha)
+	// Distinct committer from the fixture identity so the cherry-pick
+	// cannot share SHA with dir's HEAD in the same second.
+	gitOut(t, other, "-c", "user.email=other@test", "cherry-pick", sha)
 	gitOut(t, other, "push", "origin", "HEAD")
 
 	d := testLandDeps(t)
