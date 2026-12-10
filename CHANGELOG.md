@@ -29,6 +29,7 @@ Notable changes to `rgit`. The format follows
 - Cancelling an LSP handshake no longer stops or unlinks the shared daemon.
 - `rgit land` no longer mistakes a git stderr warning (an unreadable excludes file) for dirty or untracked files.
 - `rgit land --branch` exits 3 with the reason when the gate cannot run, and 128 (not 2) when the rebase fails without a conflict.
+- `rgit land --branch` fast-forwards the commit it gated, and refuses when the branch moved before the gate started.
 - `rgit land --branch` looks up branch rules for the same remote plain land pushes to, using its push URL.
 - `rgit land` PR route passes the merge strategy on its first merge attempt, which `gh` needs when not interactive.
 - `rgit land --sha --install` installs only when HEAD is the pushed commit.

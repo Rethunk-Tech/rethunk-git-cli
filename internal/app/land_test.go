@@ -466,6 +466,22 @@ func TestLandBranchRulesFollowUpstreamPushURL(t *testing.T) {
 	}
 }
 
+func TestFFLandBranchMergesGatedShaNotMovedBranch(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	wt, gated := featWorktree(t, dir)
+	gittest.Write(t, wt, "late.txt", "late\n")
+	gittest.Commit(t.Context(), t, wt, "after the gate")
+	d, _, _ := landDepsOut(t)
+	prep := landBranchPrep{repo: dir, branch: "feat", def: "main", wt: wt, gated: strings.TrimSpace(gated)}
+	if code := ffLandBranch(prep, true, d); code != exitcode.Success {
+		t.Fatalf("code = %v", code)
+	}
+	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != prep.gated {
+		t.Errorf("main = %s; want the gated %s", got, prep.gated)
+	}
+}
+
 func TestLandHelp(t *testing.T) {
 	t.Parallel()
 	var stdout, stderr strings.Builder

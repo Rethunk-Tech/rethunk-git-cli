@@ -1749,6 +1749,10 @@ func gateLandBranch(prep landBranchPrep, d landDeps) (string, exitcode.Code) {
 	defer unlinkLandEnvLinks(links)
 	pushFollows := !prep.noPush
 	headBefore, statusBefore := gateState(prep.wt, d)
+	if prep.gated != "" && strings.TrimSpace(headBefore) != strings.TrimSpace(prep.gated) {
+		fmt.Fprintf(d.stderr, "%s: error: %s moved before the gate; nothing landed, re-run\n", prep.wt, prep.branch)
+		return "", exitcode.LandSkipped
+	}
 	moved := func() exitcode.Code {
 		if msg := gateMoved(prep.wt, headBefore, statusBefore, d); msg != "" {
 			fmt.Fprintln(d.stderr, msg)
@@ -1826,7 +1830,8 @@ func ffLandBranch(prep landBranchPrep, noPush bool, d landDeps) exitcode.Code {
 	if prep.dirty && !noPush {
 		return exitcode.Success
 	}
-	if out, err := d.git.run(prep.repo, "merge", "--ff-only", prep.branch); err != nil {
+	// Merge the gated commit, not the branch name, which a later commit may have moved.
+	if out, err := d.git.run(prep.repo, "merge", "--ff-only", prep.gated); err != nil {
 		if overlap := mergeOverlapFiles(prep.repo, prep.branch, d); noPush && prep.dirty && len(overlap) > 0 {
 			fmt.Fprintf(d.stderr, "error: %s has uncommitted changes to %s; %s not landed\n",
 				prep.repo, strings.Join(overlap, ", "), prep.branch)
@@ -1836,9 +1841,8 @@ func ffLandBranch(prep landBranchPrep, noPush bool, d landDeps) exitcode.Code {
 		return exitcode.GitFailure
 	}
 	head := headSHA(prep.repo, d)
-	tip := gitLine(prep.repo, d, "rev-parse", prep.branch)
-	if head != tip {
-		fmt.Fprintf(d.stderr, "error: HEAD %s != %s %s\n", head, prep.branch, tip)
+	if head != prep.gated {
+		fmt.Fprintf(d.stderr, "error: HEAD %s != %s %s\n", head, prep.branch, prep.gated)
 		return exitcode.GitFailure
 	}
 	return exitcode.Success
