@@ -4090,6 +4090,42 @@ func TestReleaseGoModuleMajor(t *testing.T) {
 	}
 }
 
+func TestReleaseCargoRelock(t *testing.T) {
+	dir, _ := gittest.RepoWithFile(t.Context(), t, "Cargo.toml", "[package]\nname = \"demo\"\nversion = \"1.2.3\"\n", "cargo")
+	gittest.Write(t, dir, "Cargo.lock", "# lock\n")
+	gittest.Commit(t.Context(), t, dir, "lock")
+	logf := filepath.Join(t.TempDir(), "cargo.log")
+	bin := t.TempDir()
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + strconv.Quote(logf) + "\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(bin, "cargo"), []byte(script), 0o755); err != nil { //nolint:gosec // executable cargo stub
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	d, _, stderr := releaseDeps(t)
+	changed, err := bumpVersionSites(t.Context(), dir, d, "1", "1.3.0")
+	if err != nil {
+		t.Fatalf("err = %v; relock failure must not abort", err)
+	}
+	if !strings.Contains(strings.Join(changed, ","), "Cargo.toml version") {
+		t.Errorf("changed = %v", changed)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "Cargo.toml")) //nolint:gosec // fixture path
+	if err != nil || !strings.Contains(string(got), `version = "1.3.0"`) {
+		t.Errorf("Cargo.toml = %q err=%v", got, err)
+	}
+	args, err := os.ReadFile(logf) //nolint:gosec // fixture path
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := strings.TrimSpace(string(args))
+	if !strings.Contains(line, "-p demo") || !strings.Contains(line, "--offline") {
+		t.Errorf("cargo args = %q", line)
+	}
+	if !strings.Contains(stderr.String(), "the gate must fix Cargo.lock") {
+		t.Errorf("stderr = %q", stderr)
+	}
+}
+
 func TestReleaseRefusesWhenNothingToBump(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
