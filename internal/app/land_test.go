@@ -939,10 +939,10 @@ func TestExecGitParsedOutputIgnoresStderrWarning(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) }) //nolint:gosec // a directory needs its search bit back
 	d := landDeps{git: execGit{}}
-	if got := untrackedNames(dir, d); got != "" {
-		t.Errorf("untrackedNames = %q, want none", got)
+	if got, err := untrackedNames(dir, d); err != nil || got != "" {
+		t.Errorf("untrackedNames = %q, %v; want none", got, err)
 	}
-	if dirtyTracked(dir, d) {
+	if len(dirtyTracked(dir, d)) > 0 {
 		t.Error("dirtyTracked = true for a clean tree")
 	}
 }
@@ -3080,6 +3080,62 @@ func TestExecGitDisablesFsmonitor(t *testing.T) {
 	}
 }
 
+// failVerb makes one git verb fail, standing in for a status or listing query that cannot be read.
+type failVerb struct {
+	gitRunner
+	verb string
+}
+
+func (f failVerb) run(dir string, args ...string) (string, error) {
+	if len(args) > 0 && args[0] == f.verb {
+		return "boom", errors.New("exit 128")
+	}
+	return f.gitRunner.run(dir, args...)
+}
+
+func TestUntrackedNamesCapsTheList(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	for i := range 10 {
+		gittest.Write(t, dir, fmt.Sprintf("u%02d.txt", i), "x\n")
+	}
+	got, err := untrackedNames(dir, testLandDeps(t))
+	if err != nil || !strings.HasSuffix(got, ", and 2 more") || strings.Contains(got, "u09") {
+		t.Errorf("untrackedNames = %q, %v; want 8 names and 'and 2 more'", got, err)
+	}
+}
+
+// Unknown gate state is refused, never read as clean.
+func TestGateHeadRefusesUnreadableState(t *testing.T) {
+	t.Parallel()
+	for _, verb := range []string{"status", "ls-files", "rev-parse"} {
+		dir, _ := repoWithOrigin(t)
+		d := testLandDeps(t)
+		d.git = failVerb{gitRunner: d.git, verb: verb}
+		gated := false
+		d.gate = func(string, bool) (string, error) { gated = true; return "", nil }
+		line, _, ok := gateHead(dir, d)
+		if ok || gated || !strings.Contains(line, "cannot read") && !strings.Contains(line, "cannot list") {
+			t.Errorf("%s: ok=%v gated=%v line=%q", verb, ok, gated, line)
+		}
+	}
+}
+
+// --branch requires a clean baseline: an edit made after preparation is never gated and landed.
+func TestGateLandBranchRefusesEditBeforeGate(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	wt, tip := featWorktree(t, dir)
+	gittest.Write(t, wt, "base.txt", "edited after prep\n")
+	d, _, stderr := landDepsOut(t)
+	gated := false
+	d.gate = func(string, bool) (string, error) { gated = true; return "", nil }
+	_, code := gateLandBranch(landBranchPrep{repo: dir, branch: "feat", def: "main", wt: wt, gated: strings.TrimSpace(tip)}, d)
+	if code != exitcode.LandSkipped || gated || !strings.Contains(stderr.String(), "tracked files changed before the gate") {
+		t.Errorf("code=%v gated=%v stderr=%q", code, gated, stderr.String())
+	}
+}
+
 func TestDirtySkipLineNamesRealPaths(t *testing.T) {
 	t.Parallel()
 	dir, _ := gittest.RepoWithFile(t.Context(), t, "a b.txt", "x\n", "base")
@@ -3091,7 +3147,7 @@ func TestDirtySkipLineNamesRealPaths(t *testing.T) {
 	gittest.Write(t, dir, "café.txt", "changed\n")
 	gitOut(t, dir, "mv", "old.txt", "new.txt")
 	want := dir + ": skipped (dirty tracked files: a b.txt, café.txt, new.txt)"
-	if got := dirtySkipLine(dir, testLandDeps(t)); got != want {
+	if got := dirtySkipLine(dir, dirtyTracked(dir, testLandDeps(t))); got != want {
 		t.Errorf("dirtySkipLine = %q; want %q", got, want)
 	}
 }

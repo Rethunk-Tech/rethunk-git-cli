@@ -723,7 +723,7 @@ func catchUp(ctx context.Context, r string, d landDeps) (installFailed, fetched 
 		return false, false
 	}
 	def, ok := defaultBranchChecked(repo, d)
-	if cur, err := currentBranch(repo, d); !ok || err != nil || cur != def || dirtyTracked(repo, d) {
+	if cur, err := currentBranch(repo, d); !ok || err != nil || cur != def || len(dirtyTracked(repo, d)) > 0 {
 		return false, false
 	}
 	remote := upstreamRemote(repo, def, d)
@@ -864,8 +864,8 @@ func runMakeInstall(ctx context.Context, dir string) (string, error) {
 }
 
 func installOne(ctx context.Context, repo string, d landDeps) bool {
-	if dirtyTracked(repo, d) {
-		fmt.Fprintln(d.info(), dirtySkipLine(repo, d))
+	if names := dirtyTracked(repo, d); len(names) > 0 {
+		fmt.Fprintln(d.info(), dirtySkipLine(repo, names))
 		return false
 	}
 	if makefileName(repo) == "" {
@@ -1015,7 +1015,7 @@ func landOne(r string, d landDeps) landResult {
 		res.Kind = landSkipped
 		res.Lines = []string{repo + ": skipped (" + why + ")"}
 		if strings.HasPrefix(why, "dirty tracked files") {
-			res.Lines = []string{dirtySkipLine(repo, d)}
+			res.Lines = []string{dirtySkipLine(repo, dirtyTracked(repo, d))}
 		}
 		return res
 	}
@@ -1069,7 +1069,7 @@ func landOne(r string, d landDeps) landResult {
 // landPreconditions names why a land of repo would skip it before any catch-up, gate or push, or returns "" with how far it is behind its upstream.
 // The real land and --dry-run both call it, so they refuse the same repos.
 func landPreconditions(repo, def string, d landDeps) (why string, behind int) {
-	if dirtyTracked(repo, d) {
+	if len(dirtyTracked(repo, d)) > 0 {
 		return "dirty tracked files", 0
 	}
 	cur, err := currentBranch(repo, d)
@@ -1186,8 +1186,8 @@ func landSha(repo, def string, d landDeps) landResult {
 		return res
 	}
 	if !d.noGate {
-		if dirtyTracked(repo, d) {
-			res.Lines = []string{dirtySkipLine(repo, d)}
+		if names := dirtyTracked(repo, d); len(names) > 0 {
+			res.Lines = []string{dirtySkipLine(repo, names)}
 			return res
 		}
 		if head := headSHA(repo, d); head != sha {
@@ -1226,30 +1226,91 @@ func flagNotEnqueued(res *landResult) bool {
 	return true
 }
 
-// gateHead runs the repo's full gate on its HEAD before anything is pushed. It returns the
-// summary line when the gate is red or HEAD or the tree moved during it.
-// untrackedNames lists the untracked, non-ignored files gateHead refuses to gate over.
-func untrackedNames(repo string, d landDeps) string {
-	out, _ := d.git.run(repo, "ls-files", "-z", "--others", "--exclude-standard")
-	if strings.TrimSpace(out) == "" {
-		return ""
+// maxNames caps how many paths one refusal line names.
+const maxNames = 8
+
+func capNames(names []string) string {
+	if len(names) > maxNames {
+		names = append(names[:maxNames:maxNames], fmt.Sprintf("and %d more", len(names)-maxNames))
 	}
-	return strings.Join(gitx.SplitNUL([]byte(out)), ", ")
+	return strings.Join(names, ", ")
 }
 
+// lsFilesOthers lists untracked files under repo's ignore rules, or with ignored set the ignored ones
+// (narrowed by pathspec); the one place land builds this listing.
+func lsFilesOthers(repo string, d landDeps, ignored bool, pathspec ...string) ([]string, error) {
+	args := []string{"ls-files", "-z", "--others"}
+	if ignored {
+		args = append(args, "--ignored")
+	}
+	args = append(args, "--exclude-standard")
+	if len(pathspec) > 0 {
+		args = append(args, "--")
+		args = append(args, pathspec...)
+	}
+	out, err := d.git.run(repo, args...)
+	if err != nil {
+		return nil, err
+	}
+	return gitx.SplitNUL([]byte(out)), nil
+}
+
+// untrackedNames lists the untracked, non-ignored files gateHead refuses to gate over.
+func untrackedNames(repo string, d landDeps) (string, error) {
+	names, err := lsFilesOthers(repo, d, false)
+	return capNames(names), err
+}
+
+// gateBaseline is the state a gate must start from and end at: HEAD and the tracked status, with no
+// untracked file the gate could pass over.
+type gateBaseline struct {
+	head, status, untracked string
+}
+
+// snapshotGateState reads the baseline; an unreadable piece is an error, never "clean".
+func snapshotGateState(repo string, d landDeps) (gateBaseline, error) {
+	head, err := d.git.run(repo, "rev-parse", "HEAD")
+	if err != nil {
+		return gateBaseline{}, fmt.Errorf("cannot read HEAD: %s", strings.TrimSpace(head))
+	}
+	st, err := d.git.run(repo, "status", "--porcelain=v1", "-z", "-uno")
+	if err != nil {
+		return gateBaseline{}, fmt.Errorf("cannot read status: %s", strings.TrimSpace(st))
+	}
+	untracked, err := untrackedNames(repo, d)
+	if err != nil {
+		return gateBaseline{}, fmt.Errorf("cannot list untracked files: %w", err)
+	}
+	return gateBaseline{head: head, status: st, untracked: untracked}, nil
+}
+
+// refusal is why a gate must not start from this baseline; empty when it may.
+func (b gateBaseline) refusal() string {
+	// The gate runs in this checkout, so an untracked file could make it pass for a commit that lacks it.
+	if b.untracked != "" {
+		return "untracked files (" + b.untracked + "); add or ignore them first"
+	}
+	// An edit that landed after the dirty check would be gated with the tree and then ride along unpushed.
+	if strings.TrimSpace(b.status) != "" {
+		return "tracked files changed before the gate (" + dirtyNames(b.status) + ")"
+	}
+	return ""
+}
+
+// gateHead runs the repo's full gate on its HEAD before anything is pushed. It returns the
+// summary line when the gate is red or HEAD or the tree moved during it.
 func gateHead(repo string, d landDeps) (line, logPath string, ok bool) {
 	if d.noGate {
 		return "", "", true
 	}
-	// The gate runs in this checkout, so an untracked file could make it pass for a commit that lacks it.
-	if names := untrackedNames(repo, d); names != "" {
-		return repo + ": error: untracked files (" + names + "); add or ignore them first, nothing pushed", "", false
+	base, err := snapshotGateState(repo, d)
+	if err != nil {
+		return repo + ": error: " + err.Error() + "; nothing pushed", "", false
 	}
-	headBefore, statusBefore := gateState(repo, d)
-	// An edit that landed after the dirty check would be gated with the tree and then ride along unpushed.
-	if strings.TrimSpace(statusBefore) != "" {
-		return repo + ": error: tracked files changed before the gate (" + dirtyNames(statusBefore) + "); nothing pushed", "", false
+	if why := base.refusal(); why != "" {
+		return repo + ": error: " + why + "; nothing pushed", "", false
 	}
+	headBefore, statusBefore := base.head, base.status
 	out, gateErr := d.gate(repo, true)
 	logdir := filepath.Join(d.cacheHome(), "land")
 	sum := sha256.Sum256([]byte(repo))
@@ -1312,19 +1373,17 @@ func redGateNames(repo, out, logPath string, gateErr error, d landDeps) (names, 
 	return names, log
 }
 
-func gateState(repo string, d landDeps) (head, status string) {
-	st, _ := statusDirty(repo, d)
-	return headSHA(repo, d), st
-}
-
-// gateMoved is the refusal line when HEAD or the tracked tree differs from what was gated.
+// gateMoved is the refusal line when HEAD or the tracked tree differs from what was gated, or cannot be read.
 func gateMoved(repo, headBefore, statusBefore string, d landDeps) string {
-	head, status := gateState(repo, d)
-	if strings.TrimSpace(head) != strings.TrimSpace(headBefore) {
+	now, err := snapshotGateState(repo, d)
+	if err != nil {
+		return repo + ": error: " + err.Error() + " after the gate; nothing pushed"
+	}
+	if strings.TrimSpace(now.head) != strings.TrimSpace(headBefore) {
 		return repo + ": error: HEAD moved during the gate; nothing pushed, re-run"
 	}
-	if status != statusBefore {
-		return repo + ": error: gate modified tracked files (" + dirtyNames(status) + "); nothing pushed, commit or revert them"
+	if now.status != statusBefore {
+		return repo + ": error: gate modified tracked files (" + dirtyNames(now.status) + "); nothing pushed, commit or revert them"
 	}
 	return ""
 }
@@ -1515,7 +1574,7 @@ func prepareLandBranch(repoArg, branch, chainBase string, noPush bool, d landDep
 		fmt.Fprintf(d.stderr, "error: %s is the default branch; run rgit land\n", branch)
 		return landBranchPrep{}, exitcode.InvalidUsage
 	}
-	dirty := dirtyTracked(repo, d)
+	dirty := len(dirtyTracked(repo, d)) > 0
 	cur, err := currentBranch(repo, d)
 	if err != nil {
 		fmt.Fprintf(d.stderr, "error: cannot determine current branch for %s\n", repo)
@@ -1572,8 +1631,7 @@ func prepareLandBranch(repoArg, branch, chainBase string, noPush bool, d landDep
 		prep.opts = landPushOpts{remote: upstreamRemote(repo, def, d), pushDir: wt, pushTo: def}
 	}
 	prep.opts.afterGate = true
-	if dirty := dirtyTracked(wt, d); dirty {
-		_, names := statusDirty(wt, d)
+	if names := dirtyTracked(wt, d); len(names) > 0 {
 		fmt.Fprintf(d.stderr, "error: worktree %s has uncommitted changes (%s); %s not rebased\n", wt, strings.Join(names, ", "), branch)
 		return landBranchPrep{}, exitcode.LandSkipped
 	}
@@ -1698,8 +1756,13 @@ func pruneGateLogs(dir string, now time.Time) {
 
 func gateLandBranch(prep landBranchPrep, d landDeps) (string, exitcode.Code) {
 	// The gate runs in BR's worktree, so an untracked file could make it pass for a commit that lacks it.
-	if names := untrackedNames(prep.wt, d); names != "" {
-		fmt.Fprintln(d.stderr, prep.wt+": error: untracked files ("+names+"); add or ignore them first, nothing landed")
+	base, err := snapshotGateState(prep.wt, d)
+	if err != nil {
+		fmt.Fprintln(d.stderr, prep.wt+": error: "+err.Error()+"; nothing landed")
+		return "", exitcode.GitFailure
+	}
+	if why := base.refusal(); why != "" {
+		fmt.Fprintln(d.stderr, prep.wt+": error: "+why+"; nothing landed")
 		return "", exitcode.LandSkipped
 	}
 	logdir := filepath.Join(d.cacheHome(), "land-branch")
@@ -1714,7 +1777,7 @@ func gateLandBranch(prep landBranchPrep, d landDeps) (string, exitcode.Code) {
 	links := linkIgnoredEnvFiles(prep.repo, prep.wt, d)
 	defer unlinkLandEnvLinks(links)
 	pushFollows := !prep.noPush
-	headBefore, statusBefore := gateState(prep.wt, d)
+	headBefore, statusBefore := base.head, base.status
 	if prep.gated != "" && strings.TrimSpace(headBefore) != strings.TrimSpace(prep.gated) {
 		fmt.Fprintf(d.stderr, "%s: error: %s moved before the gate; nothing landed, re-run\n", prep.wt, prep.branch)
 		return "", exitcode.LandSkipped
@@ -1759,14 +1822,14 @@ func linkIgnoredEnvFiles(repo, wt string, d landDeps) []string {
 	if repo == "" || wt == "" || repo == wt {
 		return nil
 	}
-	out, err := d.git.run(repo, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--",
+	rels, err := lsFilesOthers(repo, d, true,
 		".env", ".env.local", ".env.*.local",
 		":(glob)**/.env", ":(glob)**/.env.local", ":(glob)**/.env.*.local")
 	if err != nil {
 		return nil
 	}
 	var made []string
-	for _, rel := range gitx.SplitNUL([]byte(out)) {
+	for _, rel := range rels {
 		if !isIgnoredEnvName(filepath.Base(rel)) {
 			continue
 		}
@@ -1974,8 +2037,8 @@ func cwdInside(dir string) string {
 
 // hasIgnoredFiles reports ignored files in dir, which `git worktree remove` would delete as if clean.
 func hasIgnoredFiles(dir string, d landDeps) bool {
-	out, _ := d.git.run(dir, "ls-files", "--others", "--ignored", "--exclude-standard")
-	return strings.TrimSpace(out) != ""
+	names, _ := lsFilesOthers(dir, d, true)
+	return len(names) > 0
 }
 
 func printLandBranchResult(prep landBranchPrep, res landResult, sha, logPath string, d landDeps) {
@@ -2134,13 +2197,8 @@ func headSHA(repo string, d landDeps) string {
 	return gitLine(repo, d, "rev-parse", "HEAD")
 }
 
-func statusPorcelain(repo string, d landDeps) string {
-	st, _ := d.git.run(repo, "status", "--porcelain=v1", "-z", "-uno")
-	return st
-}
-
 func statusDirty(repo string, d landDeps) (status string, names []string) {
-	st := statusPorcelain(repo, d)
+	st, _ := d.git.run(repo, "status", "--porcelain=v1", "-z", "-uno")
 	return st, gitx.StatusPaths(st)
 }
 
@@ -2149,18 +2207,17 @@ func dirtyNames(status string) string {
 }
 
 // dirtySkipLine is the skip line for a dirty tracked tree; the reason stays first so skipReason still reads it.
-func dirtySkipLine(repo string, d landDeps) string {
-	const maxNames = 8
-	_, names := statusDirty(repo, d)
-	if len(names) > maxNames {
-		names = append(names[:maxNames], fmt.Sprintf("and %d more", len(names)-maxNames))
-	}
-	return repo + ": skipped (dirty tracked files: " + strings.Join(names, ", ") + ")"
+func dirtySkipLine(repo string, names []string) string {
+	return repo + ": skipped (dirty tracked files: " + capNames(names) + ")"
 }
 
-func dirtyTracked(repo string, d landDeps) bool {
-	_, names := statusDirty(repo, d)
-	return len(names) > 0
+// dirtyTracked lists the dirty tracked paths; a status that cannot be read counts as dirty, never clean.
+func dirtyTracked(repo string, d landDeps) []string {
+	st, err := d.git.run(repo, "status", "--porcelain=v1", "-z", "-uno")
+	if err != nil {
+		return []string{"git status failed"}
+	}
+	return gitx.StatusPaths(st)
 }
 
 // pushDirect pushes exactly what was verified: a rejected push reports that
@@ -2586,7 +2643,7 @@ func fastForwardDefaultAfterMerge(repo, def string, d landDeps) {
 		fmt.Fprintf(d.stderr, "rgit land: %s: left %s (on %s, not %s)\n", repo, def, cur, def)
 		return
 	}
-	if dirtyTracked(repo, d) {
+	if len(dirtyTracked(repo, d)) > 0 {
 		fmt.Fprintf(d.stderr, "rgit land: %s: left %s (dirty tracked files)\n", repo, def)
 		return
 	}

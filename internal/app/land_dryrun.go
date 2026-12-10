@@ -74,7 +74,11 @@ func dryRunRepo(r string, d landDeps) landDryRunRepo {
 	}
 	log = strings.TrimSpace(log)
 	if !d.noGate {
-		if names := untrackedNames(repo, d); names != "" {
+		names, err := untrackedNames(repo, d)
+		if err != nil {
+			return skip("cannot list untracked files")
+		}
+		if names != "" {
 			return skip("untracked files (" + names + "); add or ignore them first")
 		}
 	}

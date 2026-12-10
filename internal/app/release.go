@@ -144,8 +144,8 @@ func releaseRefusal(repo, def, tag string, d landDeps) string {
 	if _, err := d.git.run(repo, "rev-parse", "-q", "--verify", "refs/tags/"+tag); err == nil {
 		return "tag " + tag + " exists locally"
 	}
-	if dirtyTracked(repo, d) {
-		return dirtySkipLine(repo, d)
+	if names := dirtyTracked(repo, d); len(names) > 0 {
+		return dirtySkipLine(repo, names)
 	}
 	if cur, err := currentBranch(repo, d); err != nil || cur != def {
 		return fmt.Sprintf("on %s, not %s", cur, def)

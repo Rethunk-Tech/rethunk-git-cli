@@ -17,6 +17,7 @@ Notable changes to `rgit`. The format follows
 - `rgit land` bounds each gate (30 min), `gh` and `make` (5 min) child with a timeout, so a hung one cannot hold the land lock.
 - `rgit land` runs a bare `gate --result` and lets gate decide pass reuse; red gates are named from that run's own result, and `--dry-run` asks `gate --json` whether a pass would be reused. Needs a gate with `--result`.
 - `rgit land` passes `-R OWNER/REPO` (the land destination's slug) to every `gh pr` command.
+- `rgit land` refuses a gate whose HEAD, status or untracked listing cannot be read, requires `--branch` to start from a clean worktree, and caps the untracked-file list in its refusals.
 - `rgit doctor` reports whether `gh` is authenticated.
 - `rgit land` caches GitHub branch rules and allowed merge methods for 24 hours, and drops a repo's entries when a push or PR is refused over changed settings.
 
