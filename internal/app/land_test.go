@@ -472,12 +472,7 @@ func TestLandHelp(t *testing.T) {
 func TestLandBranchCleanMainFFPush(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
-	wt := filepath.Join(t.TempDir(), "wt")
-	gitOut(t, dir, "worktree", "add", "-b", "feat", wt)
-	gittest.Write(t, wt, "feat.txt", "feat\n")
-	gitOut(t, wt, "add", "feat.txt")
-	gitOut(t, wt, "commit", "-q", "-m", "feat")
-	tip := strings.TrimSpace(gitOut(t, wt, "rev-parse", "HEAD"))
+	wt, tip := featWorktree(t, dir)
 
 	d, stdout, _ := landDepsOut(t)
 	runLandOK(t, d, dir, "--branch", "feat", "--push")
@@ -511,12 +506,9 @@ func TestLandBranchCleanMainFFPush(t *testing.T) {
 // ignoredWorktree adds a pre-existing worktree for branch feat with one commit and an ignored node_modules.
 func ignoredWorktree(t *testing.T, dir string) string {
 	t.Helper()
-	wt := filepath.Join(t.TempDir(), "wt")
-	gitOut(t, dir, "worktree", "add", "-b", "feat", wt)
+	wt, _ := featWorktree(t, dir)
 	gittest.Write(t, wt, ".gitignore", "node_modules/\n")
-	gittest.Write(t, wt, "feat.txt", "feat\n")
-	gitOut(t, wt, "add", ".gitignore", "feat.txt")
-	gitOut(t, wt, "commit", "-q", "-m", "feat")
+	gittest.Commit(t.Context(), t, wt, "ignore")
 	gittest.Write(t, wt, "node_modules/x.js", "s\n")
 	return wt
 }
@@ -547,11 +539,7 @@ func TestLandBranchLockedWorktree(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			dir, _ := repoWithOrigin(t)
-			wt := filepath.Join(t.TempDir(), "wt")
-			gitOut(t, dir, "worktree", "add", "-b", "feat", wt)
-			gittest.Write(t, wt, "feat.txt", "feat\n")
-			gitOut(t, wt, "add", "feat.txt")
-			gitOut(t, wt, "commit", "-q", "-m", "feat")
+			wt, _ := featWorktree(t, dir)
 			gitOut(t, dir, "worktree", "lock", "--reason", tc.reason, wt)
 			d, _, stderr := landDepsOut(t)
 			runLandOK(t, d, dir, "--branch", "feat", "--push")
@@ -624,12 +612,7 @@ func TestLandWorktreeBlocker(t *testing.T) {
 func TestLandBranchLocalLeavesOrigin(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
-	wt := filepath.Join(t.TempDir(), "wt")
-	gitOut(t, dir, "worktree", "add", "-b", "feat", wt)
-	gittest.Write(t, wt, "feat.txt", "feat\n")
-	gitOut(t, wt, "add", "feat.txt")
-	gitOut(t, wt, "commit", "-q", "-m", "feat")
-	tip := strings.TrimSpace(gitOut(t, wt, "rev-parse", "HEAD"))
+	wt, tip := featWorktree(t, dir)
 	originBefore := strings.TrimSpace(gitOut(t, bare, "rev-parse", "HEAD"))
 
 	d, stdout, _ := landDepsOut(t)
@@ -659,11 +642,7 @@ func TestLandBranchLocalLeavesOrigin(t *testing.T) {
 func TestLandBranchDirtyMainLeavesMain(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
-	wt := filepath.Join(t.TempDir(), "wt")
-	gitOut(t, dir, "worktree", "add", "-b", "feat", wt)
-	gittest.Write(t, wt, "feat.txt", "feat\n")
-	gitOut(t, wt, "add", "feat.txt")
-	gitOut(t, wt, "commit", "-q", "-m", "feat")
+	wt, _ := featWorktree(t, dir)
 	before := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	gittest.Write(t, dir, "base.txt", "base\ndirty\n")
 
@@ -706,11 +685,7 @@ func TestLandBranchesTwoShareOneGate(t *testing.T) {
 	dir, _ := repoWithOrigin(t)
 	var wts [2]string
 	for i, n := range []string{"a", "b"} {
-		wts[i] = filepath.Join(t.TempDir(), "wt")
-		gitOut(t, dir, "worktree", "add", "-b", n, wts[i])
-		gittest.Write(t, wts[i], n+".txt", n+"\n")
-		gitOut(t, wts[i], "add", n+".txt")
-		gitOut(t, wts[i], "commit", "-q", "-m", n)
+		wts[i], _ = branchWorktree(t, dir, n, n+".txt", n+"\n")
 	}
 	d, _, _ := landDepsOut(t)
 	gates := 0
@@ -738,11 +713,7 @@ func TestLandBranchesConflictLeavesDefault(t *testing.T) {
 	t.Parallel()
 	dir, _ := repoWithOrigin(t)
 	for _, n := range []string{"a", "b"} {
-		wt := filepath.Join(t.TempDir(), "wt")
-		gitOut(t, dir, "worktree", "add", "-b", n, wt)
-		gittest.Write(t, wt, "same.txt", n+"\n")
-		gitOut(t, wt, "add", "same.txt")
-		gitOut(t, wt, "commit", "-q", "-m", n)
+		_, _ = branchWorktree(t, dir, n, "same.txt", n+"\n")
 	}
 	before := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	d, _, stderr := landDepsOut(t)
@@ -763,11 +734,7 @@ func TestLandBranchesConflictLeavesDefault(t *testing.T) {
 func TestLandBranchConflictExit2(t *testing.T) {
 	t.Parallel()
 	dir, _ := repoWithOrigin(t)
-	wt := filepath.Join(t.TempDir(), "wt")
-	gitOut(t, dir, "worktree", "add", "-b", "feat", wt)
-	gittest.Write(t, wt, "base.txt", "branch\n")
-	gitOut(t, wt, "add", "base.txt")
-	gitOut(t, wt, "commit", "-q", "-m", "branch")
+	wt, _ := branchWorktree(t, dir, "feat", "base.txt", "branch\n")
 	gittest.Write(t, dir, "base.txt", "mainline\n")
 	gittest.Commit(t.Context(), t, dir, "mainline")
 	before := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
@@ -824,11 +791,7 @@ func (n noHeadRevParse) run(dir string, args ...string) (string, error) {
 func TestLandBranchUnresolvableHeadIsGitFailure(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
-	wt := filepath.Join(t.TempDir(), "wt")
-	gitOut(t, dir, "worktree", "add", "-b", "feat", wt)
-	gittest.Write(t, wt, "feat.txt", "feat\n")
-	gitOut(t, wt, "add", "feat.txt")
-	gitOut(t, wt, "commit", "-q", "-m", "feat")
+	wt, _ := featWorktree(t, dir)
 	originBefore := strings.TrimSpace(gitOut(t, bare, "rev-parse", "main"))
 	d, _, stderr := landDepsOut(t)
 	d.git = noHeadRevParse{d.git, wt}
@@ -844,11 +807,7 @@ func TestLandBranchUnresolvableHeadIsGitFailure(t *testing.T) {
 func TestLandBranchRedGateExit3(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
-	wt := filepath.Join(t.TempDir(), "wt")
-	gitOut(t, dir, "worktree", "add", "-b", "feat", wt)
-	gittest.Write(t, wt, "feat.txt", "feat\n")
-	gitOut(t, wt, "add", "feat.txt")
-	gitOut(t, wt, "commit", "-q", "-m", "feat")
+	wt, _ := featWorktree(t, dir)
 	before := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 	originBefore := strings.TrimSpace(gitOut(t, bare, "rev-parse", "main"))
 
@@ -891,11 +850,7 @@ func TestLandBranchRedGateExit3(t *testing.T) {
 func TestLandBranchDirtyWorktreeLeavesBoth(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
-	wt := filepath.Join(t.TempDir(), "wt")
-	gitOut(t, dir, "worktree", "add", "-b", "feat", wt)
-	gittest.Write(t, wt, "feat.txt", "feat\n")
-	gitOut(t, wt, "add", "feat.txt")
-	gitOut(t, wt, "commit", "-q", "-m", "feat")
+	wt, _ := featWorktree(t, dir)
 	gittest.Write(t, wt, "scratch.txt", "untracked\n")
 
 	d, stdout, stderr := landDepsOut(t)
@@ -923,11 +878,7 @@ func TestLandBranchDirtyWorktreeLeavesBoth(t *testing.T) {
 func TestLandBranchRedPushLeavesBoth(t *testing.T) {
 	t.Parallel()
 	dir, _ := repoWithOrigin(t)
-	wt := filepath.Join(t.TempDir(), "wt")
-	gitOut(t, dir, "worktree", "add", "-b", "feat", wt)
-	gittest.Write(t, wt, "feat.txt", "feat\n")
-	gitOut(t, wt, "add", "feat.txt")
-	gitOut(t, wt, "commit", "-q", "-m", "feat")
+	wt, _ := featWorktree(t, dir)
 	gitOut(t, dir, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "missing.git"))
 
 	d, stdout, stderr := landDepsOut(t)
@@ -953,11 +904,7 @@ func TestLandBranchRedPushLeavesBoth(t *testing.T) {
 func TestLandBranchQueuedPRLeavesBoth(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
-	wt := filepath.Join(t.TempDir(), "wt")
-	gitOut(t, dir, "worktree", "add", "-b", "feat", wt)
-	gittest.Write(t, wt, "feat.txt", "feat\n")
-	gitOut(t, wt, "add", "feat.txt")
-	gitOut(t, wt, "commit", "-q", "-m", "feat")
+	wt, _ := featWorktree(t, dir)
 
 	d, _ := prDepsWithGH(t, dir, bare, &fakeGH{
 		rules:  []string{"merge_queue"},
@@ -1816,6 +1763,21 @@ func repoWithOrigin(t *testing.T) (dir, bare string) {
 	return dir, bare
 }
 
+func branchWorktree(t *testing.T, dir, branch, file, content string) (wt, tip string) {
+	t.Helper()
+	wt = filepath.Join(t.TempDir(), "wt")
+	gitOut(t, dir, "worktree", "add", "-b", branch, wt)
+	gittest.Write(t, wt, file, content)
+	gittest.Commit(t.Context(), t, wt, branch)
+	tip = strings.TrimSpace(gitOut(t, wt, "rev-parse", "HEAD"))
+	return wt, tip
+}
+
+func featWorktree(t *testing.T, dir string) (wt, tip string) {
+	t.Helper()
+	return branchWorktree(t, dir, "feat", "feat.txt", "feat\n")
+}
+
 func initBareOrigin(t *testing.T, dir string) string {
 	t.Helper()
 	bare := t.TempDir()
@@ -1839,12 +1801,7 @@ func assertNoFleetTouch(t *testing.T, d landDeps) {
 func TestLandBranchLocalDirtyUnrelatedFileLands(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
-	wt := filepath.Join(t.TempDir(), "wt")
-	gitOut(t, dir, "worktree", "add", "-b", "feat", wt)
-	gittest.Write(t, wt, "feat.txt", "feat\n")
-	gitOut(t, wt, "add", "feat.txt")
-	gitOut(t, wt, "commit", "-q", "-m", "feat")
-	tip := strings.TrimSpace(gitOut(t, wt, "rev-parse", "HEAD"))
+	wt, tip := featWorktree(t, dir)
 	originBefore := strings.TrimSpace(gitOut(t, bare, "rev-parse", "HEAD"))
 	gittest.Write(t, dir, "base.txt", "base\ndirty\n")
 
@@ -1915,11 +1872,7 @@ func TestLandBranchLocalDirtyOverlapExitsDirtyOverlap(t *testing.T) {
 func TestLandBranchLocalRebasesOntoLocalDefault(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
-	wt := filepath.Join(t.TempDir(), "wt")
-	gitOut(t, dir, "worktree", "add", "-b", "feat", wt)
-	gittest.Write(t, wt, "feat.txt", "feat\n")
-	gitOut(t, wt, "add", "feat.txt")
-	gitOut(t, wt, "commit", "-q", "-m", "feat")
+	_, _ = featWorktree(t, dir)
 	gittest.Write(t, dir, "local.txt", "unpushed\n")
 	gittest.Commit(t.Context(), t, dir, "unpushed local work")
 	localTip := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
@@ -2041,11 +1994,7 @@ func TestLandBranchPushRefusesToRebaseAfterGate(t *testing.T) {
 		t.Run(fmt.Sprintf("dirty=%v", dirty), func(t *testing.T) {
 			t.Parallel()
 			dir, bare := repoWithOrigin(t)
-			wt := filepath.Join(t.TempDir(), "wt")
-			gitOut(t, dir, "worktree", "add", "-b", "feat", wt)
-			gittest.Write(t, wt, "feat.txt", "feat\n")
-			gitOut(t, wt, "add", "feat.txt")
-			gitOut(t, wt, "commit", "-q", "-m", "feat")
+			_, _ = featWorktree(t, dir)
 			if dirty {
 				gittest.Write(t, dir, "base.txt", "dirty\n")
 			}
@@ -2506,11 +2455,7 @@ func TestGateHeadRefusesDirtyTree(t *testing.T) {
 func TestLandBranchJSON(t *testing.T) {
 	t.Parallel()
 	dir, _ := repoWithOrigin(t)
-	wt := filepath.Join(t.TempDir(), "wt")
-	gitOut(t, dir, "worktree", "add", "-b", "feat", wt)
-	gittest.Write(t, wt, "f.txt", "f\n")
-	gitOut(t, wt, "add", "f.txt")
-	gitOut(t, wt, "commit", "-q", "-m", "feat")
+	_, _ = branchWorktree(t, dir, "feat", "f.txt", "f\n")
 	d, stdout, _ := landDepsOut(t)
 	runLandOK(t, d, dir, "--branch", "feat", "--json")
 	var got landBranchJSON
@@ -2598,11 +2543,7 @@ func TestLandSkipExitCodes(t *testing.T) {
 func TestLandBranchGateEditRefused(t *testing.T) {
 	t.Parallel()
 	dir, _ := repoWithOrigin(t)
-	wt := filepath.Join(t.TempDir(), "wt")
-	gitOut(t, dir, "worktree", "add", "-b", "feat", wt)
-	gittest.Write(t, wt, "feat.txt", "feat\n")
-	gitOut(t, wt, "add", "feat.txt")
-	gitOut(t, wt, "commit", "-q", "-m", "feat")
+	_, _ = featWorktree(t, dir)
 	before := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 
 	d, _, stderr := landDepsOut(t)
@@ -2688,11 +2629,7 @@ func TestLandBranchPushHookReusesGatePass(t *testing.T) {
 	gitOut(t, dir, "push", "-q")
 	hookLog := filepath.Join(t.TempDir(), "hook.log")
 	gittest.InstallHook(t.Context(), t, dir, "pre-push", "#!/bin/sh\ngate >"+hookLog+" 2>&1\n")
-	wt := filepath.Join(t.TempDir(), "wt")
-	gitOut(t, dir, "worktree", "add", "-b", "feat", wt)
-	gittest.Write(t, wt, "feat.txt", "feat\n")
-	gitOut(t, wt, "add", "feat.txt")
-	gitOut(t, wt, "commit", "-q", "-m", "feat")
+	_, _ = featWorktree(t, dir)
 
 	d, _, _ := landDepsOut(t)
 	d.gate = func(dir string, p bool) (string, error) { return runGateCmd(t.Context(), dir, p) }
@@ -2833,11 +2770,7 @@ func TestLandCancelledContextStopsChildrenAndPolling(t *testing.T) {
 func TestLandBranchPushCleanMainBehindOrigin(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
-	wt := filepath.Join(t.TempDir(), "wt")
-	gitOut(t, dir, "worktree", "add", "-b", "feat", wt)
-	gittest.Write(t, wt, "feat.txt", "feat\n")
-	gitOut(t, wt, "add", "feat.txt")
-	gitOut(t, wt, "commit", "-q", "-m", "feat")
+	_, _ = featWorktree(t, dir)
 	other := filepath.Join(t.TempDir(), "other")
 	gitOut(t, t.TempDir(), "clone", "-q", bare, other)
 	gitOut(t, other, "config", "user.email", "test@test")
@@ -2879,11 +2812,7 @@ func TestLandUnqueuedPRExitsNotEnqueued(t *testing.T) {
 func TestLandBranchJSONOnFailure(t *testing.T) {
 	t.Parallel()
 	dir, _ := repoWithOrigin(t)
-	wt := filepath.Join(t.TempDir(), "wt")
-	gitOut(t, dir, "worktree", "add", "-b", "feat", wt)
-	gittest.Write(t, wt, "f.txt", "f\n")
-	gitOut(t, wt, "add", "f.txt")
-	gitOut(t, wt, "commit", "-q", "-m", "feat")
+	_, _ = branchWorktree(t, dir, "feat", "f.txt", "f\n")
 	d, stdout, _ := landDepsOut(t)
 	d.gate = func(string, bool) (string, error) { return "gate: failed: unit\n", errors.New("exit 1") }
 	code := runLandWith(t.Context(), dir, []string{"--branch", "feat", "--json"}, d)
@@ -3016,11 +2945,7 @@ func TestLandNamesKeepSpacesAndAccents(t *testing.T) {
 	}
 
 	dir, _ = repoWithOrigin(t)
-	wt := filepath.Join(t.TempDir(), "wt")
-	gitOut(t, dir, "worktree", "add", "-b", "feat", wt)
-	gittest.Write(t, wt, name, "branch\n")
-	gitOut(t, wt, "add", name)
-	gitOut(t, wt, "commit", "-q", "-m", "branch")
+	_, _ = branchWorktree(t, dir, "feat", name, "branch\n")
 	gittest.Write(t, dir, name, "mainline\n")
 	gittest.Commit(t.Context(), t, dir, "mainline")
 	d, _, stderr := landDepsOut(t)
@@ -3349,11 +3274,7 @@ func TestLandBehindRebaseAndAbortHoldTheCommitLock(t *testing.T) {
 func TestLandBranchRebaseAndAbortHoldTheWorktreeCommitLock(t *testing.T) {
 	t.Parallel()
 	dir, _ := repoWithOrigin(t)
-	wt := filepath.Join(t.TempDir(), "wt")
-	gitOut(t, dir, "worktree", "add", "-b", "feat", wt)
-	gittest.Write(t, wt, "base.txt", "branch\n")
-	gitOut(t, wt, "add", "base.txt")
-	gitOut(t, wt, "commit", "-q", "-m", "branch")
+	_, _ = branchWorktree(t, dir, "feat", "base.txt", "branch\n")
 	gittest.Write(t, dir, "base.txt", "mainline\n")
 	gittest.Commit(t.Context(), t, dir, "mainline")
 	d := testLandDeps(t)
@@ -3389,11 +3310,7 @@ func TestLandBranchMergeFailureIsNotLanded(t *testing.T) {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			t.Parallel()
 			dir, _ := repoWithOrigin(t)
-			wt := filepath.Join(t.TempDir(), "wt")
-			gitOut(t, dir, "worktree", "add", "-b", "feat", wt)
-			gittest.Write(t, wt, "feat.txt", "branch\n")
-			gitOut(t, wt, "add", "feat.txt")
-			gitOut(t, wt, "commit", "-q", "-m", "branch")
+			wt, _ := branchWorktree(t, dir, "feat", "feat.txt", "branch\n")
 			gittest.Write(t, dir, "feat.txt", "untracked on main\n")
 			before := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 
@@ -3425,11 +3342,7 @@ func TestLandBranchJSONKeepsTheGateLogWhenNotEnqueued(t *testing.T) {
 	dir, bare := repoWithOrigin(t)
 	gitOut(t, dir, "remote", "set-url", "origin", "git@github.com:acme/demo.git")
 	gitOut(t, dir, "remote", "set-url", "--push", "origin", bare)
-	wt := filepath.Join(t.TempDir(), "wt")
-	gitOut(t, dir, "worktree", "add", "-b", "feat", wt)
-	gittest.Write(t, wt, "feat.txt", "feat\n")
-	gitOut(t, wt, "add", "feat.txt")
-	gitOut(t, wt, "commit", "-q", "-m", "feat")
+	_, _ = featWorktree(t, dir)
 	d, stdout, stderr := landDepsOut(t)
 	d.gh = &fakeGH{
 		rules:  []string{"pull_request"},
