@@ -2208,13 +2208,13 @@ func logArgs(since, until string, paths, extra []string) []string {
 	return args
 }
 
-// CommitSummary is one commit's hash and subject, as RecentCommits reports
-// it -- deliberately nothing more: rgit context (internal/app/context.go)
-// is the sole caller, and it has no use for anything `git log --format`
-// could add beyond the two fields its own record shape carries.
+// CommitSummary is one commit's hash and subject, as RecentCommits and
+// `rgit log --json` report it -- deliberately nothing more: those callers
+// have no use for anything `git log --format` could add beyond the two
+// fields the porcelain HASH<TAB>SUBJECT line already carries.
 type CommitSummary struct {
-	Hash    string
-	Subject string
+	Hash    string `json:"hash"`
+	Subject string `json:"subject"`
 }
 
 // RecentCommits returns the last limit commits reachable from HEAD, newest
@@ -2238,16 +2238,16 @@ func (r *Repo) RecentCommits(ctx context.Context, limit int) ([]CommitSummary, e
 	if err != nil {
 		return nil, err
 	}
-	return parseCommitSummaries(out)
+	return ParseCommitSummaries(out)
 }
 
-// parseCommitSummaries splits RecentCommits' own "%H%x09%s" format, one
-// commit per line -- a plain tab-cut, the same shape parseNumstat already
-// applies to a different git format string, and held to the same standard:
-// strings.Cut's own found bool must be checked, not discarded, or a line
-// with no tab at all (its whole text becomes "hash" with subject silently
-// empty) is read as a bogus commit instead of the malformed line it is.
-func parseCommitSummaries(out []byte) ([]CommitSummary, error) {
+// ParseCommitSummaries splits git log's "%H%x09%s" format, one commit per
+// line -- a plain tab-cut, the same shape parseNumstat already applies to a
+// different git format string, and held to the same standard: strings.Cut's
+// own found bool must be checked, not discarded, or a line with no tab at
+// all (its whole text becomes "hash" with subject silently empty) is read
+// as a bogus commit instead of the malformed line it is.
+func ParseCommitSummaries(out []byte) ([]CommitSummary, error) {
 	trimmed := strings.TrimRight(string(out), "\n")
 	if trimmed == "" {
 		return nil, nil

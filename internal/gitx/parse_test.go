@@ -154,22 +154,22 @@ func TestParseCommitSummaries(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := parseCommitSummaries([]byte(tt.in))
+			got, err := ParseCommitSummaries([]byte(tt.in))
 			if tt.wantErr {
 				if err == nil {
-					t.Fatalf("parseCommitSummaries(%q) = %+v, nil; want an error", tt.in, got)
+					t.Fatalf("ParseCommitSummaries(%q) = %+v, nil; want an error", tt.in, got)
 				}
 				return
 			}
 			if err != nil {
-				t.Fatalf("parseCommitSummaries(%q) = %v", tt.in, err)
+				t.Fatalf("ParseCommitSummaries(%q) = %v", tt.in, err)
 			}
 			if len(got) != len(tt.want) {
-				t.Fatalf("parseCommitSummaries(%q) len = %d; want %d (%+v)", tt.in, len(got), len(tt.want), got)
+				t.Fatalf("ParseCommitSummaries(%q) len = %d; want %d (%+v)", tt.in, len(got), len(tt.want), got)
 			}
 			for i := range tt.want {
 				if got[i] != tt.want[i] {
-					t.Errorf("parseCommitSummaries(%q)[%d] = %+v; want %+v", tt.in, i, got[i], tt.want[i])
+					t.Errorf("ParseCommitSummaries(%q)[%d] = %+v; want %+v", tt.in, i, got[i], tt.want[i])
 				}
 			}
 		})

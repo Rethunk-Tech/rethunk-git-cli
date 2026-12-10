@@ -506,27 +506,18 @@ func writeLogOutput(stdout, stderr io.Writer, out []byte, asJSON bool) exitcode.
 	return exitcode.Success
 }
 
-type logCommitRecord struct {
-	Hash    string `json:"hash"`
-	Subject string `json:"subject"`
-}
-
 type logReport struct {
-	Schema  int               `json:"schema"`
-	Commits []logCommitRecord `json:"commits"`
+	Schema  int                  `json:"schema"`
+	Commits []gitx.CommitSummary `json:"commits"`
 }
 
 func writeLogJSON(w io.Writer, out []byte) error {
-	records := make([]logCommitRecord, 0)
-	body := strings.TrimRight(string(out), "\n")
-	if body != "" {
-		for line := range strings.SplitSeq(body, "\n") {
-			hash, subject, ok := strings.Cut(line, "\t")
-			if !ok {
-				return fmt.Errorf("malformed log record %q", line)
-			}
-			records = append(records, logCommitRecord{Hash: hash, Subject: subject})
-		}
+	records, err := gitx.ParseCommitSummaries(out)
+	if err != nil {
+		return err
+	}
+	if records == nil {
+		records = []gitx.CommitSummary{}
 	}
 	return encodeJSON(w, logReport{Schema: jsonSchema, Commits: records})
 }
