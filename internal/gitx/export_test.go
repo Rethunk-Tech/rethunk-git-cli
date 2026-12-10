@@ -35,6 +35,13 @@ func (r *Repo) FinishOnlyCommit(ctx context.Context, opts CommitOptions) error {
 	return r.finishOnlyCommit(ctx, r, opts)
 }
 
+// MergeStagedBlob exposes mergeStagedBlob so a test can pin the blob-size cap
+// without driving a full --only commit.
+func (r *Repo) MergeStagedBlob(ctx context.Context, baseTree, path, stagedMode, stagedSHA, committedMode, committedSHA string) (ok bool) {
+	_, ok = r.mergeStagedBlob(ctx, baseTree, path, indexEntry{mode: stagedMode, sha: stagedSHA}, indexEntry{mode: committedMode, sha: committedSHA})
+	return ok
+}
+
 // ResetCommand exposes resetCommand to the external test package.
 var ResetCommand = resetCommand
 

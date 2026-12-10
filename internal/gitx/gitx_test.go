@@ -975,14 +975,17 @@ func TestNewOnlyIndexSweepsStaleDirs(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("TMPDIR", tmp)
 	stale, fresh := filepath.Join(tmp, "rgit-only-stale"), filepath.Join(tmp, "rgit-only-fresh")
-	for _, d := range []string{stale, fresh} {
+	mergeStale := filepath.Join(tmp, "rgit-merge-stale")
+	for _, d := range []string{stale, fresh, mergeStale} {
 		if err := os.Mkdir(d, 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
 	old := time.Now().Add(-2 * time.Hour)
-	if err := os.Chtimes(stale, old, old); err != nil {
-		t.Fatal(err)
+	for _, d := range []string{stale, mergeStale} {
+		if err := os.Chtimes(d, old, old); err != nil {
+			t.Fatal(err)
+		}
 	}
 	_, repo := gittest.RepoWithFile(t.Context(), t, "a.txt", "a\n", "chore: initial")
 	only, err := repo.NewOnlyIndex(t.Context())
@@ -993,8 +996,35 @@ func TestNewOnlyIndexSweepsStaleDirs(t *testing.T) {
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
 		t.Errorf("stale dir survived: %v", err)
 	}
+	if _, err := os.Stat(mergeStale); !os.IsNotExist(err) {
+		t.Errorf("stale rgit-merge-* dir survived: %v", err)
+	}
 	if _, err := os.Stat(fresh); err != nil {
 		t.Errorf("fresh dir removed: %v", err)
+	}
+}
+
+func TestMergeStagedBlobSkipsOversizeBlob(t *testing.T) {
+	dir, _ := gittest.RepoWithFile(t.Context(), t, "a.go", "package a\n", "chore: initial")
+	log := filepath.Join(t.TempDir(), "catblob")
+	t.Setenv("PATH", gittest.GitShim(t, `case " $* " in *" cat-file blob "*) printf x >> `+gitx.ShellQuote(log)+` ;; esac`))
+	repo := gitx.New(dir)
+	ctx := t.Context()
+	baseTree := strings.TrimSpace(gittest.Git(ctx, t, dir, "rev-parse", "HEAD^{tree}"))
+	huge := bytes.Repeat([]byte("x"), gitx.BatchCatFileMaxBlob+1)
+	stagedSHA, err := repo.HashObject(ctx, "a.go", huge)
+	if err != nil {
+		t.Fatalf("HashObject(staged): %v", err)
+	}
+	committedSHA, err := repo.HashObject(ctx, "a.go", []byte("package a\nfunc A() {}\n"))
+	if err != nil {
+		t.Fatalf("HashObject(committed): %v", err)
+	}
+	if repo.MergeStagedBlob(ctx, baseTree, "a.go", "100644", stagedSHA, "100644", committedSHA) {
+		t.Fatal("MergeStagedBlob ok = true; want the overlap-fail skip")
+	}
+	if _, err := os.Stat(log); !os.IsNotExist(err) {
+		t.Errorf("cat-file blob ran; oversize blob was materialized: %v", err)
 	}
 }
 

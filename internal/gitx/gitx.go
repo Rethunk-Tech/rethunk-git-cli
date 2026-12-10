@@ -1155,13 +1155,13 @@ func onlyDirLive(dir string) bool {
 	return lockFile(f) != nil
 }
 
-// sweepStaleOnlyDirs removes rgit-only-* directories in the system temp dir
-// that a killed commit never closed.
+// sweepStaleOnlyDirs removes rgit-only-* and rgit-merge-* directories in
+// the system temp dir that a killed commit never closed.
 func sweepStaleOnlyDirs() {
 	tmp := os.TempDir()
 	entries, _ := os.ReadDir(tmp)
 	for _, e := range entries {
-		if !e.IsDir() || !strings.HasPrefix(e.Name(), "rgit-only-") {
+		if !e.IsDir() || !(strings.HasPrefix(e.Name(), "rgit-only-") || strings.HasPrefix(e.Name(), "rgit-merge-")) {
 			continue
 		}
 		if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > staleOnlyAge {
@@ -1694,6 +1694,18 @@ func (r *Repo) mergeStagedBlob(ctx context.Context, baseTree, path string, stage
 	base, err := r.checkedLine(ctx, "rev-parse", "--verify", "--quiet", baseTree+":"+path)
 	if err != nil {
 		return indexEntry{}, false
+	}
+	sweepStaleOnlyDirs()
+	for _, sha := range []string{staged.sha, base, committed.sha} {
+		sizeLine, serr := r.checkedLine(ctx, "cat-file", "-s", sha)
+		if serr != nil {
+			return indexEntry{}, false
+		}
+		size, perr := strconv.Atoi(sizeLine)
+		if perr != nil || size > BatchCatFileMaxBlob {
+			// Same overlap-fail path: the caller keeps the committed entry.
+			return indexEntry{}, false
+		}
 	}
 	dir, err := os.MkdirTemp("", "rgit-merge-")
 	if err != nil {

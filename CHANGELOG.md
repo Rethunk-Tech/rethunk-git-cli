@@ -71,6 +71,7 @@ Notable changes to `rgit`. The format follows
 - `rgit diff` reports file-level counts and a warning when parsing times out or stalls.
 - `rgit diff` and symbol staging stop scheduling file work when cancelled.
 - `rgit diff` accepts open-ended revision ranges, defaulting omitted endpoints to `HEAD`.
+- `rgit commit --only` skips a three-way staged merge when a side exceeds the 16MiB blob cap, and sweeps leftover `rgit-merge-*` dirs.
 - `rgit commit PATH` commits the removal of a tracked file that `.gitignore` now matches, instead of failing on git's "paths are ignored" hint.
 
 - `rgit land` cancelled by SIGINT or SIGTERM exits 130 and names the step it stopped at.
