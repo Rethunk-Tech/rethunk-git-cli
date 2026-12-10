@@ -3,6 +3,8 @@ package resolve
 import (
 	"strings"
 	"testing"
+
+	ts "github.com/tree-sitter/go-tree-sitter"
 )
 
 // The markdown scanner serializes 4 bytes per open block; tree-sitter aborts
@@ -14,8 +16,26 @@ func TestOpen_DeepBlockquoteDoesNotAbort(t *testing.T) {
 		t.Fatal("no grammar for .md")
 	}
 	src := strings.Repeat("> ", 300) + "x\n"
-	if _, err := DeclExtents(lang, []byte(src)); err != nil {
+	tree, err := parseSource(lang, []byte(src))
+	if err != nil {
 		t.Fatal(err)
+	}
+	defer tree.Close()
+	// MAX_OPEN_BLOCKS in the vendored scanner: (1024 - 5) / sizeof(Block).
+	const maxOpenBlocks = 254
+	var depth func(n *ts.Node) uint
+	depth = func(n *ts.Node) uint {
+		var deepest uint
+		for i := uint(0); i < n.ChildCount(); i++ {
+			deepest = max(deepest, depth(n.Child(i)))
+		}
+		if n.Kind() == "block_quote" {
+			deepest++
+		}
+		return deepest
+	}
+	if got := depth(tree.RootNode()); got == 0 || got > maxOpenBlocks {
+		t.Errorf("block_quote depth = %d, want 1..%d", got, maxOpenBlocks)
 	}
 }
 
