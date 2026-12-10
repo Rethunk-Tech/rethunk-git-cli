@@ -2,6 +2,7 @@ package resolve
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -200,12 +201,20 @@ func declFullExtent(lang Language, src []byte, d Declaration, siblings siblingIn
 	return full
 }
 
-func buildIndex(lang Language, src []byte, root *ts.Node) *index {
+func buildIndex(ctx context.Context, lang Language, src []byte, root *ts.Node) (*index, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	decls := lang.Declarations(src, root)
 	siblings := indexSiblings(root)
 
 	syms := make([]*Symbol, len(decls))
 	for i := range decls {
+		if i%256 == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
 		d := decls[i]
 		full := declFullExtent(lang, src, d, siblings)
 		declOnly := declOnlyExtent(lang, src, d)
@@ -240,7 +249,7 @@ func buildIndex(lang Language, src []byte, root *ts.Node) *index {
 			idx.byBare[alias] = append(idx.byBare[alias], s)
 		}
 	}
-	return idx
+	return idx, nil
 }
 
 // assignQualifiedNames sets Symbol.Qualified for every symbol. Ordinals are

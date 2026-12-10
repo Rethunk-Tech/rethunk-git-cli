@@ -348,7 +348,7 @@ func symbolLines(ctx context.Context, root, prefix string, repo *gitx.Repo, igno
 	}
 
 	if withLines {
-		decls, err := resolve.DeclExtents(lang, src)
+		decls, err := resolve.DeclExtentsContext(ctx, lang, src)
 		if err != nil {
 			fmt.Fprintf(stderr, "rgit: cannot resolve symbols in %q: %v\n", positional, err)
 			return nil, exitcode.GitFailure
@@ -363,7 +363,7 @@ func symbolLines(ctx context.Context, root, prefix string, repo *gitx.Repo, igno
 		return lines, exitcode.Success
 	}
 
-	symbols, err := resolve.DeclOrder(lang, src)
+	symbols, err := resolve.DeclOrderContext(ctx, lang, src)
 	if err != nil {
 		fmt.Fprintf(stderr, "rgit: cannot resolve symbols in %q: %v\n", positional, err)
 		return nil, exitcode.GitFailure

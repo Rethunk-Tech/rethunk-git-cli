@@ -627,7 +627,7 @@ func resolveAnchorExtent(ctx context.Context, dir string, stderr io.Writer, open
 		return nil, "", nil, nil, "", rerr.Code
 	}
 
-	res, err = resolve.Resolve(lang, src, c.Anchor.Name)
+	res, err = resolve.ResolveContext(ctx, lang, src, c.Anchor.Name)
 	if err != nil {
 		if rerr, ok := errors.AsType[*resolve.ResolveError](err); ok {
 			if rerr.Path == "" {
@@ -772,7 +772,7 @@ func walkRenameSegments(ctx context.Context, repo *gitx.Repo, cmdName, startRev,
 			fmt.Fprintf(stderr, "rgit: %s: %q: unsupported language before the rename to its current name%s\n", cmdName, file, unsupportedLanguageHint(filepath.Ext(file)))
 			return exitcode.UnsupportedLanguage
 		}
-		res, err = resolve.Resolve(lang, src, anchorName)
+		res, err = resolve.ResolveContext(ctx, lang, src, anchorName)
 		if err != nil {
 			if rerr, ok := errors.AsType[*resolve.ResolveError](err); ok {
 				fmt.Fprintf(stderr, "rgit: %s\n", rerr.Error())

@@ -1,6 +1,7 @@
 package resolve
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -92,11 +93,23 @@ type File struct {
 // Open parses src and builds its anchor index. The caller must Close it:
 // tree-sitter trees hold C-side memory the garbage collector cannot see.
 func Open(lang Language, src []byte) (*File, error) {
+	return OpenContext(context.Background(), lang, src)
+}
+
+// OpenContext is Open that gives up with ctx.Err() once ctx is cancelled:
+// the cgo parse reads no context, so ctx is checked between the parse and
+// the index build and every few hundred declarations inside it.
+func OpenContext(ctx context.Context, lang Language, src []byte) (*File, error) {
 	tree, err := parseSource(lang, src)
 	if err != nil {
 		return nil, err
 	}
-	return &File{lang: lang, src: src, tree: tree, idx: buildIndex(lang, src, tree.RootNode())}, nil
+	idx, err := buildIndex(ctx, lang, src, tree.RootNode())
+	if err != nil {
+		tree.Close()
+		return nil, err
+	}
+	return &File{lang: lang, src: src, tree: tree, idx: idx}, nil
 }
 
 // Close releases the parse tree. A Resolution carries byte offsets and
@@ -167,7 +180,12 @@ func (f *File) DeclExtents() []Declared {
 // anchor ("@header", "@imports", "@toplevel") — to the byte extent that
 // names it in src. lang must be the adapter registered for src's language.
 func Resolve(lang Language, src []byte, anchor string) (*Resolution, error) {
-	f, err := Open(lang, src)
+	return ResolveContext(context.Background(), lang, src, anchor)
+}
+
+// ResolveContext is Resolve that honours ctx cancellation (see OpenContext).
+func ResolveContext(ctx context.Context, lang Language, src []byte, anchor string) (*Resolution, error) {
+	f, err := OpenContext(ctx, lang, src)
 	if err != nil {
 		return nil, err
 	}
@@ -185,7 +203,12 @@ func Resolve(lang Language, src []byte, anchor string) (*Resolution, error) {
 // prefix, bare name, ordinal fallback — have exactly one implementation and
 // cannot drift into disagreeing about what an anchor is called.
 func DeclOrder(lang Language, src []byte) ([]string, error) {
-	f, err := Open(lang, src)
+	return DeclOrderContext(context.Background(), lang, src)
+}
+
+// DeclOrderContext is DeclOrder that honours ctx cancellation (see OpenContext).
+func DeclOrderContext(ctx context.Context, lang Language, src []byte) ([]string, error) {
+	f, err := OpenContext(ctx, lang, src)
 	if err != nil {
 		return nil, err
 	}
@@ -198,7 +221,12 @@ func DeclOrder(lang Language, src []byte) ([]string, error) {
 // same reason DeclOrder is: the qualification rules, and the extent each
 // anchor names, have exactly one implementation to disagree with.
 func DeclExtents(lang Language, src []byte) ([]Declared, error) {
-	f, err := Open(lang, src)
+	return DeclExtentsContext(context.Background(), lang, src)
+}
+
+// DeclExtentsContext is DeclExtents that honours ctx cancellation (see OpenContext).
+func DeclExtentsContext(ctx context.Context, lang Language, src []byte) ([]Declared, error) {
+	f, err := OpenContext(ctx, lang, src)
 	if err != nil {
 		return nil, err
 	}

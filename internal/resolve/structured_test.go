@@ -1,6 +1,8 @@
 package resolve
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -142,5 +144,19 @@ func TestResolve_DeepCSSLinear(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed > 2*time.Second {
 		t.Fatalf("nested CSS took %s, want linear time", elapsed)
+	}
+}
+
+func TestOpenContext_CancelledReturnsCtxErr(t *testing.T) {
+	lang, ok := ForExtension(".json")
+	if !ok {
+		t.Fatal(".json is not registered")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	file, err := OpenContext(ctx, lang, []byte(`{"a":{"b":1}}`))
+	if !errors.Is(err, context.Canceled) {
+		file.Close()
+		t.Fatalf("got err %v, want context.Canceled", err)
 	}
 }

@@ -51,6 +51,7 @@ Notable changes to `rgit`. The format follows
 - `make install` no longer appends to `~/.local/state/deploys.jsonl`.
 - Deeply nested declarations resolve without quadratic sibling traversal or JSON descendant copying.
 - Deeply nested declarations resolve without quadratic sibling traversal or JSON, YAML and CSS descendant copying.
+- A SIGINT or SIGTERM now stops `symbols` and anchor resolution on a huge file instead of running the resolve to the end.
 - `rgit commit FILE:SYMBOL` on an unborn branch with `core.fileMode=false` (exFAT/NTFS/WSL) no longer fails looking up `HEAD`.
 - `rgit commit` stages a new file as `100644` when `core.fileMode=false`, matching `git add`.
 - `rgit commit FILE:SYMBOL` on a new CRLF file keeps the worktree's trailing `\r\n` instead of appending a bare LF.
