@@ -55,7 +55,7 @@ var errGateNoResult = errors.New("rgit land needs a gate that supports --result 
 
 // gateHasResultFlag is checked once per process: an older gate would fail on the flag with a confusing usage error.
 var gateHasResultFlag = sync.OnceValue(func() bool {
-	out, err := exec.Command("gate", "--help").CombinedOutput() //nolint:gosec // fixed argv
+	out, err := exec.Command("gate", "--help").CombinedOutput()
 	return err == nil && bytes.Contains(out, []byte("--result"))
 })
 
@@ -69,7 +69,7 @@ func runGateCmd(ctx context.Context, dir string, pushFollows bool) (string, *gat
 	if err != nil {
 		return "", nil, err
 	}
-	defer os.RemoveAll(tmp)
+	defer func() { _ = os.RemoveAll(tmp) }()
 	resultPath := filepath.Join(tmp, "result.json")
 	// --fuzz: a local gate skips the fuzz gate, and a pre-push hook runs it,
 	// so land gates with it for the hook's pass to match.

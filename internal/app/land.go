@@ -506,8 +506,8 @@ func runLandWith(ctx context.Context, dir string, args []string, d landDeps) exi
 			case "--sha":
 				d.sha = val
 			case "--jobs":
-				n, err := strconv.Atoi(val)
-				if err != nil || n < 1 {
+				n, ok := positiveCount(val)
+				if !ok {
 					fmt.Fprintln(d.stderr, "rgit land: --jobs needs a positive count")
 					fmt.Fprintln(d.stderr, landUsageLine)
 					return exitcode.InvalidUsage
@@ -620,6 +620,11 @@ func landSignalExit(code exitcode.Code, d landDeps) exitcode.Code {
 	landStepMu.Unlock()
 	fmt.Fprintf(d.stderr, "rgit land: interrupted (%s)\n", step)
 	return exitcode.Interrupted
+}
+
+func positiveCount(val string) (int, bool) {
+	n, err := strconv.Atoi(val)
+	return n, err == nil && n >= 1
 }
 
 func landFlagValue(args []string, i int) (value string, next int, ok bool) {
