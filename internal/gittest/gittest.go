@@ -257,6 +257,25 @@ func ConflictedFile(t *testing.T, rel string) (string, *gitx.Repo) {
 	return dir, repo
 }
 
+// PathWithGitOnly isolates git and optional fake executables from the host PATH.
+func PathWithGitOnly(t *testing.T, extra ...string) string {
+	t.Helper()
+	gitPath, err := exec.LookPath("git")
+	if err != nil {
+		t.Skipf("git not on PATH: %v", err)
+	}
+	bin := t.TempDir()
+	if err := os.Symlink(gitPath, filepath.Join(bin, "git")); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range extra {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil { //nolint:gosec // executable test helper
+			t.Fatal(err)
+		}
+	}
+	return bin
+}
+
 // InstallHook writes an executable git hook into dir's real .git/hooks --
 // e.g. a pre-commit hook that exits non-zero, to exercise docs/USAGE.md's
 // "a rejected commit rolls staging back to its pre-commit state, index-only

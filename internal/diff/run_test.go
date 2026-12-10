@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -435,24 +434,6 @@ func TestApplyFilters_NoSymsIsANoOp(t *testing.T) {
 	}
 }
 
-// pathWithGitOnly returns a PATH holding nothing but git, so a test can
-// guarantee no language server binary is discoverable while gitx still
-// works. Emptying PATH outright would break git lookup itself, and pointing
-// it at git's own directory is not enough on a machine where a server
-// happens to live there too (bash-language-server ships in /usr/bin).
-func pathWithGitOnly(t *testing.T) string {
-	t.Helper()
-	gitPath, err := exec.LookPath("git")
-	if err != nil {
-		t.Skipf("git not on PATH: %v", err)
-	}
-	bin := t.TempDir()
-	if err := os.Symlink(gitPath, filepath.Join(bin, "git")); err != nil {
-		t.Fatal(err)
-	}
-	return bin
-}
-
 // TestRun_BatchesGitCatFileAcrossManyChangedFiles is the measured half of
 // the batching claim: buildFileReport's own read of each side, for N
 // changed files each with a real content edit against a rev (not the
@@ -876,7 +857,7 @@ func TestRun_UntrackedFileAttributesPerSymbol(t *testing.T) {
 func TestRun_ContainerEscalationNoticeOnlyUnderSymFilter(t *testing.T) {
 	// cannot Parallel because t.Setenv below
 	dir, repo := gittest.New(t.Context(), t)
-	t.Setenv("PATH", pathWithGitOnly(t))
+	t.Setenv("PATH", gittest.PathWithGitOnly(t))
 	gittest.Write(t, dir, "new.ts", "class Widget {\n  foo(): number { return 1 }\n\n  bar(): number { return 2 }\n}\n")
 
 	unfiltered, err := Run(t.Context(), repo, dir, Options{})

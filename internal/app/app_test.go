@@ -1333,28 +1333,6 @@ func TestRun_DoctorPorcelainMissingGitIsFatalWithMissingStatus(t *testing.T) {
 	qt.Assert(t, qt.StringContains(stdout, "env\tgit\tMISSING\t"))
 }
 
-// isolatedPATHWithGopls returns a PATH containing only a real git (doctor's
-// one fatal check) and a fake "gopls" binary -- isolated rather than
-// prepended to the real PATH, so a language server that happens to be
-// installed on the machine running this test is never actually dialed or
-// spawned for real; gopls's own content is never executed either, since
-// --deep reaches it only via $RGIT_LSP_SOCKET, never a real exec.
-func isolatedPATHWithGopls(t *testing.T) string {
-	t.Helper()
-	gitPath, err := exec.LookPath("git")
-	if err != nil {
-		t.Skipf("git not on PATH: %v", err)
-	}
-	bin := t.TempDir()
-	if err := os.Symlink(gitPath, filepath.Join(bin, "git")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(bin, "gopls"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil { //nolint:gosec // executable helper is the behavior under test
-		t.Fatal(err)
-	}
-	return bin
-}
-
 // TestRun_DoctorDeepReportsReachable pins --deep's own success path: a
 // managed socket that actually completes the initialize/initialized
 // handshake reports "(reachable)" in the server's Detail column, on top of
@@ -1364,7 +1342,7 @@ func isolatedPATHWithGopls(t *testing.T) string {
 // connection down.
 func TestRun_DoctorDeepReportsReachable(t *testing.T) {
 	t.Chdir(t.TempDir())
-	t.Setenv("PATH", isolatedPATHWithGopls(t))
+	t.Setenv("PATH", gittest.PathWithGitOnly(t, "gopls"))
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir()) // never reach a real, already-running daemon at the managed default
 
 	sockPath := filepath.Join(t.TempDir(), "gopls.sock")
@@ -1388,7 +1366,7 @@ func TestRun_DoctorDeepReportsReachable(t *testing.T) {
 // of --deep existing.
 func TestRun_DoctorDeepReportsDegraded(t *testing.T) {
 	t.Chdir(t.TempDir())
-	t.Setenv("PATH", isolatedPATHWithGopls(t))
+	t.Setenv("PATH", gittest.PathWithGitOnly(t, "gopls"))
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir()) // never reach a real, already-running daemon at the managed default
 
 	sockPath := filepath.Join(t.TempDir(), "gopls.sock")
@@ -1407,15 +1385,7 @@ func TestRun_DoctorDeepReportsDegraded(t *testing.T) {
 func TestRun_DoctorDeepLeavesMissingServersUnchanged(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
-	gitPath, err := exec.LookPath("git")
-	if err != nil {
-		t.Skipf("git not on PATH: %v", err)
-	}
-	bin := t.TempDir()
-	if err := os.Symlink(gitPath, filepath.Join(bin, "git")); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin) // git only -- no server binaries at all
+	t.Setenv("PATH", gittest.PathWithGitOnly(t))
 
 	stdout, _, code := runApp(t, "doctor", "--porcelain", "--deep")
 	qt.Assert(t, qt.Equals(code, exitcode.Success))

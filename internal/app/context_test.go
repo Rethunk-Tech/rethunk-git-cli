@@ -215,7 +215,7 @@ func TestRun_ContextEmptyRepoEmitsNothing(t *testing.T) {
 // do (docs/CODES.md#output-records).
 func TestRun_ContextEmitsDiffRowsBeforeCommits(t *testing.T) {
 	dir := chdirTempRepo(t) // "chore: initial" commits a.go with A and B
-	t.Setenv("PATH", isolatedPATHWithGopls(t))
+	t.Setenv("PATH", gittest.PathWithGitOnly(t, "gopls"))
 	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(t.TempDir(), "missing-runtime"))
 
 	writeAppFile(t, dir, "a.go", "package a\n\n// A returns one.\nfunc A() int {\n\treturn 111\n}\n\nfunc B() int {\n\treturn 2\n}\n")
@@ -244,7 +244,7 @@ func TestRun_ContextEmitsDiffRowsBeforeCommits(t *testing.T) {
 // diff skips it too; the same edit through rgit commit --dry-run does reach it.
 func TestRun_ContextNeverDialsALanguageServer(t *testing.T) {
 	dir := chdirTempRepo(t)
-	t.Setenv("PATH", isolatedPATHWithGopls(t))
+	t.Setenv("PATH", gittest.PathWithGitOnly(t, "gopls"))
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 
 	sockPath := filepath.Join(t.TempDir(), "gopls.sock")
