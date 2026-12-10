@@ -1296,9 +1296,10 @@ func gateHead(repo string, d landDeps) (line, logPath string, ok bool) {
 	if gateErr != nil && out == "" {
 		logBody = gateErr.Error() + "\n"
 	}
-	if err := os.MkdirAll(logdir, 0o750); err == nil {
+	logErr := os.MkdirAll(logdir, 0o750)
+	if logErr == nil {
 		pruneGateLogs(logdir, d.clock.Now())
-		_ = os.WriteFile(logPath, []byte(logBody), 0o600)
+		logErr = os.WriteFile(logPath, []byte(logBody), 0o600)
 	}
 	if gateErr != nil {
 		var names string
@@ -1321,6 +1322,10 @@ func gateHead(repo string, d landDeps) (line, logPath string, ok bool) {
 			if names = redDetail(out); names == "" {
 				names = gateErr.Error()
 			}
+		}
+		if logErr != nil && !fileExists(logPath) {
+			diag := strings.Join(tail(logBody, 20), "\n")
+			return repo + ": red (gate failed: " + names + "; log not written: " + logErr.Error() + ")\n" + diag, "", false
 		}
 		return repo + ": red (gate failed: " + names + "; log " + logPath + ")", logPath, false
 	}
@@ -2669,4 +2674,9 @@ func pinPublished(sub, sha string, d landDeps) bool {
 		}
 	}
 	return false
+}
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
 }

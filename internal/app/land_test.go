@@ -2987,6 +2987,22 @@ func TestLandBranchResetUsesUpstreamRemote(t *testing.T) {
 	}
 }
 
+func TestGateHeadRedShowsDiagnosticWhenLogUnwritable(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	blocker := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := testLandDeps(t)
+	d.cacheHome = func() string { return blocker }
+	d.gate = func(string, bool) (string, error) { return "unit exploded\n", errors.New("exit 1") }
+	line, logPath, ok := gateHead(dir, d)
+	if ok || logPath != "" || !strings.Contains(line, "log not written") || !strings.Contains(line, "unit exploded") {
+		t.Errorf("ok=%v logPath=%q line=%q", ok, logPath, line)
+	}
+}
+
 // TestLandNamesKeepSpacesAndAccents pins that file names in land's refusals come from -z output, not whitespace splits of git's quoted lines.
 func TestLandNamesKeepSpacesAndAccents(t *testing.T) {
 	t.Parallel()
