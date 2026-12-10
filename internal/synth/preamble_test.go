@@ -205,6 +205,9 @@ func TestResolveMode_FileModeFalseKeepsRecordedMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	gittest.Write(t, dir, "new.sh", "x\n")
+	if err := os.Chmod(filepath.Join(dir, "new.sh"), 0o755); err != nil { //nolint:gosec // executable bit is untrusted when fileMode=false
+		t.Fatal(err)
+	}
 
 	if mode, err := resolveMode(ctx, repo, dir, "run.sh", true); err != nil {
 		t.Fatal(err)

@@ -1160,8 +1160,10 @@ func resolveMode(ctx context.Context, repo *gitx.Repo, root, path string, worktr
 		}
 		return util.GitFileMode(info), nil
 	}
+	trust := true
 	if worktreeExists {
-		trust, err := repo.TrustExecBit(ctx)
+		var err error
+		trust, err = repo.TrustExecBit(ctx)
 		if err != nil {
 			return "", err
 		}
@@ -1186,6 +1188,11 @@ func resolveMode(ctx context.Context, repo *gitx.Repo, root, path string, worktr
 		return entry.Mode, nil
 	}
 	if worktreeExists {
+		// git's create_ce_mode gives a new regular file 100644 when
+		// core.fileMode does not trust the worktree bit.
+		if !trust {
+			return "100644", nil
+		}
 		return statMode()
 	}
 	// Defensive, and deliberately untested: reaching here means the
