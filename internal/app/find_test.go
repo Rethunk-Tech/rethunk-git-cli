@@ -304,3 +304,42 @@ func TestRunFindJSONKeepsNextLineInBody(t *testing.T) {
 	qt.Assert(t, qt.Equals(len(top.Hits), 1))
 	qt.Assert(t, qt.StringContains(top.Hits[0].Body, "\u0085"))
 }
+
+func TestRunFindShebangScripts(t *testing.T) {
+	t.Parallel()
+	dir, _ := gittest.New(t.Context(), t)
+	writeAppFile(t, dir, "hello", "#!/usr/bin/env python3\ndef hello():\n    return 1\n")
+	gittest.Commit(t.Context(), t, dir, "chore: shebang")
+
+	stdout, stderr, code := runApp(t, "-C", dir, "find", "--names", "hello")
+	qt.Assert(t, qt.Equals(code, exitcode.Success))
+	qt.Assert(t, qt.Equals(stderr, ""))
+	qt.Assert(t, qt.DeepEquals(findHeaderNames(t, stdout), []string{"hello"}))
+	qt.Assert(t, qt.StringContains(stdout, "hello:"))
+
+	if err := os.Remove(filepath.Join(dir, "hello")); err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr, code = runApp(t, "-C", dir, "find", "--names", "hello")
+	qt.Assert(t, qt.Equals(code, exitcode.Success))
+	qt.Assert(t, qt.Equals(stderr, ""))
+	qt.Assert(t, qt.DeepEquals(findHeaderNames(t, stdout), []string{"hello"}))
+}
+
+func TestRunFindStopsAfterExactHitAmongYaml(t *testing.T) {
+	t.Parallel()
+	dir, _ := gittest.New(t.Context(), t)
+	writeAppFile(t, dir, "UniqueHit.go", "package demo\n\nfunc UniqueHit() {}\n")
+	const n = 80
+	for i := range n {
+		writeAppFile(t, dir, filepath.Join("data", "f"+string(byte('a'+i%26))+string(byte('0'+i/26))+".yaml"), "other: 1\n")
+	}
+	writeAppFile(t, dir, "aaa.yaml", "UniqueHit: 1\n")
+	gittest.Commit(t.Context(), t, dir, "chore: find cap")
+
+	stdout, stderr, code := runApp(t, "-C", dir, "find", "--names", "--limit", "1", "UniqueHit")
+	qt.Assert(t, qt.Equals(code, exitcode.Success))
+	qt.Assert(t, qt.Equals(stderr, ""))
+	qt.Assert(t, qt.StringContains(stdout, "UniqueHit.go:"))
+	qt.Assert(t, qt.Not(qt.StringContains(stdout, "aaa.yaml:")))
+}

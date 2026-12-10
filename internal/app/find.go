@@ -23,7 +23,8 @@ import (
 const findHelp = `usage: rgit find [--bodies N] [--limit N] [--names] [--json] <query> [dir...] (parsers: use --json for JSON records)
 
 Find declared symbols matching <query> in tracked files under each dir (default:
-the repository root) and print their code.
+the repository root) and print their code. Extensionless shebang scripts are
+included, as with symbols.
 
 Match order is exact name, case-insensitive exact, prefix, substring, then
 subsequence (fuzzy: prsShl matches parseShell). A query with a dot also
@@ -45,9 +46,12 @@ Full reference: docs/USAGE.md
 `
 
 const (
-	findDefaultBodies               = 3
-	findDefaultLimit                = 20
-	findNoMatch       exitcode.Code = 1
+	findDefaultBodies = 3
+	findDefaultLimit  = 20
+	// findParseCap bounds how many grammar files are parsed in one walk.
+	// shortcut: 4096 files, raise if a real repo needs a deeper fuzzy walk.
+	findParseCap               = 4096
+	findNoMatch  exitcode.Code = 1
 )
 
 type findOpts struct {
@@ -297,39 +301,84 @@ func collectFindHits(ctx context.Context, root string, repo *gitx.Repo, ignoreCa
 	jobs := make(chan string)
 	var mu sync.Mutex
 	hits := make([]findHit, 0, 64)
+	var exactCount int
+	var inFlight sync.WaitGroup
 	var wg sync.WaitGroup
 	for range n {
 		wg.Go(func() {
 			for path := range jobs {
 				fileHits := findHitsInFile(ctx, root, repo, ignoreCase, path, query)
-				if len(fileHits) == 0 {
-					continue
-				}
 				mu.Lock()
-				hits = append(hits, fileHits...)
-				// Only the best limit hits are ever printed, so the rest are
-				// dropped as the walk goes rather than held to the end.
-				if limit >= 0 && len(hits) >= max(2*limit, 1024) {
-					hits = trimFindHits(hits, limit)
+				if len(fileHits) > 0 {
+					hits = append(hits, fileHits...)
+					for _, h := range fileHits {
+						if h.rank == findRankExact {
+							exactCount++
+						}
+					}
+					// Only the best limit hits are ever printed, so the rest are
+					// dropped as the walk goes rather than held to the end.
+					if limit >= 0 && len(hits) >= max(2*limit, 1024) {
+						hits = trimFindHits(hits, limit)
+					}
 				}
 				mu.Unlock()
+				inFlight.Done()
 			}
 		})
 	}
-send:
-	for _, path := range files {
-		if !findHasGrammar(path, ignoreCase) {
-			continue
-		}
-		select {
-		case <-ctx.Done():
-			break send
-		case jobs <- path:
+	parsed := 0
+	send := func(paths []string) {
+		for _, path := range paths {
+			if parsed >= findParseCap {
+				return
+			}
+			if limit >= 0 {
+				mu.Lock()
+				enough := exactCount >= limit
+				mu.Unlock()
+				if enough {
+					return
+				}
+			}
+			if !findHasGrammar(ctx, root, repo, path, ignoreCase) {
+				continue
+			}
+			inFlight.Add(1)
+			select {
+			case <-ctx.Done():
+				inFlight.Done()
+				return
+			case jobs <- path:
+				parsed++
+			}
 		}
 	}
+	prefer, rest := partitionFindPaths(files, query)
+	send(prefer)
+	inFlight.Wait()
+	send(rest)
 	close(jobs)
 	wg.Wait()
 	return hits
+}
+
+// partitionFindPaths puts files whose basename or stem ranks against query
+// first so an exact declaration in a like-named file can fill --limit before
+// the rest of the tree is parsed.
+func partitionFindPaths(files []string, query string) (prefer, rest []string) {
+	prefer = make([]string, 0, len(files))
+	rest = make([]string, 0, len(files))
+	for _, path := range files {
+		base := filepath.Base(path)
+		stem := strings.TrimSuffix(base, filepath.Ext(base))
+		if matchFindRank(stem, query) != findRankNone || matchFindRank(base, query) != findRankNone {
+			prefer = append(prefer, path)
+			continue
+		}
+		rest = append(rest, path)
+	}
+	return prefer, rest
 }
 
 // trimFindHits sorts hits best-first and keeps at most limit of them (all
@@ -355,9 +404,11 @@ func trimFindHits(hits []findHit, limit int) []findHit {
 	return hits
 }
 
-func findHasGrammar(path string, ignoreCase bool) bool {
-	_, ok := resolve.ForExtensionFolding(filepath.Ext(path), ignoreCase)
-	return ok
+func findHasGrammar(ctx context.Context, root string, repo *gitx.Repo, path string, ignoreCase bool) bool {
+	_, ok, _, err := resolve.LanguageForPathFolding(root, path, ignoreCase, func() ([]byte, bool, error) {
+		return repo.CatFileSample(ctx, "HEAD", path, resolve.ShebangPeekBytes)
+	})
+	return err == nil && ok
 }
 
 // loadBody re-reads the hit's file and keeps only its declaration's bytes.
@@ -381,7 +432,7 @@ func findHitsInFile(ctx context.Context, root string, repo *gitx.Repo, ignoreCas
 	if !ok {
 		return nil
 	}
-	lang, ok := resolve.ForExtensionFolding(filepath.Ext(path), ignoreCase)
+	lang, ok := resolve.ForPathFolding(path, src, ignoreCase)
 	if !ok {
 		return nil
 	}

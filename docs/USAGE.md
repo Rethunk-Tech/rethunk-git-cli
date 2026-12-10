@@ -372,14 +372,17 @@ func parseShell(args []string) { ... }
 ```
 
 Finds declared symbols matching `QUERY` in tracked files under each `DIR`
-(default: the repository root of `-C` or cwd). Match order: exact name,
+(default: the repository root of `-C` or cwd), including extensionless
+shebang scripts the way `symbols` does. Match order: exact name,
 case-insensitive exact, prefix, substring, subsequence (fuzzy: `prsShl`
 matches `parseShell`). A query with a dot also matches `Receiver.Method` /
 `Class.method`.
 
 `--bodies N` (default 3) prints each hit's own bytes — the same extent
 `show` would — for the top N hits; remaining hits print the header only.
-`--limit N` (default 20) caps the listing. `--names` prints header lines
+`--limit N` (default 20) caps the listing and stops parsing once that many
+exact-name hits exist; a remaining fuzzy walk still reads other files, up
+to 4096 grammar files. `--names` prints header lines
 only. `--json`: [`CODES.md`](CODES.md#rgit-find---json).
 
 Header line: `path:start-end kind name`. Exit 0 with hits, 1 with none

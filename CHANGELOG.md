@@ -55,6 +55,7 @@ Notable changes to `rgit`. The format follows
 - Deeply nested declarations resolve without quadratic sibling traversal or JSON descendant copying.
 - Deeply nested declarations resolve without quadratic sibling traversal or JSON, YAML and CSS descendant copying.
 - A SIGINT or SIGTERM now stops `symbols` and anchor resolution on a huge file instead of running the resolve to the end.
+- `rgit find` includes extensionless shebang scripts and stops parsing once `--limit` exact hits exist (cap 4096 grammar files).
 - `rgit commit FILE:SYMBOL` on an unborn branch with `core.fileMode=false` (exFAT/NTFS/WSL) no longer fails looking up `HEAD`.
 - `rgit commit` stages a new file as `100644` when `core.fileMode=false`, matching `git add`.
 - `rgit commit FILE:SYMBOL` on a new CRLF file keeps the worktree's trailing `\r\n` instead of appending a bare LF.
