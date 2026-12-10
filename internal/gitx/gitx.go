@@ -982,7 +982,23 @@ func parseNumstat(out []byte) ([]NumstatEntry, error) {
 // folded into ignored=false.
 func (r *Repo) CheckIgnore(ctx context.Context, path string) (ignored bool, err error) {
 	args := []string{"check-ignore", "--quiet", "--", path}
-	res, err := r.run(ctx, nil, args...)
+	checkIgnoreRepo := &Repo{
+		root: r.root,
+		env: slices.DeleteFunc(slices.Clone(r.env), func(entry string) bool {
+			for _, key := range []string{
+				"GIT_LITERAL_PATHSPECS",
+				"GIT_GLOB_PATHSPECS",
+				"GIT_NOGLOB_PATHSPECS",
+				"GIT_ICASE_PATHSPECS",
+			} {
+				if strings.HasPrefix(entry, key+"=") {
+					return true
+				}
+			}
+			return false
+		}),
+	}
+	res, err := checkIgnoreRepo.run(ctx, nil, args...)
 	if err != nil {
 		return false, err
 	}

@@ -17,6 +17,23 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
 )
 
+func TestRunCommit_LiteralPathspecEnvironment(t *testing.T) {
+	dir, _ := gittest.RepoWithFile(t.Context(), t, "a.txt", "a\n", "chore: init")
+	gittest.Write(t, dir, "a.txt", "a\nb\n")
+	t.Setenv("GIT_LITERAL_PATHSPECS", "1")
+
+	stdout, stderr, code := runApp(t, "-C", dir, "commit", "-m", "chore: lit", "--file", "a.txt")
+	if code != exitcode.Success {
+		t.Fatalf("runApp commit --file a.txt = %v; stderr: %s", code, stderr)
+	}
+	if !strings.Contains(stdout, "a.txt") {
+		t.Errorf("stdout = %q; want a.txt commit summary", stdout)
+	}
+	if got := gitOut(t, dir, "cat-file", "-p", "HEAD:a.txt"); got != "a\nb\n" {
+		t.Errorf("HEAD:a.txt = %q; want updated content", got)
+	}
+}
+
 // TestRunCommit_RefusesSymbolAnchorOnStructuredData pins the end-to-end
 // behaviour of the structured-data guard: a FILE:SYMBOL anchor into a
 // structured-data file is refused at exit 12 naming the file (which extensions count is
