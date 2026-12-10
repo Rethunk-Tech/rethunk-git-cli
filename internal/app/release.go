@@ -302,7 +302,27 @@ func bumpVersionSites(ctx context.Context, repo string, d landDeps, major, ver s
 			}
 		}
 	}
+	var goVersion []string
 	for _, f := range gitx.SplitNUL([]byte(files)) {
+		if skipReleaseGoPath(f) {
+			continue
+		}
+		b, err := readRepoFile(repo, f)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", f, err)
+		}
+		if reGoVersionVar.Match(b) {
+			goVersion = append(goVersion, f)
+		}
+	}
+	if len(goVersion) > 1 {
+		return nil, fmt.Errorf("multiple Go var Version files: %s", strings.Join(goVersion, ", "))
+	}
+	if len(goVersion) == 1 {
+		f := goVersion[0]
 		ok, err := rewriteFile(repo, f, func(s string) string { return reGoVersionVar.ReplaceAllString(s, "${1}"+ver+"${2}") })
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", f, err)
@@ -397,4 +417,15 @@ func bumpGoModuleMajor(repo, major, goFiles string) ([]string, error) {
 func mustAtoi(s string) int {
 	n, _ := strconv.Atoi(s)
 	return n
+}
+
+// skipReleaseGoPath is true for vendored, fixture and third-party trees that
+// are not this repo's version site.
+func skipReleaseGoPath(f string) bool {
+	for _, p := range strings.Split(f, "/") {
+		if p == "vendor" || p == "testdata" || p == "third_party" {
+			return true
+		}
+	}
+	return false
 }

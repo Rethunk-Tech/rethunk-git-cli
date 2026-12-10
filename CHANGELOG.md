@@ -59,6 +59,7 @@ Notable changes to `rgit`. The format follows
 - An unsupported `.SQL` anchor with `core.ignorecase` names the same `rgit_sql` rebuild hint as `.sql`.
 - Folded JavaScript and JSX extensions (`.JS`, `.JSX`) use the javascript/javascriptreact LSP languageIds instead of typescriptreact.
 - `rgit find` includes extensionless shebang scripts and stops parsing once `--limit` exact hits exist (cap 4096 grammar files).
+- `rgit release` bumps a Go `var Version` only outside `vendor/`, `testdata/` and `third_party/`, and refuses when more than one such file remains.
 - `rgit commit FILE:SYMBOL` on an unborn branch with `core.fileMode=false` (exFAT/NTFS/WSL) no longer fails looking up `HEAD`.
 - `rgit commit` stages a new file as `100644` when `core.fileMode=false`, matching `git add`.
 - `rgit commit FILE:SYMBOL` on a new CRLF file keeps the worktree's trailing `\r\n` instead of appending a bare LF.

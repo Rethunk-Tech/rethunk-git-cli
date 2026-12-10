@@ -517,7 +517,7 @@ Sites bumped when present:
 - `pyproject.toml` `[project]`/`[tool.poetry]` `version` (then `uv lock` when `uv.lock` exists)
 - `Cargo.toml` `[package]` `version` (then `cargo update -p NAME --offline`; a
   failure only warns, the gate fixes `Cargo.lock`)
-- a tracked Go file's `var Version = "..."`
+- a tracked Go file's `var Version = "..."` (`vendor/`, `testdata/` and `third_party/` skipped; more than one remaining file is refused)
 - `build/config.yml` `version:`
 - the `| X.Y.x (current) | Yes |` row of `SECURITY.md` (new row inserted, the old one
   loses `(current)`)

@@ -3924,6 +3924,11 @@ func TestReleaseBumpsPackageJSONAndPyproject(t *testing.T) {
 	dir, bare := repoWithOrigin(t)
 	gittest.Write(t, dir, "package.json", "{\n  \"name\": \"x\",\n  \"version\": \"1.2.3\"\n}\n")
 	gittest.Write(t, dir, "pyproject.toml", "[project]\nname = \"x\"\nversion = \"1.2.3\"\n[tool.other]\nversion = \"9\"\n")
+	gittest.Write(t, dir, "build/config.yml", "version: 1.2.3\n")
+	gittest.Write(t, dir, "cmd/x.go", "package main\nvar Version = \"1.2.3\"\n")
+	gittest.Write(t, dir, "vendor/dep/v.go", "package dep\nvar Version = \"9.9.9\"\n")
+	gittest.Write(t, dir, "testdata/pkg/v.go", "package pkg\nvar Version = \"8.8.8\"\n")
+	gittest.Write(t, dir, "third_party/lib/v.go", "package lib\nvar Version = \"7.7.7\"\n")
 	gittest.Write(t, dir, "CHANGELOG.md", "# Changelog\n\n## [Unreleased]\n\n- thing\n")
 	gittest.Write(t, dir, "Makefile", ".PHONY: install\ninstall:\n\t@echo rel-bin\n")
 	gittest.Commit(t.Context(), t, dir, "add manifests")
@@ -3949,6 +3954,21 @@ func TestReleaseBumpsPackageJSONAndPyproject(t *testing.T) {
 	if got := read("CHANGELOG.md"); !strings.Contains(got, "## [Unreleased]\n\n## [1.3.0] - 2026-11-18\n") {
 		t.Errorf("CHANGELOG.md = %q", got)
 	}
+	if got := read("build/config.yml"); got != "version: 1.3.0\n" {
+		t.Errorf("build/config.yml = %q", got)
+	}
+	if got := read("cmd/x.go"); !strings.Contains(got, `var Version = "1.3.0"`) {
+		t.Errorf("cmd/x.go = %q", got)
+	}
+	if got := read("vendor/dep/v.go"); !strings.Contains(got, `var Version = "9.9.9"`) {
+		t.Errorf("vendor/dep/v.go = %q", got)
+	}
+	if got := read("testdata/pkg/v.go"); !strings.Contains(got, `var Version = "8.8.8"`) {
+		t.Errorf("testdata/pkg/v.go = %q", got)
+	}
+	if got := read("third_party/lib/v.go"); !strings.Contains(got, `var Version = "7.7.7"`) {
+		t.Errorf("third_party/lib/v.go = %q", got)
+	}
 	if got := strings.TrimSpace(gitOut(t, bare, "log", "-1", "--format=%s", "main")); got != "chore(release): v1.3.0" {
 		t.Errorf("remote subject = %q", got)
 	}
@@ -3959,10 +3979,30 @@ func TestReleaseBumpsPackageJSONAndPyproject(t *testing.T) {
 	if got := strings.TrimSpace(gitOut(t, bare, "cat-file", "-t", "v1.3.0")); got != "tag" {
 		t.Errorf("tag type = %q; want annotated", got)
 	}
-	for _, want := range []string{"bumped package.json version", "bumped pyproject.toml version", ": tagged v1.3.0 at ", ": installed rel-bin"} {
+	for _, want := range []string{"bumped package.json version", "bumped pyproject.toml version", "bumped build/config.yml version", "bumped cmd/x.go var Version", ": tagged v1.3.0 at ", ": installed rel-bin"} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("stdout missing %q: %q", want, stdout)
 		}
+	}
+}
+
+func TestReleaseRefusesMultipleGoVersion(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	gittest.Write(t, dir, "a.go", "package a\nvar Version = \"1.0.0\"\n")
+	gittest.Write(t, dir, "b.go", "package b\nvar Version = \"1.0.0\"\n")
+	gittest.Write(t, dir, "CHANGELOG.md", "# Changelog\n\n## [Unreleased]\n")
+	gittest.Commit(t.Context(), t, dir, "two Version vars")
+	gitOut(t, dir, "push", "origin", "HEAD")
+	d, stdout, stderr := releaseDeps(t)
+	if code := runReleaseWith(t.Context(), dir, []string{"v1.1.0"}, d); code != exitcode.GitFailure {
+		t.Fatalf("code = %v stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if !strings.Contains(stderr.String(), "multiple Go var Version files") {
+		t.Errorf("stderr = %q", stderr)
+	}
+	if got := strings.TrimSpace(gitOut(t, dir, "log", "-1", "--format=%s")); got == "chore(release): v1.1.0" {
+		t.Errorf("refused release still committed")
 	}
 }
 
