@@ -314,17 +314,13 @@ func symbolLines(ctx context.Context, root, prefix string, repo *gitx.Repo, igno
 		return nil, code
 	}
 
-	src, headExists, exists, err := readWorktreeOrHEAD(ctx, repo, root, path)
+	src, _, exists, err := readWorktreeOrHEAD(ctx, repo, root, path)
 	if err == nil && !exists {
 		err = os.ErrNotExist
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "rgit: cannot read %q: %v\n", positional, err)
 		return nil, exitcode.GitFailure
-	}
-	var headSrc []byte
-	if headExists {
-		headSrc = src
 	}
 
 	if util.LooksBinary(src) {
@@ -333,7 +329,11 @@ func symbolLines(ctx context.Context, root, prefix string, repo *gitx.Repo, igno
 	}
 
 	lang, ok, _, err := resolve.LanguageForPathFolding(root, path, ignoreCase, func() ([]byte, bool, error) {
-		return headSrc, headExists, nil
+		sample := src
+		if len(sample) > resolve.ShebangPeekBytes {
+			sample = sample[:resolve.ShebangPeekBytes]
+		}
+		return sample, true, nil
 	})
 	if err != nil {
 		fmt.Fprintf(stderr, "rgit: cannot read %q: %v\n", positional, err)

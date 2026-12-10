@@ -268,13 +268,13 @@ func buildFileReport(ctx context.Context, repo *gitx.Repo, root string, scope Sc
 		return nil, nil, err
 	}
 
-	// A worktree copy of newPath may still carry a recognizable "#!" line --
-	// an extensionless git hook or bin/ entry, resolve.ForPath's case. When
-	// the worktree copy is absent, the shared resolver samples HEAD instead,
-	// so deleted extensionless scripts retain their grammar.
-	lang, ok, _, langErr := resolve.LanguageForPathFolding(root, newPath, ignoreCase, func() ([]byte, bool, error) {
-		return repo.CatFileSample(ctx, "HEAD", newPath, resolve.ShebangPeekBytes)
-	})
+	// Grammar follows the same sides the rest of this report reads: New
+	// first (worktree / index / revision), then Old so a deleted
+	// extensionless script still keeps the interpreter that blob carried.
+	lang, ok, _, langErr := resolve.LanguageForPathFolding(root, newPath, ignoreCase, resolve.FirstShebangSample(
+		shebangSample(ctx, repo, root, newPath, scope.New),
+		shebangSample(ctx, repo, root, oldPath, scope.Old),
+	))
 	if langErr != nil {
 		return nil, nil, langErr
 	}
@@ -559,11 +559,10 @@ func validateSym(ctx context.Context, repo *gitx.Repo, root string, scope Scope,
 		return nil, err
 	}
 
-	// Same shared shebang fallback as buildFileReport: a --sym anchor
-	// naming an extensionless script uses HEAD when its worktree copy is gone.
-	lang, ok, _, langErr := resolve.LanguageForPathFolding(root, s.File, ignoreCase, func() ([]byte, bool, error) {
-		return repo.CatFileSample(ctx, "HEAD", s.File, resolve.ShebangPeekBytes)
-	})
+	lang, ok, _, langErr := resolve.LanguageForPathFolding(root, s.File, ignoreCase, resolve.FirstShebangSample(
+		shebangSample(ctx, repo, root, s.File, scope.New),
+		shebangSample(ctx, repo, root, s.File, scope.Old),
+	))
 	if langErr != nil {
 		return nil, langErr
 	}
@@ -683,4 +682,21 @@ func applyFilters(report *Report, syms []SymRef) {
 // guarantee, so this is the one place that ordering is actually decided.
 func sortReport(report *Report) {
 	slices.SortFunc(report.Files, func(a, b FileReport) int { return cmp.Compare(a.Path, b.Path) })
+}
+
+func shebangSample(ctx context.Context, repo *gitx.Repo, root, path string, side contentSide) resolve.HeadShebangSample {
+	switch side.kind {
+	case sideWorktree:
+		return resolve.WorktreeShebangSample(root, path)
+	case sideIndex:
+		return func() ([]byte, bool, error) {
+			return repo.CatFileSample(ctx, "", path, resolve.ShebangPeekBytes)
+		}
+	case sideRev:
+		return func() ([]byte, bool, error) {
+			return repo.CatFileSample(ctx, side.rev, path, resolve.ShebangPeekBytes)
+		}
+	default:
+		return nil
+	}
 }

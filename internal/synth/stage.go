@@ -678,16 +678,21 @@ func openFilePlanFrom(ctx context.Context, repo *gitx.Repo, root, path, base str
 	// recognizable "#!" interpreter line -- the case an extensionless git
 	// hook or bin/ entry is in. When that copy is absent, the shared resolver
 	// samples HEAD instead, so a deleted script can still resolve its anchors.
-	lang, ok, shebangSniffed, langErr := resolve.LanguageForPathFolding(root, path, ignoreCase, func() ([]byte, bool, error) {
-		if workExists {
+	lang, ok, shebangSniffed, langErr := resolve.LanguageForPathFolding(root, path, ignoreCase, resolve.FirstShebangSample(
+		func() ([]byte, bool, error) {
+			if !workExists {
+				return nil, false, nil
+			}
 			sample := workSrc
 			if len(sample) > resolve.ShebangPeekBytes {
 				sample = sample[:resolve.ShebangPeekBytes]
 			}
 			return sample, true, nil
-		}
-		return repo.CatFileSample(ctx, "HEAD", path, resolve.ShebangPeekBytes)
-	})
+		},
+		func() ([]byte, bool, error) {
+			return repo.CatFileSample(ctx, "HEAD", path, resolve.ShebangPeekBytes)
+		},
+	))
 	if langErr != nil {
 		return nil, langErr
 	}

@@ -122,9 +122,12 @@ func filterLanguagesInRepo(ctx context.Context, dir string, langs []resolve.Lang
 
 	present := map[string]bool{}
 	for _, path := range tracked {
-		lang, ok, _, err := resolve.LanguageForPathFolding(root, path, ignoreCase, func() ([]byte, bool, error) {
-			return repo.CatFileSample(ctx, "HEAD", path, resolve.ShebangPeekBytes)
-		})
+		lang, ok, _, err := resolve.LanguageForPathFolding(root, path, ignoreCase, resolve.FirstShebangSample(
+			resolve.WorktreeShebangSample(root, path),
+			func() ([]byte, bool, error) {
+				return repo.CatFileSample(ctx, "HEAD", path, resolve.ShebangPeekBytes)
+			},
+		))
 		if err != nil {
 			fmt.Fprintf(stderr, "rgit: %v\n", err)
 			return nil, exitcode.GitFailure

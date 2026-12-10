@@ -597,42 +597,71 @@ func peekShebangLine(rootDir, relPath string) (line []byte, exists, peeked bool)
 	return []byte(raw), true, true
 }
 
-// HeadShebangSample supplies a bounded sample of a path's HEAD blob. It is a
-// callback rather than a gitx dependency so resolve stays independent of the
-// git execution layer.
+// HeadShebangSample supplies a bounded sample of the content whose grammar
+// should be selected. Callers pass the same side they will resolve against
+// (worktree, HEAD, a revision, a diff endpoint); this package does not pick
+// a source of its own. It is a callback rather than a gitx dependency so
+// resolve stays independent of the git execution layer.
 type HeadShebangSample func() (sample []byte, exists bool, err error)
 
+// WorktreeShebangSample peeks the worktree copy of relPath for a shebang
+// line. Commands that actually read the worktree (commit, blame's default,
+// languages --in-repo) pass this first in FirstShebangSample.
+func WorktreeShebangSample(root, relPath string) HeadShebangSample {
+	return func() ([]byte, bool, error) {
+		line, exists, peeked := peekShebangLine(root, relPath)
+		if peeked {
+			return line, true, nil
+		}
+		return nil, exists, nil
+	}
+}
+
+// FirstShebangSample returns the first sample that exists, or the first
+// error. A missing side falls through so revision and diff-side selection
+// share one provider instead of each reimplementing worktree-then-HEAD.
+func FirstShebangSample(samples ...HeadShebangSample) HeadShebangSample {
+	return func() ([]byte, bool, error) {
+		for _, s := range samples {
+			if s == nil {
+				continue
+			}
+			line, exists, err := s()
+			if err != nil || exists {
+				return line, exists, err
+			}
+		}
+		return nil, false, nil
+	}
+}
+
 // LanguageForPathFolding resolves relPath's language from its extension,
-// then a bounded shebang peek. An existing worktree copy always wins the
-// shebang lookup; only when that copy is absent does headSample get called
-// for a bounded HEAD-blob peek. Extension lookup never calls either source,
-// and fold applies to it alone -- relPath stays unchanged and shebang lookup
-// is never folded.
+// then a bounded shebang peek of sample. When sample is nil the worktree
+// copy is peeked, matching commands that list untracked files with no
+// other source. When sample is set it is the only content consulted --
+// an existing worktree copy does not override a historical blob.
+// Extension lookup never calls the sample, and fold applies to the
+// extension alone -- relPath stays unchanged and shebang lookup is never
+// folded.
 //
 // peeked reports whether a source was actually found and inspected,
 // independent of ok: a source with no shebang or an unmapped interpreter
-// still has peeked=true. headSample may be nil when HEAD fallback is not
-// available.
-func LanguageForPathFolding(root, relPath string, fold bool, headSample HeadShebangSample) (lang Language, ok, peeked bool, err error) { //nolint:ireturn // selects one of a dozen registered grammar adapters at runtime by extension or content sniff
+// still has peeked=true.
+func LanguageForPathFolding(root, relPath string, fold bool, sample HeadShebangSample) (lang Language, ok, peeked bool, err error) { //nolint:ireturn // selects one of a dozen registered grammar adapters at runtime by extension or content sniff
 	if lang, ok := ForExtensionFolding(filepath.Ext(relPath), fold); ok {
 		return lang, true, false, nil
 	}
-	line, exists, peeked := peekShebangLine(root, relPath)
-	if peeked {
-		lang, ok = ForPathFolding(relPath, line, fold)
-		return lang, ok, true, nil
+	if sample == nil {
+		sample = WorktreeShebangSample(root, relPath)
 	}
-	if exists {
-		return nil, false, false, nil
-	}
-	if headSample == nil {
-		return nil, false, false, nil
-	}
-	line, exists, err = headSample()
+	line, exists, err := sample()
 	if err != nil {
 		return nil, false, false, err
 	}
 	if !exists {
+		return nil, false, false, nil
+	}
+	if len(line) == 0 {
 		return nil, false, false, nil
 	}
 	lang, ok = ForPathFolding(relPath, line, fold)

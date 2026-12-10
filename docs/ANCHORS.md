@@ -164,8 +164,10 @@ Node ecosystem → TypeScript: `node`, `nodejs`, `tsx`, `ts-node`, `bun`,
 `deno`, including `env -S` and `npx`/`bunx NAME` (unwrap once). Versioned
 `node20` / `bun1.2` too.
 
-Shebang is read from the worktree, else the first 256 bytes of the `HEAD`
-blob. Unmapped shebang is exit 9.
+Shebang is read from the same bytes the command resolves against: the
+worktree (falling back to `HEAD`) for commit, blame, and show's default;
+`HEAD` or `--source` for log and `show --source`; each diff side for
+`rgit diff`. Unmapped shebang is exit 9.
 
 Cross-check coverage and permanent `[ts-only]`:
 [`LIMITATIONS.md`](LIMITATIONS.md#language-server-coverage). Exit 9 is no

@@ -179,3 +179,49 @@ func TestRun_DashCHintBranches(t *testing.T) {
 		}
 	}
 }
+
+const historicalPython = "#!/usr/bin/env python3\n\ndef greet():\n    return 1\n"
+
+const historicalBash = "#!/usr/bin/env bash\n\nfoo() {\n  echo hi\n}\n"
+
+// TestRun_SourceReadsDeletedExtensionlessScript pins that --source of a
+// path gone from HEAD still sniffs that revision's shebang, not the
+// missing worktree or HEAD blob.
+func TestRun_SourceReadsDeletedExtensionlessScript(t *testing.T) {
+	t.Parallel()
+	dir := tempRepo(t)
+	writeAppFile(t, dir, "tool", historicalPython)
+	gittest.Commit(t.Context(), t, dir, "feat: add tool")
+	gittest.Git(t.Context(), t, dir, "rm", "-q", "tool")
+	gittest.Commit(t.Context(), t, dir, "chore: drop tool")
+
+	stdout, stderr, code := runApp(t, "-C", dir, "show", "--source", "HEAD~1", "tool:greet")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	qt.Assert(t, qt.StringContains(stdout, "def greet():"))
+
+	stdout, stderr, code = runApp(t, "-C", dir, "log", "--source", "HEAD~1", "tool:greet")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	qt.Assert(t, qt.StringContains(stdout, "feat: add tool"))
+}
+
+// TestRun_HistoricalShebangIgnoresWorktreeInterpreter pins that log/show
+// against committed content keep that blob's interpreter when the worktree
+// copy has been rewritten to an unmapped one.
+func TestRun_HistoricalShebangIgnoresWorktreeInterpreter(t *testing.T) {
+	t.Parallel()
+	dir := tempRepo(t)
+	writeAppFile(t, dir, "tool", historicalBash)
+	gittest.Commit(t.Context(), t, dir, "feat: add tool")
+	writeAppFile(t, dir, "tool", "#!/usr/bin/perl\nprint 1;\n")
+
+	stdout, stderr, code := runApp(t, "-C", dir, "show", "--source", "HEAD", "tool:foo")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	qt.Assert(t, qt.StringContains(stdout, "foo()"))
+
+	stdout, stderr, code = runApp(t, "-C", dir, "log", "tool:foo")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	qt.Assert(t, qt.StringContains(stdout, "feat: add tool"))
+
+	_, stderr, code = runApp(t, "-C", dir, "show", "tool:foo")
+	qt.Assert(t, qt.Equals(code, exitcode.UnsupportedLanguage), qt.Commentf("%s", stderr))
+}

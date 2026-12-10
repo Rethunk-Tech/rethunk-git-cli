@@ -447,6 +447,45 @@ func TestRun_ExtensionlessShebangEnumeratesSymbols(t *testing.T) {
 	}
 }
 
+// TestRun_RevisionDiffUsesThatSideShebang pins that a two-revision diff of
+// an extensionless script sniffs each selected blob, not a worktree copy
+// whose interpreter no longer matches history.
+func TestRun_RevisionDiffUsesThatSideShebang(t *testing.T) {
+	t.Parallel()
+	dir, repo := newDiffTestRepo(t)
+	gittest.Write(t, dir, "tool", "#!/usr/bin/env python3\n\ndef greet():\n    return 1\n")
+	gittest.Git(t.Context(), t, dir, "add", "tool")
+	gittest.Git(t.Context(), t, dir, "commit", "-q", "-m", "add python tool")
+	gittest.Write(t, dir, "tool", "#!/usr/bin/env bash\n\nfoo() {\n  echo hi\n}\n")
+	gittest.Git(t.Context(), t, dir, "add", "tool")
+	gittest.Git(t.Context(), t, dir, "commit", "-q", "-m", "switch to bash")
+	gittest.Write(t, dir, "tool", "#!/usr/bin/perl\nprint 1;\n")
+
+	report, err := Run(t.Context(), repo, dir, Options{Revisions: []string{"HEAD~1", "HEAD"}})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	var got *FileReport
+	for i := range report.Files {
+		if report.Files[i].Path == "tool" {
+			got = &report.Files[i]
+		}
+	}
+	if got == nil {
+		t.Fatalf("no report for tool; report.Files = %+v", report.Files)
+	}
+	if len(got.Rows) == 0 || got.Rows[0].Status == StatusNoSymbols {
+		t.Fatalf("tool rows = %+v; want symbols from the selected revisions, not worktree perl", got.Rows)
+	}
+	scope, err := ResolveScope(t.Context(), repo, Options{Revisions: []string{"HEAD~1", "HEAD"}})
+	if err != nil {
+		t.Fatalf("ResolveScope: %v", err)
+	}
+	if _, err := validateSym(t.Context(), repo, dir, scope, SymRef{File: "tool", Name: "foo"}); err != nil {
+		t.Fatalf("validateSym(foo) at HEAD: %v", err)
+	}
+}
+
 // TestRun_SymFilterMatchesAnyAcceptedAliasSpelling guards against a
 // silent-empty-diff hazard identical in shape to the one
 // TestRun_UnresolvableSymReturnsResolveError already covers: applyFilters

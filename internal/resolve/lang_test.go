@@ -359,10 +359,11 @@ func TestLanguageForPath_UsesHEADWhenWorktreeIsAbsent(t *testing.T) {
 
 	root := t.TempDir()
 	var calls int
-	lang, ok, peeked, err := LanguageForPathFolding(root, "hook", false, func() ([]byte, bool, error) {
+	head := func() ([]byte, bool, error) {
 		calls++
 		return []byte("#!/usr/bin/env bash\n"), true, nil
-	})
+	}
+	lang, ok, peeked, err := LanguageForPathFolding(root, "hook", false, FirstShebangSample(WorktreeShebangSample(root, "hook"), head))
 	if err != nil {
 		t.Fatalf("LanguageForPathFolding: %v", err)
 	}
@@ -380,10 +381,7 @@ func TestLanguageForPath_UsesHEADWhenWorktreeIsAbsent(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls = 0
-	lang, ok, peeked, err = LanguageForPathFolding(root, "hook", false, func() ([]byte, bool, error) {
-		calls++
-		return []byte("#!/usr/bin/env bash\n"), true, nil
-	})
+	lang, ok, peeked, err = LanguageForPathFolding(root, "hook", false, FirstShebangSample(WorktreeShebangSample(root, "hook"), head))
 	if err != nil {
 		t.Fatalf("LanguageForPathFolding(worktree): %v", err)
 	}
@@ -392,5 +390,23 @@ func TestLanguageForPath_UsesHEADWhenWorktreeIsAbsent(t *testing.T) {
 	}
 	if calls != 0 {
 		t.Errorf("HEAD sample calls with worktree = %d; want 0", calls)
+	}
+}
+
+func TestLanguageForPathFolding_SelectedSampleIgnoresWorktree(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "hook"), []byte("#!/usr/bin/perl\n"), 0o755); err != nil { //nolint:gosec // executable mode is the behavior under test
+		t.Fatal(err)
+	}
+	lang, ok, peeked, err := LanguageForPathFolding(root, "hook", false, func() ([]byte, bool, error) {
+		return []byte("#!/usr/bin/env bash\n"), true, nil
+	})
+	if err != nil {
+		t.Fatalf("LanguageForPathFolding: %v", err)
+	}
+	if !ok || lang.Name() != "shell" || !peeked {
+		t.Errorf("LanguageForPathFolding(historical) = (%v, %v, peeked=%v); want shell, true, true", lang, ok, peeked)
 	}
 }

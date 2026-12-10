@@ -518,11 +518,10 @@ type anchorSourceFunc func(ctx context.Context, repo *gitx.Repo, root, file stri
 // resolveAnchorExtent is the wiring blame.go and log.go otherwise duplicate
 // in full: open the repo, classify positional through the six-rule table,
 // require it land on a FILE:SYMBOL anchor (cli.KindAnchor), resolve the
-// file's language (with the same worktree-shebang fallback internal/diff's
-// own validateSym uses), fetch source via fetchSource, and resolve the
-// anchor's extent against it. Language lookup uses the worktree first and
-// falls back to a bounded HEAD sample for extensionless paths whose worktree
-// copy is absent.
+// file's language from the same bytes fetchSource returns, and resolve the
+// anchor's extent against it. Shebang sniffing therefore follows the
+// command's selected side (worktree, HEAD, or --source) rather than
+// always peeking the worktree and then HEAD.
 //
 // cmdName and help supply each command's own "<cmdName> requires a
 // FILE:SYMBOL anchor[, not a plain path]" wording and usage text -- kept
@@ -599,8 +598,26 @@ func resolveAnchorExtent(ctx context.Context, dir string, stderr io.Writer, open
 		return nil, "", nil, nil, "", ignoreCaseCode
 	}
 
+	src, notFoundDetail, ok, err := fetchSource(ctx, repo, root, file)
+	if err != nil {
+		fmt.Fprintf(stderr, "rgit: %v\n", err)
+		return nil, "", nil, nil, "", exitcode.GitFailure
+	}
+	if !ok {
+		if code := refuseUnsupportedLanguage(ctx, repo, root, file, c.Anchor.Name, ignoreCase, stderr); code != exitcode.Success {
+			return nil, "", nil, nil, "", code
+		}
+		rerr := &resolve.ResolveError{Code: exitcode.AnchorUnresolvable, Anchor: c.Anchor.Name, Path: file}
+		fmt.Fprintf(stderr, "rgit: %s (%q %s)\n", rerr.Error(), file, notFoundDetail)
+		return nil, "", nil, nil, "", rerr.Code
+	}
+
 	lang, ok, _, err := resolve.LanguageForPathFolding(root, file, ignoreCase, func() ([]byte, bool, error) {
-		return repo.CatFileSample(ctx, "HEAD", file, resolve.ShebangPeekBytes)
+		sample := src
+		if len(sample) > resolve.ShebangPeekBytes {
+			sample = sample[:resolve.ShebangPeekBytes]
+		}
+		return sample, true, nil
 	})
 	if err != nil {
 		fmt.Fprintf(stderr, "rgit: %v\n", err)
@@ -609,17 +626,6 @@ func resolveAnchorExtent(ctx context.Context, dir string, stderr io.Writer, open
 	if !ok {
 		rerr := &resolve.ResolveError{Code: exitcode.UnsupportedLanguage, Anchor: c.Anchor.Name, Path: file}
 		fmt.Fprintf(stderr, "rgit: %s\n", rerr.Error()+unsupportedLanguageHint(filepath.Ext(file), ignoreCase))
-		return nil, "", nil, nil, "", rerr.Code
-	}
-
-	src, notFoundDetail, ok, err := fetchSource(ctx, repo, root, file)
-	if err != nil {
-		fmt.Fprintf(stderr, "rgit: %v\n", err)
-		return nil, "", nil, nil, "", exitcode.GitFailure
-	}
-	if !ok {
-		rerr := &resolve.ResolveError{Code: exitcode.AnchorUnresolvable, Anchor: c.Anchor.Name, Path: file}
-		fmt.Fprintf(stderr, "rgit: %s (%q %s)\n", rerr.Error(), file, notFoundDetail)
 		return nil, "", nil, nil, "", rerr.Code
 	}
 
@@ -637,6 +643,30 @@ func resolveAnchorExtent(ctx context.Context, dir string, stderr io.Writer, open
 	}
 
 	return repo, file, src, res, c.Anchor.Name, exitcode.Success
+}
+
+// refuseUnsupportedLanguage reports exit 9 when the path has no grammar even
+// on the worktree/HEAD sides used only to classify a missing selected blob.
+// A .go file absent at HEAD stays unresolvable (3); a .txt with no shebang
+// stays unsupported (9).
+func refuseUnsupportedLanguage(ctx context.Context, repo *gitx.Repo, root, file, anchor string, ignoreCase bool, stderr io.Writer) exitcode.Code {
+	lang, ok, _, err := resolve.LanguageForPathFolding(root, file, ignoreCase, resolve.FirstShebangSample(
+		resolve.WorktreeShebangSample(root, file),
+		func() ([]byte, bool, error) {
+			return repo.CatFileSample(ctx, "HEAD", file, resolve.ShebangPeekBytes)
+		},
+	))
+	_ = lang
+	if err != nil {
+		fmt.Fprintf(stderr, "rgit: %v\n", err)
+		return exitcode.GitFailure
+	}
+	if ok {
+		return exitcode.Success
+	}
+	rerr := &resolve.ResolveError{Code: exitcode.UnsupportedLanguage, Anchor: anchor, Path: file}
+	fmt.Fprintf(stderr, "rgit: %s\n", rerr.Error()+unsupportedLanguageHint(filepath.Ext(file), ignoreCase))
+	return rerr.Code
 }
 
 // warnIfOrdinalAnchor prints commit.go's own ordinal-anchor advisory
