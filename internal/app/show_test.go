@@ -78,30 +78,19 @@ func TestShow_SourceRevisionReadsThatBlob(t *testing.T) {
 // "no such object" to both, so without the check a typo'd revision would be
 // reported as a missing symbol.
 func TestShow_SourceDistinguishesBadRevisionFromAbsentPath(t *testing.T) {
+	assertSourceRefusals(t, "show")
+}
+
+func TestShow_SourceEmptyValueIsRefused(t *testing.T) {
 	t.Parallel()
 	dir := tempRepo(t)
-
-	_, stderr, code := runApp(t, "-C", dir, "show", "--source", "nosuchrev", "a.go:A")
-	qt.Assert(t, qt.Equals(code, exitcode.GitFailure))
-	qt.Assert(t, qt.StringContains(stderr, "not a valid revision: nosuchrev"))
-
-	writeAppFile(t, dir, "b.go", "package a\n\nfunc C() int {\n\treturn 3\n}\n")
-	gittest.Commit(t.Context(), t, dir, "feat: add b.go")
-
-	_, stderr, code = runApp(t, "-C", dir, "show", "--source", "HEAD~1", "b.go:C")
-	qt.Assert(t, qt.Equals(code, exitcode.AnchorUnresolvable))
-	qt.Assert(t, qt.StringContains(stderr, "is absent at HEAD~1"))
-
-	_, stderr, code = runApp(t, "-C", dir, "show", "--source")
-	qt.Assert(t, qt.Equals(code, exitcode.InvalidUsage))
-	qt.Assert(t, qt.StringContains(stderr, "--source requires a value"))
 
 	for _, args := range [][]string{
 		{"show", "--source", "", "a.go:A"},
 		{"show", "--source=", "a.go:A"},
 		{"log", "--source", "", "--source", "HEAD", "a.go:A"},
 	} {
-		_, stderr, code = runApp(t, append([]string{"-C", dir}, args...)...)
+		_, stderr, code := runApp(t, append([]string{"-C", dir}, args...)...)
 		qt.Assert(t, qt.Equals(code, exitcode.InvalidUsage), qt.Commentf("%v", args))
 		qt.Assert(t, qt.StringContains(stderr, "--source requires a value"), qt.Commentf("%v", args))
 	}

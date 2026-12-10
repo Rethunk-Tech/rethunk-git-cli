@@ -128,6 +128,30 @@ func assertAnchorResolutionRefusals(t *testing.T, cmd, help string) {
 	})
 }
 
+// assertSourceRefusals is the --source matrix shared by blame, show and log:
+// unknown revision (git 128), path absent at a real revision (exit 3), and
+// a flag with no value (usage 2).
+func assertSourceRefusals(t *testing.T, cmd string) {
+	t.Helper()
+	t.Parallel()
+	dir := tempRepo(t)
+
+	_, stderr, code := runApp(t, "-C", dir, cmd, "--source", "nosuchrev", "a.go:A")
+	qt.Assert(t, qt.Equals(code, exitcode.GitFailure))
+	qt.Assert(t, qt.StringContains(stderr, "not a valid revision: nosuchrev"))
+
+	writeAppFile(t, dir, "b.go", "package a\n\nfunc C() int {\n\treturn 3\n}\n")
+	gittest.Commit(t.Context(), t, dir, "feat: add b.go")
+
+	_, stderr, code = runApp(t, "-C", dir, cmd, "--source", "HEAD~1", "b.go:C")
+	qt.Assert(t, qt.Equals(code, exitcode.AnchorUnresolvable))
+	qt.Assert(t, qt.StringContains(stderr, "is absent at HEAD~1"))
+
+	_, stderr, code = runApp(t, "-C", dir, cmd, "--source")
+	qt.Assert(t, qt.Equals(code, exitcode.InvalidUsage))
+	qt.Assert(t, qt.StringContains(stderr, "--source requires a value"))
+}
+
 func TestRun_BlameHelpAndUsage(t *testing.T) {
 	assertAnchorUsageRefusals(t, "blame", true, true)
 }
@@ -207,23 +231,7 @@ func TestRun_BlameSourceRevisionBlamesThatExtent(t *testing.T) {
 // TestRun_BlameSourceRefusals pins the exits --source adds: an unknown
 // revision is git's 128, and a path absent at a real revision stays 3.
 func TestRun_BlameSourceRefusals(t *testing.T) {
-	t.Parallel()
-	dir := tempRepo(t)
-
-	_, stderr, code := runApp(t, "-C", dir, "blame", "--source", "nosuchrev", "a.go:A")
-	qt.Assert(t, qt.Equals(code, exitcode.GitFailure))
-	qt.Assert(t, qt.StringContains(stderr, "not a valid revision: nosuchrev"))
-
-	writeAppFile(t, dir, "b.go", "package a\n\nfunc C() int {\n\treturn 3\n}\n")
-	gittest.Commit(t.Context(), t, dir, "feat: add b.go")
-
-	_, stderr, code = runApp(t, "-C", dir, "blame", "--source", "HEAD~1", "b.go:C")
-	qt.Assert(t, qt.Equals(code, exitcode.AnchorUnresolvable))
-	qt.Assert(t, qt.StringContains(stderr, "is absent at HEAD~1"))
-
-	_, stderr, code = runApp(t, "-C", dir, "blame", "--source")
-	qt.Assert(t, qt.Equals(code, exitcode.InvalidUsage))
-	qt.Assert(t, qt.StringContains(stderr, "--source requires a value"))
+	assertSourceRefusals(t, "blame")
 }
 
 // TestRun_BlameDeletedWorktreeUsesHEAD keeps blame and its line range tied to

@@ -44,6 +44,10 @@ func TestRun_LogAnchorResolutionRefusals(t *testing.T) {
 	assertAnchorResolutionRefusals(t, "log", logHelp)
 }
 
+func TestRun_LogSourceRefusals(t *testing.T) {
+	assertSourceRefusals(t, "log")
+}
+
 func TestRun_LogHelpEquality(t *testing.T) {
 	t.Parallel()
 	cwd := t.TempDir()
