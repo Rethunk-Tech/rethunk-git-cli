@@ -148,6 +148,24 @@ func TestPlanStage_StagesNewSiblingsTheAnchorReferences(t *testing.T) {
 	qt.Assert(t, qt.IsFalse(strings.Contains(staged, "seconds")))
 }
 
+// TestPlanStage_StagesTransitiveNewSiblings pins A→B→C: naming A must
+// stage B and C, or HEAD references C with C nowhere in the tree.
+func TestPlanStage_StagesTransitiveNewSiblings(t *testing.T) {
+	t.Parallel()
+	head := "package a\n\nfunc A() int { return 1 }\n"
+	dir, repo := gittest.RepoWithFile(t.Context(), t, "a.go", head, "chore: initial a.go")
+
+	work := "package a\n\nfunc A() int { return B() }\n\nfunc B() int { return C() }\n\nfunc C() int { return 3 }\n"
+	gittest.Write(t, dir, "a.go", work)
+
+	err := stageTargets(t.Context(), repo, dir, []Target{AnchorTarget("a.go", "A")})
+	qt.Assert(t, qt.IsNil(err))
+
+	staged := stagedBlob(t, repo, "a.go")
+	qt.Assert(t, qt.IsTrue(strings.Contains(staged, "func B() int { return C() }")))
+	qt.Assert(t, qt.IsTrue(strings.Contains(staged, "func C() int { return 3 }")))
+}
+
 // TestStage_RustFieldSitsFlush pins Rust's MembersSitFlush: a new struct
 // field staged into a struct HEAD already has lands directly under its
 // sibling, with no blank line invented between them.

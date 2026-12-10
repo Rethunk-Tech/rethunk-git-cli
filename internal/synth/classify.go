@@ -499,7 +499,9 @@ func (fp *filePlan) insertionPoint(res *resolve.Resolution) (pos uint, seq int) 
 // synthesized blob would reference a declaration that exists nowhere in the
 // tree it lands in.
 //
-// Direct references only, same file, declarations absent from HEAD. Anything
+// Direct references in this op's text, same file, declarations absent from
+// HEAD. addReferencedSiblings walks newly added ops so a chain A→B→C is
+// staged; scanning only the named op would leave C out of the tree. Anything
 // wider would drag in edits to siblings that are already there, which is the
 // one thing the anchor exists to exclude.
 func (fp *filePlan) referencedNewSiblings(op editOp) []string {
@@ -543,27 +545,28 @@ func (fp *filePlan) absentFromHead(name string) bool {
 }
 
 // addReferencedSiblings stages every new sibling the caller's own anchors
-// refer to but did not name, and reports each one so the commit lists what it
+// refer to but did not name, then each newly added sibling's own new
+// callees, to a fixpoint, and reports each one so the commit lists what it
 // brought along rather than staging it silently.
 func (fp *filePlan) addReferencedSiblings(named map[string]bool) ([]autoOp, error) {
-	var want []string
-	for _, op := range fp.ops {
-		for _, name := range fp.referencedNewSiblings(op) {
-			if named[name] || slices.Contains(want, name) {
+	seen := maps.Clone(named)
+	if seen == nil {
+		seen = map[string]bool{}
+	}
+	var autos []autoOp
+	for i := 0; i < len(fp.ops); i++ {
+		for _, name := range fp.referencedNewSiblings(fp.ops[i]) {
+			if seen[name] {
 				continue
 			}
-			want = append(want, name)
+			seen[name] = true
+			op, _, err := fp.classify(name)
+			if err != nil {
+				return nil, err
+			}
+			fp.ops = append(fp.ops, op)
+			autos = append(autos, autoOp{name: name, op: op})
 		}
-	}
-
-	autos := make([]autoOp, 0, len(want))
-	for _, name := range want {
-		op, _, err := fp.classify(name)
-		if err != nil {
-			return nil, err
-		}
-		fp.ops = append(fp.ops, op)
-		autos = append(autos, autoOp{name: name, op: op})
 	}
 	return autos, nil
 }
