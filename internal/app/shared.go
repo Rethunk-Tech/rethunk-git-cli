@@ -448,8 +448,7 @@ func shellWord(s string) string {
 // commands genuinely differ (docs/USAGE.md: blame resolves the worktree,
 // log resolves HEAD). ok is false when there is nothing to resolve against
 // (a deleted worktree file, a file with no HEAD history); notFoundDetail is
-// then the parenthetical resolveAnchorExtent appends to the
-// parenthetical resolveAnchorExtent appends to the AnchorUnresolvable
+// then the parenthetical resolveAnchorExtent appends to the AnchorUnresolvable
 // message blame.go supplies for a missing worktree copy, or "has no HEAD
 // history" when HEAD has no blob.
 type anchorSourceFunc func(ctx context.Context, repo *gitx.Repo, root, file string) (src []byte, notFoundDetail string, ok bool, err error)
