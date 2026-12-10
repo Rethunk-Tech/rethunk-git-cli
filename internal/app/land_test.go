@@ -465,6 +465,41 @@ func TestLandBranchRulesFollowUpstreamPushURL(t *testing.T) {
 	}
 }
 
+// Every gh PR command names the land destination's repo: the upstream remote's slug, not origin's.
+func TestLandPRCommandsNameDestinationRepo(t *testing.T) {
+	t.Parallel()
+	for _, branch := range []bool{false, true} {
+		t.Run(fmt.Sprintf("branch=%v", branch), func(t *testing.T) {
+			t.Parallel()
+			dir, bare := repoWithOrigin(t)
+			gitOut(t, dir, "remote", "rename", "origin", "up")
+			gitOut(t, dir, "remote", "add", "origin", "git@github.com:acme/origin.git")
+			gitOut(t, dir, "remote", "set-url", "up", "git@github.com:acme/up.git")
+			gitOut(t, dir, "remote", "set-url", "--push", "up", bare)
+			d, _, stderr := landDepsOut(t)
+			gh := &fakeGH{rules: []string{"pull_request"}, url: "https://github.com/acme/up/pull/1"}
+			d.gh = gh
+			if branch {
+				featWorktree(t, dir)
+				runLandWith(t.Context(), dir, []string{"--branch", "feat", "--push"}, d)
+			} else {
+				gittest.Write(t, dir, "ahead.txt", "x\n")
+				gittest.Commit(t.Context(), t, dir, "ahead")
+				runLandWith(t.Context(), dir, nil, d)
+			}
+			if len(gh.prSlugs) == 0 {
+				t.Fatalf("no PR command ran; stderr=%q", stderr.String())
+			}
+			for _, s := range gh.prSlugs {
+				if s != "acme/up" {
+					t.Errorf("PR command slugs = %v; want all acme/up", gh.prSlugs)
+					break
+				}
+			}
+		})
+	}
+}
+
 func TestFFLandBranchMergesGatedShaNotMovedBranch(t *testing.T) {
 	t.Parallel()
 	dir, _ := repoWithOrigin(t)
@@ -1221,19 +1256,19 @@ func TestGHCLICreatePR(t *testing.T) {
 		got = args
 		return "Creating pull request\nhttps://github.com/acme/demo/pull/4\n", nil
 	}}
-	url, err := g.createPR("/src/r", "land/x", "- subject")
+	url, err := g.createPR("/src/r", "o/r", "land/x", "- subject")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if url != "https://github.com/acme/demo/pull/4" {
 		t.Errorf("url = %q", url)
 	}
-	want := []string{"pr", "create", "--fill", "--head", "land/x", "--body", "- subject"}
+	want := []string{"pr", "create", "-R", "o/r", "--fill", "--head", "land/x", "--body", "- subject"}
 	if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
 		t.Errorf("argv = %#v; want %#v", got, want)
 	}
 	g.runFn = func(string, ...string) (string, error) { return "  boom  \n", errors.New("exit 1") }
-	if _, err := g.createPR("/src/r", "land/x", ""); err == nil || err.Error() != "boom" {
+	if _, err := g.createPR("/src/r", "o/r", "land/x", ""); err == nil || err.Error() != "boom" {
 		t.Errorf("err = %v; want boom", err)
 	}
 }
@@ -1245,10 +1280,10 @@ func TestGHCLIMergePRandNumber(t *testing.T) {
 		strategy string
 		want     []string
 	}{
-		{false, "", []string{"pr", "merge", "land/x"}},
-		{true, "", []string{"pr", "merge", "land/x", "--auto"}},
-		{true, "--squash", []string{"pr", "merge", "land/x", "--auto", "--squash"}},
-		{false, "--merge", []string{"pr", "merge", "land/x", "--merge"}},
+		{false, "", []string{"pr", "merge", "land/x", "-R", "o/r"}},
+		{true, "", []string{"pr", "merge", "land/x", "-R", "o/r", "--auto"}},
+		{true, "--squash", []string{"pr", "merge", "land/x", "-R", "o/r", "--auto", "--squash"}},
+		{false, "--merge", []string{"pr", "merge", "land/x", "-R", "o/r", "--merge"}},
 	}
 	for _, tc := range cases {
 		var got []string
@@ -1256,7 +1291,7 @@ func TestGHCLIMergePRandNumber(t *testing.T) {
 			got = args
 			return "", nil
 		}}
-		_ = g.mergePR("/src/r", "land/x", tc.auto, tc.strategy)
+		_ = g.mergePR("/src/r", "o/r", "land/x", tc.auto, tc.strategy)
 		if strings.Join(got, "\x00") != strings.Join(tc.want, "\x00") {
 			t.Errorf("argv = %#v; want %#v", got, tc.want)
 		}
@@ -1267,20 +1302,20 @@ func TestGHCLIMergePRandNumber(t *testing.T) {
 		got = args
 		return "42\n", nil
 	}}
-	n, err := g.prNumber("/src/r", "land/x")
+	n, err := g.prNumber("/src/r", "o/r", "land/x")
 	if err != nil || n != 42 {
 		t.Errorf("prNumber = %d, %v; want 42", n, err)
 	}
-	want := []string{"pr", "view", "land/x", "--json", "number", "-q", ".number"}
+	want := []string{"pr", "view", "land/x", "-R", "o/r", "--json", "number", "-q", ".number"}
 	if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
 		t.Errorf("argv = %#v; want %#v", got, want)
 	}
 	g.runFn = func(string, ...string) (string, error) { return "", errors.New("no pr") }
-	if _, err := g.prNumber("/src/r", "land/x"); err == nil {
+	if _, err := g.prNumber("/src/r", "o/r", "land/x"); err == nil {
 		t.Error("run error not propagated")
 	}
 	g.runFn = func(string, ...string) (string, error) { return "not-a-number", nil }
-	if _, err := g.prNumber("/src/r", "land/x"); err == nil {
+	if _, err := g.prNumber("/src/r", "o/r", "land/x"); err == nil {
 		t.Error("atoi error not propagated")
 	}
 }
@@ -1816,6 +1851,7 @@ type fakeGH struct {
 	// onRules and onCreate run mid-land, where a concurrent session could commit.
 	onRules, onCreate func()
 	ruleSlugs         []string
+	prSlugs           []string
 }
 
 func (f *fakeGH) branchRuleTypes(slug, _ string) ([]string, error) {
@@ -1827,7 +1863,8 @@ func (f *fakeGH) branchRuleTypes(slug, _ string) ([]string, error) {
 }
 func (f *fakeGH) squashMergeAllowed(string) (bool, error) { return f.squash, nil }
 func (f *fakeGH) mergeCommitAllowed(string) (bool, error) { return f.merge, nil }
-func (f *fakeGH) createPR(_, _, body string) (string, error) {
+func (f *fakeGH) createPR(_, slug, _, body string) (string, error) {
+	f.prSlugs = append(f.prSlugs, slug)
 	f.bodies = append(f.bodies, body)
 	if f.onCreate != nil {
 		f.onCreate()
@@ -1838,7 +1875,8 @@ func (f *fakeGH) createPR(_, _, body string) (string, error) {
 	return f.url, nil
 }
 
-func (f *fakeGH) mergePR(_, _ string, auto bool, strategy string) error {
+func (f *fakeGH) mergePR(_, slug, _ string, auto bool, strategy string) error {
+	f.prSlugs = append(f.prSlugs, slug)
 	if auto {
 		f.merges = append(f.merges, "auto:"+strategy)
 	} else {
@@ -1846,7 +1884,12 @@ func (f *fakeGH) mergePR(_, _ string, auto bool, strategy string) error {
 	}
 	return nil
 }
-func (f *fakeGH) prNumber(string, string) (int, error) { return f.number, nil }
+
+func (f *fakeGH) prNumber(_, slug, _ string) (int, error) {
+	f.prSlugs = append(f.prSlugs, slug)
+	return f.number, nil
+}
+
 func (f *fakeGH) pullRequest(string, string, int) (prInfo, error) {
 	if f.prErr != nil {
 		return prInfo{}, f.prErr

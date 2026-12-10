@@ -145,9 +145,9 @@ type gitHub interface {
 	branchRuleTypes(slug, branch string) ([]string, error)
 	squashMergeAllowed(slug string) (bool, error)
 	mergeCommitAllowed(slug string) (bool, error)
-	createPR(dir, head, body string) (url string, err error)
-	mergePR(dir, head string, auto bool, strategy string) error
-	prNumber(dir, head string) (int, error)
+	createPR(dir, slug, head, body string) (url string, err error)
+	mergePR(dir, slug, head string, auto bool, strategy string) error
+	prNumber(dir, slug, head string) (int, error)
 	pullRequest(owner, repo string, number int) (prInfo, error)
 }
 
@@ -292,16 +292,24 @@ func (g *ghCLI) mergeCommitAllowed(slug string) (bool, error) {
 	return strings.TrimSpace(out) == "true", nil
 }
 
-func (g *ghCLI) createPR(dir, head, body string) (string, error) {
-	out, err := g.runFn(dir, "pr", "create", "--fill", "--head", head, "--body", body)
+// prRepoArgs names the PR's repository explicitly, so gh never infers one from the checkout's remotes.
+func prRepoArgs(slug string) []string {
+	if slug == "" {
+		return nil
+	}
+	return []string{"-R", slug}
+}
+
+func (g *ghCLI) createPR(dir, slug, head, body string) (string, error) {
+	out, err := g.runFn(dir, append([]string{"pr", "create"}, append(prRepoArgs(slug), "--fill", "--head", head, "--body", body)...)...)
 	if err != nil {
 		return "", fmt.Errorf("%s", strings.TrimSpace(out))
 	}
 	return lastNonEmptyLine(out), nil
 }
 
-func (g *ghCLI) mergePR(dir, head string, auto bool, strategy string) error {
-	args := []string{"pr", "merge", head}
+func (g *ghCLI) mergePR(dir, slug, head string, auto bool, strategy string) error {
+	args := append([]string{"pr", "merge", head}, prRepoArgs(slug)...)
 	if auto {
 		args = append(args, "--auto")
 	}
@@ -315,8 +323,8 @@ func (g *ghCLI) mergePR(dir, head string, auto bool, strategy string) error {
 	return nil
 }
 
-func (g *ghCLI) prNumber(dir, head string) (int, error) {
-	out, err := g.runFn(dir, "pr", "view", head, "--json", "number", "-q", ".number")
+func (g *ghCLI) prNumber(dir, slug, head string) (int, error) {
+	out, err := g.runFn(dir, append(append([]string{"pr", "view", head}, prRepoArgs(slug)...), "--json", "number", "-q", ".number")...)
 	if err != nil {
 		return 0, err
 	}
@@ -1399,7 +1407,7 @@ func landByRules(repo, def string, d landDeps, opts landPushOpts) landResult {
 		res.Lines = []string{summaryRed(repo, pushOut)}
 		return res
 	}
-	url, err := d.gh.createPR(repo, br, subj)
+	url, err := d.gh.createPR(repo, slug, br, subj)
 	if err != nil {
 		dropSettingsOnHint(d.gh, slug, err.Error())
 		res.Kind = landRed
@@ -1413,14 +1421,14 @@ func landByRules(repo, def string, d landDeps, opts landPushOpts) landResult {
 	}
 	// Plain merge first: with no required checks GitHub treats the PR as
 	// mergeable now, so --auto only warns and queues nothing.
-	if err := d.gh.mergePR(repo, br, false, strategy); err != nil {
+	if err := d.gh.mergePR(repo, slug, br, false, strategy); err != nil {
 		dropSettingsOnHint(d.gh, slug, err.Error())
 	}
 	// strategy is empty for a merge queue, so the queued request names no merge method.
-	if err := d.gh.mergePR(repo, br, true, strategy); err != nil {
+	if err := d.gh.mergePR(repo, slug, br, true, strategy); err != nil {
 		dropSettingsOnHint(d.gh, slug, err.Error())
 	}
-	num, _ := d.gh.prNumber(repo, br)
+	num, _ := d.gh.prNumber(repo, slug, br)
 	res.PRNumber = num
 	queued := ""
 	if owner, name, ok := splitSlug(slug); ok && num > 0 {
