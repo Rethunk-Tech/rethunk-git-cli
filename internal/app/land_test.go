@@ -449,6 +449,23 @@ func TestLandPRViaRules_FailedPushRemovesBranch(t *testing.T) {
 	}
 }
 
+func TestLandBranchRulesFollowUpstreamPushURL(t *testing.T) {
+	t.Parallel()
+	dir, bare := repoWithOrigin(t)
+	gitOut(t, dir, "remote", "add", "up", bare)
+	gitOut(t, dir, "remote", "set-url", "--push", "up", "git@github.com:acme/pushed.git")
+	gitOut(t, dir, "config", "branch.main.remote", "up")
+	gitOut(t, dir, "remote", "set-url", "origin", "git@github.com:acme/other.git")
+	featWorktree(t, dir)
+	d, _, _ := landDepsOut(t)
+	d.gh = &fakeGH{}
+	runLandWith(t.Context(), dir, []string{"--branch", "feat", "--push"}, d)
+	gh := d.gh.(*fakeGH)
+	if len(gh.ruleSlugs) == 0 || gh.ruleSlugs[0] != "acme/pushed" {
+		t.Errorf("rules looked up for %v; want acme/pushed", gh.ruleSlugs)
+	}
+}
+
 func TestLandHelp(t *testing.T) {
 	t.Parallel()
 	var stdout, stderr strings.Builder
@@ -1729,9 +1746,11 @@ type fakeGH struct {
 	prErr    error
 	// onRules and onCreate run mid-land, where a concurrent session could commit.
 	onRules, onCreate func()
+	ruleSlugs         []string
 }
 
-func (f *fakeGH) branchRuleTypes(string, string) ([]string, error) {
+func (f *fakeGH) branchRuleTypes(slug, _ string) ([]string, error) {
+	f.ruleSlugs = append(f.ruleSlugs, slug)
 	if f.onRules != nil {
 		f.onRules()
 	}

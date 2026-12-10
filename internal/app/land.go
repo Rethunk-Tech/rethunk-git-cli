@@ -1396,8 +1396,11 @@ func landByRules(repo, def string, d landDeps, opts landPushOpts) landResult {
 	if remote == "" {
 		remote = "origin"
 	}
-	origin := gitLine(repo, d, "config", "--get", "remote."+remote+".url")
-	slug := slugFromOrigin(origin)
+	// The push URL is where the push goes, so rules and PRs follow it when it names a GitHub repo.
+	slug := slugFromOrigin(gitLine(repo, d, "remote", "get-url", "--push", remote))
+	if slug == "" {
+		slug = slugFromOrigin(gitLine(repo, d, "config", "--get", "remote."+remote+".url"))
+	}
 	res.Slug = slug
 	opts.slug = slug
 	var rules []string
@@ -1591,6 +1594,7 @@ func prepareLandBranch(repoArg, branch, chainBase string, noPush bool, d landDep
 	if dirty && !noPush {
 		base = upstreamRemote(repo, def, d) + "/" + def
 		prep.opts = landPushOpts{
+			remote:   upstreamRemote(repo, def, d),
 			pushDir:  wt,
 			pushTo:   def,
 			prRef:    branch,
@@ -1599,7 +1603,7 @@ func prepareLandBranch(repoArg, branch, chainBase string, noPush bool, d landDep
 	}
 	if !dirty && !noPush {
 		// Gate and push from the one worktree so a pre-push hook's gate sees the root already gated.
-		prep.opts = landPushOpts{pushDir: wt, pushTo: def}
+		prep.opts = landPushOpts{remote: upstreamRemote(repo, def, d), pushDir: wt, pushTo: def}
 	}
 	prep.opts.afterGate = true
 	if dirty := dirtyTracked(wt, d); dirty {
