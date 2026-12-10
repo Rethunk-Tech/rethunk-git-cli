@@ -343,6 +343,16 @@ func (p *Plan) planPathspec(ctx context.Context, repo *gitx.Repo, root string, t
 		if berr != nil {
 			return berr
 		}
+		// An unmerged path has nothing to count against HEAD once resolved
+		// to it, yet git add still collapses it to stage 0.
+		unmerged, uerr := repo.IsUnmerged(ctx, t.Pathspec)
+		if uerr != nil {
+			return uerr
+		}
+		if unmerged {
+			p.Results = append(p.Results, TargetResult{Target: t, Outcome: Staged, Path: t.Pathspec})
+			return nil
+		}
 		if _, serr := os.Lstat(filepath.Join(root, t.Pathspec)); serr == nil && !skip && !assume {
 			if literal {
 				p.pathspecs = p.pathspecs[:len(p.pathspecs)-1]

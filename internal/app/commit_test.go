@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -548,6 +549,43 @@ func TestCommit_MissingPathspecStaysGitAddsRefusal(t *testing.T) {
 	_, stderr, code := runApp(t, "-C", dir, "commit", "-m", "chore: x", "--", "nosuch")
 	if code != exitcode.GitFailure || !strings.Contains(stderr, "nosuch") {
 		t.Errorf("code = %v stderr = %q; want GitFailure naming nosuch", code, stderr)
+	}
+}
+
+func TestCommit_StageOnlyResolvesUnmergedPathMatchingHEAD(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	dir, _ := gittest.RepoWithFile(ctx, t, "f", "a\n", "chore: base")
+	base := strings.TrimSpace(gittest.Git(ctx, t, dir, "rev-parse", "HEAD"))
+
+	gittest.Git(ctx, t, dir, "checkout", "-b", "upstream")
+	gittest.Write(t, dir, "f", "a\nb\n")
+	gittest.Commit(ctx, t, dir, "chore: upstream")
+
+	gittest.Git(ctx, t, dir, "checkout", "-b", "topic", base)
+	gittest.Write(t, dir, "f", "a\nB\n")
+	gittest.Commit(ctx, t, dir, "chore: topic")
+
+	gittest.Git(ctx, t, dir, "checkout", "upstream")
+	cmd := exec.CommandContext(ctx, "git", "-C", dir, "merge", "topic") //nolint:gosec // fixed test arguments; the conflict is by design
+	if err := cmd.Run(); err == nil {
+		t.Fatal("git merge topic succeeded; want an unmerged path")
+	}
+	gittest.Write(t, dir, "f", "a\nb\n")
+	if got := gittest.Git(ctx, t, dir, "ls-files", "-u", "--", "f"); got == "" {
+		t.Fatal("git ls-files -u f is empty; want conflict stages before rgit")
+	}
+
+	var stdout, stderr strings.Builder
+	code := runCommit(ctx, dir, []string{"--stage-only", "f"}, &stdout, &stderr)
+	if code != exitcode.Success {
+		t.Fatalf("runCommit --stage-only f = %v; stderr: %s", code, stderr.String())
+	}
+	if got := gittest.Git(ctx, t, dir, "ls-files", "-u", "--", "f"); got != "" {
+		t.Errorf("git ls-files -u f = %q; want resolved index", got)
+	}
+	if got := gittest.Git(ctx, t, dir, "show", ":f"); got != "a\nb\n" {
+		t.Errorf("git show :f = %q; want the resolved worktree content", got)
 	}
 }
 
