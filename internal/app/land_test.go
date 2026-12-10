@@ -3922,6 +3922,52 @@ func TestReleaseRefusesDirtyWrongBranchBehindAndNoUpstream(t *testing.T) {
 	}
 }
 
+func TestReleaseRedGateAndPRRouteDoNotTag(t *testing.T) {
+	t.Parallel()
+	t.Run("red-gate", func(t *testing.T) {
+		t.Parallel()
+		dir, bare := repoWithOrigin(t)
+		seedReleasable(t, dir)
+		origin := strings.TrimSpace(gitOut(t, bare, "rev-parse", "main"))
+		d, stdout, stderr := releaseDeps(t)
+		d.gate = func(string, bool) (string, error) {
+			return "", errors.New("gate red")
+		}
+		if code := runReleaseWith(t.Context(), dir, []string{"v1.3.0"}, d); code != exitcode.LandRed {
+			t.Fatalf("code = %v stdout=%q stderr=%q", code, stdout, stderr)
+		}
+		if got := strings.TrimSpace(gitOut(t, bare, "rev-parse", "main")); got != origin {
+			t.Errorf("origin moved %s -> %s", origin, got)
+		}
+		if got := strings.TrimSpace(gitOut(t, dir, "tag", "-l", "v1.3.0")); got != "" {
+			t.Errorf("local tag %q; want none", got)
+		}
+		if got := strings.TrimSpace(gitOut(t, bare, "tag", "-l", "v1.3.0")); got != "" {
+			t.Errorf("remote tag %q; want none", got)
+		}
+	})
+	t.Run("pr-route", func(t *testing.T) {
+		t.Parallel()
+		dir, bare := repoWithOrigin(t)
+		seedReleasable(t, dir)
+		d, _ := prRouteDeps(t, dir, bare)
+		var stdout, stderr strings.Builder
+		d.stdout, d.stderr = &stdout, &stderr
+		if code := runReleaseWith(t.Context(), dir, []string{"v1.3.0"}, d); code != exitcode.LandSkipped {
+			t.Fatalf("code = %v stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		}
+		if !strings.Contains(stderr.String(), "not pushed directly") {
+			t.Errorf("stderr = %q", stderr.String())
+		}
+		if got := strings.TrimSpace(gitOut(t, dir, "tag", "-l", "v1.3.0")); got != "" {
+			t.Errorf("local tag %q; want none", got)
+		}
+		if got := strings.TrimSpace(gitOut(t, bare, "tag", "-l", "v1.3.0")); got != "" {
+			t.Errorf("remote tag %q; want none", got)
+		}
+	})
+}
+
 func TestReleaseRefusesWhenNothingToBump(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
