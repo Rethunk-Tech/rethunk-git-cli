@@ -40,19 +40,13 @@ func TestRun_LogHelpAndUsage(t *testing.T) {
 	})
 }
 
+func TestRun_LogAnchorResolutionRefusals(t *testing.T) {
+	assertAnchorResolutionRefusals(t, "log", logHelp)
+}
+
 func TestRun_LogHelpEquality(t *testing.T) {
 	t.Parallel()
 	cwd := t.TempDir()
-
-	for _, flag := range []string{"--help", "-h"} {
-		t.Run(flag, func(t *testing.T) {
-			t.Parallel()
-			stdout, stderr, code := runApp(t, "-C", cwd, "log", flag)
-			qt.Assert(t, qt.Equals(code, exitcode.Success))
-			qt.Assert(t, qt.Equals(stdout, logHelp))
-			qt.Assert(t, qt.Equals(stderr, ""))
-		})
-	}
 
 	for _, flag := range []string{"--help", "-h"} {
 		t.Run("path-scoped "+flag, func(t *testing.T) {
@@ -63,34 +57,6 @@ func TestRun_LogHelpEquality(t *testing.T) {
 			qt.Assert(t, qt.Equals(stderr, ""))
 		})
 	}
-}
-
-// TestRun_LogUnresolvableAnchor pins the same exit-3 refusal blame.go
-// already gives an anchor absent from the resolved source -- here, HEAD's
-// blob rather than the worktree file, since history is a question about
-// what has already been committed.
-func TestRun_LogUnresolvableAnchor(t *testing.T) {
-	t.Parallel()
-	cwd := tempRepo(t)
-
-	stdout, stderr, code := runApp(t, "-C", cwd, "log", "a.go:NoSuchFunc")
-	qt.Assert(t, qt.Equals(code, exitcode.AnchorUnresolvable))
-	qt.Assert(t, qt.Equals(stdout, ""))
-	qt.Assert(t, qt.StringContains(stderr, `"a.go:NoSuchFunc"`))
-}
-
-// TestRun_LogAmbiguousAnchor mirrors blame's own case: a bare name matching
-// two container-qualified members is exit 4, not a silent pick of either.
-func TestRun_LogAmbiguousAnchor(t *testing.T) {
-	t.Parallel()
-	dir := tempRepo(t)
-	writeAppFile(t, dir, "b.go", "package a\n\ntype X struct{}\n\nfunc (x X) Get() int { return 1 }\n\n"+
-		"type Y struct{}\n\nfunc (y Y) Get() int { return 2 }\n")
-	gittest.Commit(t.Context(), t, dir, "chore: two Gets")
-
-	_, stderr, code := runApp(t, "-C", dir, "log", "b.go:Get")
-	qt.Assert(t, qt.Equals(code, exitcode.AnchorAmbiguous))
-	qt.Assert(t, qt.StringContains(stderr, "ambiguous"))
 }
 
 // TestRun_LogOrdinalAnchorWarns mirrors blame's own case: log resolves

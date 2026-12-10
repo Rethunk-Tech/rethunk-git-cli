@@ -86,54 +86,54 @@ func assertAnchorUsageRefusals(t *testing.T, cmd string, singleAnchor, refuseBar
 	})
 }
 
+// assertAnchorResolutionRefusals is the shared exit-3 / exit-4 / help-text
+// matrix for blame and log: an unresolvable name, a bare name that matches
+// two members, and --help/-h printing the command's own help verbatim.
+func assertAnchorResolutionRefusals(t *testing.T, cmd, help string) {
+	t.Helper()
+
+	t.Run("help equality", func(t *testing.T) {
+		t.Parallel()
+		cwd := t.TempDir()
+		for _, flag := range []string{"--help", "-h"} {
+			t.Run(flag, func(t *testing.T) {
+				t.Parallel()
+				stdout, stderr, code := runApp(t, "-C", cwd, cmd, flag)
+				qt.Assert(t, qt.Equals(code, exitcode.Success))
+				qt.Assert(t, qt.Equals(stdout, help))
+				qt.Assert(t, qt.Equals(stderr, ""))
+			})
+		}
+	})
+
+	t.Run("unresolvable", func(t *testing.T) {
+		t.Parallel()
+		cwd := tempRepo(t)
+		stdout, stderr, code := runApp(t, "-C", cwd, cmd, "a.go:NoSuchFunc")
+		qt.Assert(t, qt.Equals(code, exitcode.AnchorUnresolvable))
+		qt.Assert(t, qt.Equals(stdout, ""))
+		qt.Assert(t, qt.StringContains(stderr, `"a.go:NoSuchFunc"`))
+	})
+
+	t.Run("ambiguous", func(t *testing.T) {
+		t.Parallel()
+		dir := tempRepo(t)
+		writeAppFile(t, dir, "b.go", "package a\n\ntype X struct{}\n\nfunc (x X) Get() int { return 1 }\n\n"+
+			"type Y struct{}\n\nfunc (y Y) Get() int { return 2 }\n")
+		gittest.Commit(t.Context(), t, dir, "chore: two Gets")
+
+		_, stderr, code := runApp(t, "-C", dir, cmd, "b.go:Get")
+		qt.Assert(t, qt.Equals(code, exitcode.AnchorAmbiguous))
+		qt.Assert(t, qt.StringContains(stderr, "ambiguous"))
+	})
+}
+
 func TestRun_BlameHelpAndUsage(t *testing.T) {
 	assertAnchorUsageRefusals(t, "blame", true, true)
 }
 
-func TestRun_BlameHelpEquality(t *testing.T) {
-	t.Parallel()
-	cwd := t.TempDir()
-
-	for _, flag := range []string{"--help", "-h"} {
-		t.Run(flag, func(t *testing.T) {
-			t.Parallel()
-			stdout, stderr, code := runApp(t, "-C", cwd, "blame", flag)
-			qt.Assert(t, qt.Equals(code, exitcode.Success))
-			qt.Assert(t, qt.Equals(stdout, blameHelp))
-			qt.Assert(t, qt.Equals(stderr, ""))
-		})
-	}
-}
-
-// TestRun_BlameUnresolvableAnchorNeverWidensToWholeFile pins the guardrail
-// docs/USAGE.md § Blame states in full: an anchor that does not resolve is
-// exit 3, never a silently widened whole-file blame. Asserting stdout is
-// empty is the point of the test, not just the exit code -- a whole-file
-// fallback would still exit non-zero-adjacent but would leak the file's
-// blame anyway.
-func TestRun_BlameUnresolvableAnchorNeverWidensToWholeFile(t *testing.T) {
-	t.Parallel()
-	cwd := tempRepo(t)
-
-	stdout, stderr, code := runApp(t, "-C", cwd, "blame", "a.go:NoSuchFunc")
-	qt.Assert(t, qt.Equals(code, exitcode.AnchorUnresolvable))
-	qt.Assert(t, qt.Equals(stdout, ""))
-	qt.Assert(t, qt.StringContains(stderr, `"a.go:NoSuchFunc"`))
-}
-
-// TestRun_BlameAmbiguousAnchor pins exit 4 through the same ResolveError
-// path the unresolvable case uses, for a bare name that names two
-// container-qualified members.
-func TestRun_BlameAmbiguousAnchor(t *testing.T) {
-	t.Parallel()
-	dir := tempRepo(t)
-	writeAppFile(t, dir, "b.go", "package a\n\ntype X struct{}\n\nfunc (x X) Get() int { return 1 }\n\n"+
-		"type Y struct{}\n\nfunc (y Y) Get() int { return 2 }\n")
-	gittest.Commit(t.Context(), t, dir, "chore: two Gets")
-
-	_, stderr, code := runApp(t, "-C", dir, "blame", "b.go:Get")
-	qt.Assert(t, qt.Equals(code, exitcode.AnchorAmbiguous))
-	qt.Assert(t, qt.StringContains(stderr, "ambiguous"))
+func TestRun_BlameAnchorResolutionRefusals(t *testing.T) {
+	assertAnchorResolutionRefusals(t, "blame", blameHelp)
 }
 
 // TestRun_BlameUnsupportedLanguage pins exit 9 for a file with no grammar
