@@ -18,6 +18,7 @@ import (
 	"syscall"
 
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/app"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/exitcode"
 )
 
 // version is overridden at build time:
@@ -46,13 +47,10 @@ func main() {
 	stop() // not deferred: os.Exit would skip it
 	cancel()
 	if pipe.broken.Load() {
-		os.Exit(exitSIGPIPE)
+		os.Exit(int(exitcode.BrokenPipe))
 	}
 	os.Exit(int(code))
 }
-
-// exitSIGPIPE is 128+SIGPIPE, what a shell reports for a reader that went away.
-const exitSIGPIPE = 141
 
 // pipeState records that stdout or stderr hit EPIPE and cancels the run.
 type pipeState struct {

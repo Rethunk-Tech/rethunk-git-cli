@@ -24,6 +24,7 @@ Authoritative exit codes and machine-readable output. Flags:
 | 128 | Fatal git / system failure (hook rejection, GPG, `-C` unenterable). `land --branch` setup: not a git repo, no default branch, worktree add failed; later: cache or log write failed, fast-forward refused without overlap, HEAD not at the branch tip afterwards |
 | 129 | Invalid usage. `land --branch` setup: not the main checkout, branch missing or the default branch, main checkout on another branch |
 | 130 | `land` stopped by SIGINT or SIGTERM; the line names the step (gate, git, or gh) |
+| 141 | Broken pipe: stdout or stderr hit EPIPE (128+SIGPIPE) |
 
 128 and 129 follow git. `diff`'s 1 is git's `--exit-code` convention and is not
 a named constant — it depends on a flag. Bindings: `internal/exitcode`.

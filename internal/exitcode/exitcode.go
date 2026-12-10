@@ -82,4 +82,7 @@ const (
 
 	// Interrupted is land's SIGINT/SIGTERM; the step itself did not fail.
 	Interrupted Code = 130
+
+	// BrokenPipe is 128+SIGPIPE: stdout or stderr hit EPIPE.
+	BrokenPipe Code = 141
 )

@@ -36,6 +36,7 @@ Notable changes to `rgit`. The format follows
 - `rgit find DIR` and `rgit symbols` with an absolute path accept a working directory reached through a symlink instead of treating the path as escaping the repository.
 - `rgit symbols`, `find`, `show`, `blame`, and `log` no longer follow a tracked symlink to advertise the target's declarations; `diff` still classifies each side (worktree, index, revision) on its own.
 - `make build` (and cross / completions-man) ignore a `git describe` tag that is not a safe version spelling, so it cannot inject shell into `-ldflags`.
+- `rgit` documents exit 141 (broken pipe) in the exit table and binds it as `exitcode.BrokenPipe`.
 - `rgit commit FILE:SYMBOL` on an unborn branch with `core.fileMode=false` (exFAT/NTFS/WSL) no longer fails looking up `HEAD`.
 - `rgit commit` stages a new file as `100644` when `core.fileMode=false`, matching `git add`.
 - `rgit commit FILE:SYMBOL` on a new CRLF file keeps the worktree's trailing `\r\n` instead of appending a bare LF.
