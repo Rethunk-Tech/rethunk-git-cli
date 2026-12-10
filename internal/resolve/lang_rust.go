@@ -124,7 +124,12 @@ func (r *rustLanguage) Declarations(src []byte, root *ts.Node) []Declaration {
 // into -- a function declared inside another is not addressable in any
 // language here.
 func rustDeclarations(src []byte, node *ts.Node, container string) []Declaration {
-	var out []Declaration
+	return rustDeclarationsInto(nil, src, node, container)
+}
+
+// rustDeclarationsInto appends to out so nested modules share one slice:
+// returning each level's slice to its parent copied it once per depth.
+func rustDeclarationsInto(out []Declaration, src []byte, node *ts.Node, container string) []Declaration {
 	for _, child := range namedChildren(node) {
 		item := child
 		kind := item.Kind()
@@ -158,7 +163,7 @@ func rustDeclarations(src []byte, node *ts.Node, container string) []Declaration
 			out = append(out, rustMembers(src, &item, bare)...)
 		case "mod_item":
 			if body := rustBody(&item); body != nil {
-				out = append(out, rustDeclarations(src, body, bare)...)
+				out = rustDeclarationsInto(out, src, body, bare)
 			}
 		}
 	}

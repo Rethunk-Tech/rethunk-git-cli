@@ -25,6 +25,7 @@ Notable changes to `rgit`. The format follows
 
 ### Fixed
 
+- Deeply nested Rust `mod` blocks resolve in linear time (10000 levels: 1.3s to 0.08s).
 - `rgit commit --file PATH` works when a global Git pathspec environment variable is set.
 - Cancelling an LSP handshake no longer stops or unlinks the shared daemon.
 - `rgit land` no longer mistakes a git stderr warning (an unreadable excludes file) for dirty or untracked files.

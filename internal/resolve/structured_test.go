@@ -147,6 +147,25 @@ func TestResolve_DeepCSSLinear(t *testing.T) {
 	}
 }
 
+func TestResolve_DeepRustModLinear(t *testing.T) {
+	const depth = 10000
+	lang, ok := ForExtension(".rs")
+	if !ok {
+		t.Fatal(".rs is not registered")
+	}
+	start := time.Now()
+	order, err := DeclOrder(lang, []byte(strings.Repeat("mod a {\n", depth)+strings.Repeat("}\n", depth)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(order) != depth {
+		t.Fatalf("got %d declarations, want %d", len(order), depth)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("nested Rust mods took %s, want linear time", elapsed)
+	}
+}
+
 func TestOpenContext_CancelledReturnsCtxErr(t *testing.T) {
 	lang, ok := ForExtension(".json")
 	if !ok {
