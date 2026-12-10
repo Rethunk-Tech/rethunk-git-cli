@@ -638,15 +638,6 @@ func installArgs(sql bool, ver string) []string {
 // into place -- so a failed build never leaves a truncated rgit at the
 // destination. GOBIN is set explicitly so -prefix reaches the same
 // mechanism rather than a hand-rolled copy beside it.
-//
-// No test seam past installArgs: a real invocation compiles this repo's own
-// cgo-linked binary, multiple seconds even from a warm cache -- far over
-// this package's test budget, and every e2e case elsewhere in this repo
-// already proves `go build ./cmd/rgit` itself works. What would catch drift
-// specifically in the CGO_CFLAGS cache-busting below: touch a file under
-// sqlPkgDir/csrc, rebuild with -tags rgit_sql, and confirm the change is
-// reflected rather than silently served from a stale cached object -- the
-// exact regression sqlCSRCContentHash (tested) exists to prevent.
 func runInstall(repoRoot string, sql bool, sqlPkgDir, ver, prefix string) error {
 	cmd := exec.CommandContext(context.Background(), "go", installArgs(sql, ver)...) //nolint:gosec // installer-owned go flags and repository-derived version are passed without a shell
 	cmd.Dir = repoRoot

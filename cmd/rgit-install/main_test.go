@@ -44,10 +44,9 @@ func TestMain(m *testing.M) {
 // internal/gittest), so calling them for real in a test is the real
 // dependency, not a double, and stays fast because both commands are cheap.
 //
-// The exceptions -- runSQLGeneration, downloadSQLGrammarModule, and
-// runInstall's actual `go install` -- need the network or a multi-second real
-// compile; each carries its own doc comment saying what would catch drift
-// there instead of a test.
+// The exceptions -- runSQLGeneration and downloadSQLGrammarModule -- need
+// the network; each carries its own doc comment saying what would catch
+// drift there instead of a test. runInstall is asserted against a stub go.
 
 func TestLdflags(t *testing.T) {
 	t.Parallel()
@@ -320,6 +319,52 @@ func TestGenerateOnlyExitsNonZeroWhenSQLSkipped(t *testing.T) {
 		t.Fatalf("generate-only exited 0 without SQL:\n%s", out)
 	}
 	qt.Assert(t, qt.StringContains(string(out), "SQL parser was not generated"))
+}
+
+func TestRunInstallWiresGo(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "go.log")
+	stub := filepath.Join(dir, "go")
+	script := "#!/bin/sh\n" +
+		"if [ \"$1\" = env ]; then\n" +
+		"  if [ \"$2\" = CGO_CFLAGS ]; then echo \"-O2 -g\"; fi\n" +
+		"  exit 0\n" +
+		"fi\n" +
+		"{\n" +
+		"  echo \"GOBIN=$GOBIN\"\n" +
+		"  echo \"CGO_CFLAGS=$CGO_CFLAGS\"\n" +
+		"  printf 'ARG %s\\n' \"$@\"\n" +
+		"} > \"$RGIT_INSTALL_GO_LOG\"\n" +
+		"exit \"${RGIT_INSTALL_GO_EXIT:-0}\"\n"
+	qt.Assert(t, qt.IsNil(os.WriteFile(stub, []byte(script), 0o755)))
+
+	sqlPkg := filepath.Join(dir, "sqlpkg")
+	qt.Assert(t, qt.IsNil(os.MkdirAll(filepath.Join(sqlPkg, "csrc"), 0o755)))
+	qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(sqlPkg, "csrc", "parser.c"), []byte("int x;\n"), 0o644)))
+	hash, err := sqlCSRCContentHash(sqlPkg)
+	qt.Assert(t, qt.IsNil(err))
+
+	origPath := os.Getenv("PATH")
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+origPath)
+	t.Setenv("RGIT_INSTALL_GO_LOG", logPath)
+	prefix := filepath.Join(dir, "bin")
+
+	qt.Assert(t, qt.IsNil(runInstall(dir, true, sqlPkg, "v1.2.3", prefix)))
+	logged, err := os.ReadFile(logPath)
+	qt.Assert(t, qt.IsNil(err))
+	got := string(logged)
+	qt.Assert(t, qt.StringContains(got, "GOBIN="+prefix))
+	qt.Assert(t, qt.StringContains(got, "CGO_CFLAGS=-O2 -g -DRGIT_SQL_CSRC_HASH="+hash))
+	qt.Assert(t, qt.StringContains(got, "ARG install"))
+	qt.Assert(t, qt.StringContains(got, "ARG -ldflags"))
+	qt.Assert(t, qt.StringContains(got, "ARG -s -w -X main.version=v1.2.3"))
+	qt.Assert(t, qt.StringContains(got, "ARG -tags"))
+	qt.Assert(t, qt.StringContains(got, "ARG rgit_sql"))
+	qt.Assert(t, qt.StringContains(got, "ARG ./cmd/rgit"))
+
+	t.Setenv("RGIT_INSTALL_GO_EXIT", "1")
+	err = runInstall(dir, false, sqlPkg, "v1.2.3", prefix)
+	qt.Assert(t, qt.ErrorMatches(err, `go install:.*`))
 }
 
 func TestInstallArgs(t *testing.T) {
