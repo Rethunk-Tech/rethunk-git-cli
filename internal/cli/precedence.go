@@ -205,6 +205,28 @@ func PrefixPath(prefix, path string) string {
 	return filepath.Join(prefix, path)
 }
 
+// RootRelative maps a caller path onto root. An absolute path is taken
+// relative to the real (symlink-resolved) root; one outside root is the
+// same escape PrefixPath plus checkPathEscape would refuse for a climb.
+func RootRelative(root, prefix, path string) (string, error) {
+	if !filepath.IsAbs(path) {
+		return PrefixPath(prefix, path), nil
+	}
+	evalRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		evalRoot = root
+	}
+	evalPath := path
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		evalPath = resolved
+	}
+	rel, err := filepath.Rel(evalRoot, evalPath)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("path %q escapes the repository root", path)
+	}
+	return rel, nil
+}
+
 // GitPathChecker answers rule 4 and rule 5's "exists in the worktree, index, or
 // at HEAD" test: worktree existence via the filesystem, index existence via
 // gitx, and HEAD existence via gitx. Prefix is the current directory relative
@@ -224,7 +246,10 @@ type GitPathChecker struct {
 }
 
 func (c *GitPathChecker) ExistsInWorktreeOrHEAD(ctx context.Context, path string) (bool, error) {
-	rel := PrefixPath(c.Prefix, path)
+	rel, err := RootRelative(c.Root, c.Prefix, path)
+	if err != nil {
+		return false, err
+	}
 	if _, err := os.Lstat(filepath.Join(c.Root, rel)); err == nil {
 		return true, nil
 	} else if !os.IsNotExist(err) {

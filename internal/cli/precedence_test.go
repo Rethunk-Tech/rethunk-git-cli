@@ -255,6 +255,39 @@ func TestGitPathChecker_IgnoreCaseIndexOnlyPathExists(t *testing.T) {
 // TestPrefixPath covers the subdirectory rule docs/USAGE.md calls out as
 // git's own: a path is relative to where you stand, except for the magic
 // git already defines as root-relative.
+func TestRootRelativeAbsPath(t *testing.T) {
+	t.Parallel()
+	checker, _, ctx := newClassifyRepo(t)
+	abs := filepath.Join(checker.Root, "a.go")
+	exists, err := checker.ExistsInWorktreeOrHEAD(ctx, abs)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.IsTrue(exists))
+
+	outside := filepath.Join(filepath.Dir(checker.Root), "outside.go")
+	if err := os.WriteFile(outside, []byte("package o\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = checker.ExistsInWorktreeOrHEAD(ctx, outside)
+	qt.Assert(t, qt.ErrorMatches(err, `path ".*" escapes the repository root`))
+}
+
+func TestRootRelativeSymlinkedRoot(t *testing.T) {
+	t.Parallel()
+	real, repo := gittest.New(t.Context(), t)
+	gittest.Write(t, real, "a.go", "package a\n")
+	gittest.Commit(t.Context(), t, real, "chore: a")
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	checker := &GitPathChecker{Root: link, Repo: repo}
+	for _, abs := range []string{filepath.Join(link, "a.go"), filepath.Join(real, "a.go")} {
+		exists, err := checker.ExistsInWorktreeOrHEAD(t.Context(), abs)
+		qt.Assert(t, qt.IsNil(err), qt.Commentf("%s", abs))
+		qt.Assert(t, qt.IsTrue(exists), qt.Commentf("%s", abs))
+	}
+}
+
 func TestPrefixPath(t *testing.T) {
 	t.Parallel()
 

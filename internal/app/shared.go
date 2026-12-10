@@ -82,7 +82,10 @@ func checkPathEscape(root, path string) error {
 // of path safety rgit owns rather than delegating to git cannot end up
 // applied on one command and skipped on another.
 func repoPath(root, prefix, path string) (string, error) {
-	p := cli.PrefixPath(prefix, path)
+	p, err := cli.RootRelative(root, prefix, path)
+	if err != nil {
+		return "", err
+	}
 	if err := checkPathEscape(root, p); err != nil {
 		return "", err
 	}

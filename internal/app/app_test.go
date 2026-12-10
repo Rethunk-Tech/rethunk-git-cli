@@ -506,6 +506,26 @@ func TestRun_CommitWarnsOnNonConventionalMessage(t *testing.T) {
 // for a different reason and with a different message. --file skips
 // classification entirely and goes straight to it; the positional case
 // needs a file that genuinely exists above the root to get that far.
+func TestRun_AbsoluteWorktreePathIsAccepted(t *testing.T) {
+	t.Parallel()
+	dir := tempRepo(t)
+	writeAppFile(t, dir, "sub/a.go", "package a\n\nfunc A() int {\n\treturn 1\n}\n")
+	gittest.Commit(t.Context(), t, dir, "chore: sub")
+	writeAppFile(t, dir, "sub/a.go", "package a\n\nfunc A() int {\n\treturn 2\n}\n")
+	abs := filepath.Join(dir, "sub", "a.go")
+
+	_, stderr, code := runApp(t, "-C", dir, "commit", "--dry-run", "-m", "chore: x", abs)
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	_, stderr, code = runApp(t, "-C", dir, "diff", abs)
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	_, stderr, code = runApp(t, "-C", dir, "diff", abs+":A")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	_, stderr, code = runApp(t, "-C", filepath.Join(dir, "sub"), "commit", "--dry-run", "-m", "chore: x", abs)
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	_, stderr, code = runApp(t, "-C", dir, "log", abs+":A")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+}
+
 func TestRun_PathEscapeIsRefused(t *testing.T) {
 	t.Parallel()
 	dir := tempRepo(t)
