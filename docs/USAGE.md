@@ -407,20 +407,25 @@ deleted branch feat
 Runs each repo's full gate (`gate` in the repo directory) on HEAD, then pushes
 its ahead commits on the default branch: a direct push when
 branch rules allow it, otherwise a timestamped `land/` branch, PR, and
-merge or merge-queue request. If the `gh` rules lookup fails, the last successful lookup (cached in `~/.cache/rgit/github-settings.json`) is used, with a warning. Dirty or off-default repos are skipped (exit 14); untracked, non-ignored files make the repo red, since the gate would run with them; a repo with nothing to push is skipped with exit 0.
-Before anything else, each repo on a clean default branch that is behind its
-remote and not ahead is fast-forwarded and `make install`ed, printing
-`DIR: caught up to SHA`, plus `(merged PR #N)` when a new commit subject
-carries `#N` (a rebase-merged PR has none); a diverged or dirty branch is
-left alone. A default branch that is both ahead and behind is rebased onto its
-upstream before the gate; a conflicting rebase is aborted and the repo skipped
-(exit 14).
-bosun watches each open PR (nomad-hud records the PR line). `--install` runs `make install`
-from each directly pushed, clean HEAD after every repo in the run has
-been pushed. A merged or queued PR is not installed. No Makefile, or a
-Makefile with no `install` target: one skip line naming the reason.
-Success: `DIR: installed <describe>`. Install failure: the failing tail,
-exit 5.
+merge or merge-queue request.
+
+- **Rules lookup:** if the `gh` lookup fails, the last successful one (cached in `~/.cache/rgit/github-settings.json`) is used, with a warning.
+- **Skips:** dirty or off-default repos are skipped (exit 14); untracked, non-ignored files make the repo red, since the gate would run with them; a repo with nothing to push is skipped with exit 0.
+- **Catch-up:** before anything else, each repo on a clean default branch that is behind its
+  remote and not ahead is fast-forwarded and `make install`ed, printing
+  `DIR: caught up to SHA`, plus `(merged PR #N)` when a new commit subject
+  carries `#N` (a rebase-merged PR has none); a diverged or dirty branch is
+  left alone.
+- **Diverged:** a default branch that is both ahead and behind is rebased onto its
+  upstream before the gate; a conflicting rebase is aborted and the repo skipped
+  (exit 14).
+- **PRs:** bosun watches each open PR (nomad-hud records the PR line).
+- **`--install`:** runs `make install`
+  from each directly pushed, clean HEAD after every repo in the run has
+  been pushed. A merged or queued PR is not installed. No Makefile, or a
+  Makefile with no `install` target: one skip line naming the reason.
+  Success: `DIR: installed <describe>`. Install failure: the failing tail,
+  exit 5.
 
 A push rejected because origin moved is never rebased and retried: land
 exits 1 with `DIR: error: origin moved; nothing pushed, re-run` on stderr (`origin moved
@@ -449,21 +454,25 @@ run repo's unpushed commit by SHA runs after that repo, and is skipped if that r
 
 `--branch BR` lands local branch BR onto the default branch in one repo
 (`--repos DIR` or the current directory). The repo must be the main
-checkout. By default it does the rebase, gate, and local fast-forward,
-then stops: no push, `land/` branch, or PR;
-`--install` still runs `make install`. Last stdout line:
-`<repo> <branch> <sha> <gate log> local`. It rebases onto the local
-default branch whether or not the checkout is dirty, so unpushed
-default-branch commits stay in the base, and it fast-forwards a dirty
-checkout when the dirty files are not ones the branch changes.
-`--push` instead takes the push route (direct, PR, or queue); the last
-line ends `<direct|PR|queue>`. Repeat `--branch` to land several locally behind
-one gate: each is rebased in the order given onto the one before, the gate runs
-once on the last (which holds them all), and a rebase conflict (exit 2, the
-branch named) or red gate (exit 3, naming the last branch) merges nothing; on
-green each branch's worktree and branch go, one summary line per branch. Not
-with `--push`. Without `--branch`, `--push` is usage
-(`--push needs --branch`).
+checkout.
+
+- **Default:** the rebase, gate, and local fast-forward,
+  then stop: no push, `land/` branch, or PR;
+  `--install` still runs `make install`. Last stdout line:
+  `<repo> <branch> <sha> <gate log> local`.
+- **Dirty checkout:** it rebases onto the local
+  default branch whether or not the checkout is dirty, so unpushed
+  default-branch commits stay in the base, and it fast-forwards a dirty
+  checkout when the dirty files are not ones the branch changes.
+- **`--push`:** takes the push route instead (direct, PR, or queue); the last
+  line ends `<direct|PR|queue>`. Without `--branch`, `--push` is usage
+  (`--push needs --branch`).
+- **Several branches:** repeat `--branch` to land several locally behind
+  one gate: each is rebased in the order given onto the one before, the gate runs
+  once on the last (which holds them all), and a rebase conflict (exit 2, the
+  branch named) or red gate (exit 3, naming the last branch) merges nothing; on
+  green each branch's worktree and branch go, one summary line per branch. Not
+  with `--push`.
 
 | Condition | What happens |
 | --- | --- |
@@ -503,14 +512,20 @@ or on the remote, tracked files are dirty, HEAD is not the default branch, or it
 behind its upstream. A red gate exits 1 and no tag is made; a land that goes to a
 PR exits 14 before the tag.
 
-Sites bumped when present: `package.json` `"version"`; `pyproject.toml`
-`[project]`/`[tool.poetry]` `version` (then `uv lock` when `uv.lock` exists);
-`Cargo.toml` `[package]` `version` (then `cargo update -p NAME --offline`; a
-failure only warns, the gate fixes `Cargo.lock`); a tracked Go file's
-`var Version = "..."`; `build/config.yml` `version:`; the
-`| X.Y.x (current) | Yes |` row of `SECURITY.md` (new row inserted, the old one
-loses `(current)`); `CHANGELOG.md` `## [Unreleased]` (a dated `## [X.Y.Z]` heading
-goes under a fresh one). A higher major on a Go module path ending `/vN` rewrites
+Sites bumped when present:
+
+- `package.json` `"version"`
+- `pyproject.toml` `[project]`/`[tool.poetry]` `version` (then `uv lock` when `uv.lock` exists)
+- `Cargo.toml` `[package]` `version` (then `cargo update -p NAME --offline`; a
+  failure only warns, the gate fixes `Cargo.lock`)
+- a tracked Go file's `var Version = "..."`
+- `build/config.yml` `version:`
+- the `| X.Y.x (current) | Yes |` row of `SECURITY.md` (new row inserted, the old one
+  loses `(current)`)
+- `CHANGELOG.md` `## [Unreleased]` (a dated `## [X.Y.Z]` heading
+  goes under a fresh one)
+
+A higher major on a Go module path ending `/vN` rewrites
 it to `/vM` in `go.mod` and tracked `.go` files. Every site changed is printed;
 with none, `no version site found; tagging only`. Go CLIs versioned from
 `git describe` need no file. `--repo PATH` defaults to the current directory.

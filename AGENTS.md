@@ -58,7 +58,17 @@ Tree-sitter resolves; LSP **verifies** declaration-only extent (doc comment stri
 
 ## State
 
-No persistent state beyond land's caches under `$XDG_CACHE_HOME` (default `~/.cache`): `land/` and `land-branch/` (gate logs, pruned past 14 days on each write) and `rgit/github-settings.json` (branch rules and merge methods, 24 h; an expired entry still answers when the lookup fails). Creates only `rgit-commit.lock` in the git directory (the OS lock serializing every real `commit`), `rgit-land.lock` in the common git directory (one `land` per repo at a time; a second waits), a `rgit-only-*` system-temp directory holding `commit --only`'s private index (a killed run's is swept after an hour by the next one), a short-lived `rgit-index-*` copy beside the index (plus git's own `index.lock`) while staging, and, for LSP, the socket, its spawn lock, and the spawned daemon's pidfile under UID-scoped `rgit-<uid>` in `$XDG_RUNTIME_DIR` (or system temp), `0700`, owner-verified before dial (`internal/lsp/dial.go`). Repository state is git's alone.
+No persistent state beyond land's caches under `$XDG_CACHE_HOME` (default `~/.cache`). Repository state is git's alone. Everything rgit writes:
+
+| Path | Holds |
+| --- | --- |
+| `land/`, `land-branch/` under the cache | Gate logs, pruned past 14 days on each write |
+| `rgit/github-settings.json` under the cache | Branch rules and merge methods, 24 h; an expired entry still answers when the lookup fails |
+| `rgit-commit.lock` in the git directory | The OS lock serializing every real `commit` |
+| `rgit-land.lock` in the common git directory | One `land` per repo at a time; a second waits |
+| `rgit-only-*` in system temp | `commit --only`'s private index; a killed run's is swept after an hour by the next one |
+| `rgit-index-*` beside the index | Short-lived copy while staging, plus git's own `index.lock` |
+| `rgit-<uid>` in `$XDG_RUNTIME_DIR` (or system temp) | LSP socket, spawn lock and daemon pidfile; `0700`, owner-verified before dial (`internal/lsp/dial.go`) |
 
 ## Self-hosting
 
