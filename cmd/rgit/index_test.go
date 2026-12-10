@@ -550,8 +550,6 @@ func TestStage_SubmoduleAndSymlinkPathStaging(t *testing.T) {
 	subDir := filepath.Join(dir, "sub")
 	qt.Assert(t, qt.IsNil(os.MkdirAll(subDir, 0o750)))
 	gittest.Git(t.Context(), t, subDir, "init", "-q")
-	gittest.Git(t.Context(), t, subDir, "config", "user.email", "sub@example.com")
-	gittest.Git(t.Context(), t, subDir, "config", "user.name", "Sub")
 	gittest.Write(t, subDir, "x.txt", "x\n")
 	gittest.Commit(t.Context(), t, subDir, "chore: sub commit")
 

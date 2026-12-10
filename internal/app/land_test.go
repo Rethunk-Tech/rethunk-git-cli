@@ -132,10 +132,7 @@ func TestLandAlreadyUpstream(t *testing.T) {
 	gittest.Commit(t.Context(), t, dir, "local patch")
 	sha := gittest.Head(t.Context(), t, dir)
 
-	other := t.TempDir()
-	gitOut(t, other, "clone", bare, ".")
-	gitOut(t, other, "config", "user.name", "test")
-	gitOut(t, other, "config", "user.email", "test@test")
+	other := gittest.Clone(t.Context(), t, bare)
 	gitOut(t, other, "remote", "add", "local", dir)
 	gitOut(t, other, "fetch", "-q", "local")
 	gitOut(t, other, "cherry-pick", sha)
@@ -2097,10 +2094,7 @@ func TestLandBranchPushRefusesToRebaseAfterGate(t *testing.T) {
 					return "ok\n", nil
 				}
 				moveOnce = false
-				other := filepath.Join(t.TempDir(), "other")
-				gitOut(t, t.TempDir(), "clone", "-q", bare, other)
-				gitOut(t, other, "config", "user.email", "test@test")
-				gitOut(t, other, "config", "user.name", "test")
+				other := gittest.Clone(t.Context(), t, bare)
 				gittest.Write(t, other, "moved.txt", "moved\n")
 				gitOut(t, other, "add", "moved.txt")
 				gitOut(t, other, "commit", "-q", "-m", "moved")
@@ -2157,10 +2151,7 @@ func TestLandPlainRefusesToRebaseWhenOriginMoves(t *testing.T) {
 
 	d, stdout, stderr := landDepsOut(t)
 	d.git = &moveBeforePush{gitRunner: d.git, hook: func() {
-		other := filepath.Join(t.TempDir(), "other")
-		gitOut(t, t.TempDir(), "clone", "-q", bare, other)
-		gitOut(t, other, "config", "user.email", "test@test")
-		gitOut(t, other, "config", "user.name", "test")
+		other := gittest.Clone(t.Context(), t, bare)
 		gittest.Write(t, other, "moved.txt", "moved\n")
 		gitOut(t, other, "add", "moved.txt")
 		gitOut(t, other, "commit", "-q", "-m", "moved")
@@ -2385,10 +2376,7 @@ func TestIsLinkedWorktree(t *testing.T) {
 // pushToOrigin commits one file to a second clone of bare, pushes it and returns the pushed tip.
 func pushToOrigin(t *testing.T, bare, file, content, subject string) (tip string) {
 	t.Helper()
-	other := t.TempDir()
-	gitOut(t, other, "clone", bare, ".")
-	gitOut(t, other, "config", "user.name", "test")
-	gitOut(t, other, "config", "user.email", "test@test")
+	other := gittest.Clone(t.Context(), t, bare)
 	gittest.Write(t, other, file, content)
 	gittest.Commit(t.Context(), t, other, subject)
 	gitOut(t, other, "push", "origin", "HEAD")
@@ -2874,11 +2862,7 @@ func TestLandCancelledContextStopsChildrenAndPolling(t *testing.T) {
 func TestLandBranchPushCleanMainBehindOrigin(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
-	_, _ = featWorktree(t, dir)
-	other := filepath.Join(t.TempDir(), "other")
-	gitOut(t, t.TempDir(), "clone", "-q", bare, other)
-	gitOut(t, other, "config", "user.email", "test@test")
-	gitOut(t, other, "config", "user.name", "test")
+	other := gittest.Clone(t.Context(), t, bare)
 	gittest.Write(t, other, "moved.txt", "moved\n")
 	gitOut(t, other, "add", "moved.txt")
 	gitOut(t, other, "commit", "-q", "-m", "moved")

@@ -161,6 +161,18 @@ func Head(ctx context.Context, t testing.TB, dir string) string {
 	return strings.TrimSpace(Git(ctx, t, dir, "rev-parse", "HEAD"))
 }
 
+// Clone copies src into a temp directory and applies the fixture identity.
+// git clone does not use a template directory, so without this a clone
+// cannot commit under GIT_CONFIG_NOSYSTEM.
+func Clone(ctx context.Context, t testing.TB, src string) string {
+	t.Helper()
+	dir := t.TempDir()
+	Git(ctx, t, dir, "clone", "-q", src, ".")
+	Git(ctx, t, dir, "config", "user.email", "rgit-test@example.com")
+	Git(ctx, t, dir, "config", "user.name", "rgit Test")
+	return dir
+}
+
 // withFixtureTemplate returns args with --template=<fixtureTemplate> inserted
 // directly after "init". A caller that set its own --template keeps it: the
 // template under test is then the point of that call.
