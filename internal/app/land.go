@@ -196,11 +196,11 @@ func orBackground(ctx context.Context) context.Context {
 }
 
 func hasPrePushHook(ctx context.Context, dir string) bool {
-	out, err := gitx.Command(ctx, "-C", dir, "rev-parse", "--path-format=absolute", "--git-path", "hooks/pre-push").Output()
+	path, err := gitx.New(dir).GitPath(ctx, "hooks/pre-push")
 	if err != nil {
 		return false
 	}
-	_, err = os.Stat(strings.TrimSpace(string(out)))
+	_, err = os.Stat(path)
 	return err == nil
 }
 
