@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"go.lsp.dev/jsonrpc2"
 	"go.lsp.dev/protocol"
@@ -358,7 +359,18 @@ func LanguageKindForName(lang, path string) (protocol.LanguageKind, bool) {
 // CrossCheckExtents' Dial call), so that guard has to reach in from the
 // resolve side, which needs this exported.
 func LanguageKindFor(path string) (kind protocol.LanguageKind, ok bool) {
-	switch filepath.Ext(path) {
+	ext := filepath.Ext(path)
+	if kind, ok := languageKindForExt(ext); ok {
+		return kind, true
+	}
+	if folded := strings.ToLower(ext); folded != ext {
+		return languageKindForExt(folded)
+	}
+	return "", false
+}
+
+func languageKindForExt(ext string) (kind protocol.LanguageKind, ok bool) {
+	switch ext {
 	case ".go":
 		return protocol.LanguageKindGo, true
 	case ".ts", ".mts", ".cts":

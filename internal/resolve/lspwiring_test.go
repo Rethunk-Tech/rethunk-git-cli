@@ -1,9 +1,11 @@
 package resolve
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/lsp"
+	"go.lsp.dev/protocol"
 )
 
 // TestServerLanguages_HaveLanguageKindMapping guards the seam between two of
@@ -40,8 +42,28 @@ func TestServerLanguages_HaveLanguageKindMapping(t *testing.T) {
 			}
 
 			for _, ext := range exts {
-				if _, ok := lsp.LanguageKindForName(name, "fixture"+ext); !ok {
+				kind, ok := lsp.LanguageKindForName(name, "fixture"+ext)
+				if !ok {
 					t.Errorf("language %q (server bin %q) has no languageId for extension %s", name, server.Bin, ext)
+					continue
+				}
+				folded := strings.ToUpper(ext)
+				if folded == ext {
+					continue
+				}
+				got, ok := lsp.LanguageKindForName(name, "fixture"+folded)
+				if !ok || got != kind {
+					t.Errorf("language %q folded extension %s = (%q, %v); want %q", name, folded, got, ok, kind)
+				}
+				switch strings.ToLower(ext) {
+				case ".js", ".mjs", ".cjs":
+					if kind != protocol.LanguageKindJavaScript {
+						t.Errorf("language %q extension %s = %q; want javascript", name, ext, kind)
+					}
+				case ".jsx":
+					if kind != protocol.LanguageKindJavaScriptReact {
+						t.Errorf("language %q extension %s = %q; want javascriptreact", name, ext, kind)
+					}
 				}
 			}
 			// An extensionless file (a shebang script) resolves by language alone.

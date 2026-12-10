@@ -79,8 +79,10 @@ func TestLanguageKindFor(t *testing.T) {
 		{"foo.tsx", protocol.LanguageKindTypeScriptReact, true},
 		{"foo.jsx", protocol.LanguageKindJavaScriptReact, true},
 		{"foo.js", protocol.LanguageKindJavaScript, true},
+		{"foo.JS", protocol.LanguageKindJavaScript, true},
 		{"foo.mjs", protocol.LanguageKindJavaScript, true},
 		{"foo.cjs", protocol.LanguageKindJavaScript, true},
+		{"foo.JSX", protocol.LanguageKindJavaScriptReact, true},
 		{"foo.py", protocol.LanguageKindPython, true},
 		{"foo.pyi", protocol.LanguageKindPython, true},
 		{"foo.sh", protocol.LanguageKindShellScript, true},
@@ -326,6 +328,8 @@ func TestLanguageKindForName(t *testing.T) {
 		{"typescript", "tool", protocol.LanguageKindTypeScript},
 		// The extension wins over the grammar name.
 		{"typescript", "app.js", protocol.LanguageKindJavaScript},
+		{"tsx", "app.JS", protocol.LanguageKindJavaScript},
+		{"tsx", "app.JSX", protocol.LanguageKindJavaScriptReact},
 	} {
 		got, ok := LanguageKindForName(tt.lang, tt.path)
 		if !ok || got != tt.want {
