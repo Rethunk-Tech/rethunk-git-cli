@@ -34,12 +34,6 @@ env:
 # is not an option. ubuntu-latest ships gcc (verified against
 # actions/runner-images' own software manifest), so no toolchain step is
 # needed here.
-x-gate-env: &gate-env
-  permissions:
-    contents: read
-    actions: write # setup-go deletes the cache entry it superseded
-  runs-on: ubuntu-latest
-  timeout-minutes: 10
 jobs:
   # Each suite runs once, carrying every flag CI needs from it. Coverage is
   # informational: the totals print, no threshold gates. Always
@@ -47,15 +41,14 @@ jobs:
   # code from another package, so per-package numbers report 0.0% where heavy
   # coverage exists.
   unit:
-    <<: *gate-env
+    permissions:
+      contents: read
+      actions: write # setup-go deletes the cache entry it superseded
     name: gate (unit lane)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: Rethunk-Tech/gh-actions/setup-go@137cc7a9323938b98c8e4883ce1229263b20dcd2 # v1.37
-        with:
-          run-windows-compile: "false"
+      - uses: ./.github/actions/setup-rgit
       # Same target as a local `gate` (.gate.toml): race build,
       # lint/vuln with GOFLAGS=-race, go test -race -short. gate runs lint and
       # govulncheck itself, so both are installed here rather than run twice.
@@ -68,15 +61,14 @@ jobs:
       - run: gate --timeout 5m
 
   full:
-    <<: *gate-env
+    permissions:
+      contents: read
+      actions: write # setup-go deletes the cache entry it superseded
     name: test (full suite, -race, coverage)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: Rethunk-Tech/gh-actions/setup-go@137cc7a9323938b98c8e4883ce1229263b20dcd2 # v1.37
-        with:
-          run-windows-compile: "false"
+      - uses: ./.github/actions/setup-rgit
       # cmd/rgit-install's own tests (TestRunPrereqChecks, TestFindSQLAdapter)
       # assert tree-sitter's PATH presence for the prereq check itself -- not
       # a build-time SQL lane (this file's own top comment).
