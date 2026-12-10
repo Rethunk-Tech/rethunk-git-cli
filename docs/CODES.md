@@ -286,7 +286,7 @@ server<TAB>vtsls (typescript, tsx)<TAB>MISSING<TAB>not on PATH -- see docs/INSTA
 | `KIND` | `env` or `server` |
 | `NAME` | Check name; a server includes its languages |
 | `STATUS` | `ok` or `MISSING` — `--deep` never changes this column |
-| `DETAIL` | Path when `ok`, note when `MISSING`. `gh` appends `(authenticated)` or `(not authenticated -- rgit land cannot read branch rules; run gh auth login)`. `--deep` appends `(reachable)` or `(degraded -- handshake timed out or unanswered)` |
+| `DETAIL` | Path when `ok`, note when `MISSING`. `gh` appends ` (authenticated)` or ` (not authenticated -- rgit land cannot read branch rules; run gh auth login)`. `--deep` appends `(reachable)` or `(degraded -- handshake timed out or unanswered)` |
 
 Grammars stay in `rgit languages --porcelain`. Missing git is still 128;
 a missing server or CLI is still 0.
@@ -446,7 +446,7 @@ Empty history is `"commits": []`. `--json` with `--porcelain` or `-p` is
 
 ```text
 START,END<TAB>SYMBOL
-12,27 ValidateToken
+12,27<TAB>ValidateToken
 ```
 
 Source order. `START,END` is git's 1-based inclusive `-L` range — the same
