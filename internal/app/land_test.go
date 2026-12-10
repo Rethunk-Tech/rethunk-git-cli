@@ -4043,6 +4043,53 @@ func TestReleaseSecurityRow(t *testing.T) {
 	}
 }
 
+func TestReleaseGoModuleMajor(t *testing.T) {
+	t.Parallel()
+	const (
+		mod     = "module example.com/mod/v2\n\ngo 1.22\n"
+		src     = "package mod\n\nimport \"example.com/mod/v2\"\n"
+		oldPath = "example.com/mod/v2"
+		newPath = "example.com/mod/v3"
+	)
+	for _, tc := range []struct {
+		name, major, ver string
+		rewrite          bool
+	}{
+		{"higher", "3", "3.0.0", true},
+		{"same", "2", "2.5.0", false},
+		{"lower", "1", "1.9.0", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir, _ := gittest.RepoWithFile(t.Context(), t, "go.mod", mod, "mod")
+			gittest.Write(t, dir, "mod.go", src)
+			gittest.Commit(t.Context(), t, dir, "src")
+			d := testLandDeps(t)
+			if _, err := bumpVersionSites(t.Context(), dir, d, tc.major, tc.ver); err != nil {
+				t.Fatal(err)
+			}
+			read := func(f string) string {
+				b, err := os.ReadFile(filepath.Join(dir, f)) //nolint:gosec // fixture path
+				if err != nil {
+					t.Fatal(err)
+				}
+				return string(b)
+			}
+			gotMod, gotSrc := read("go.mod"), read("mod.go")
+			if tc.rewrite {
+				if !strings.Contains(gotMod, newPath) || strings.Contains(gotMod, oldPath) {
+					t.Errorf("go.mod = %q", gotMod)
+				}
+				if !strings.Contains(gotSrc, newPath) || strings.Contains(gotSrc, oldPath) {
+					t.Errorf("mod.go = %q", gotSrc)
+				}
+			} else if gotMod != mod || gotSrc != src {
+				t.Errorf("go.mod = %q mod.go = %q; want unchanged", gotMod, gotSrc)
+			}
+		})
+	}
+}
+
 func TestReleaseRefusesWhenNothingToBump(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
