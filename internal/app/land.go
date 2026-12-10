@@ -1884,6 +1884,10 @@ func cleanupLandBranch(prep landBranchPrep, res *landResult, local bool, d landD
 		}
 		remove = []string{"worktree", "remove", "--force", prep.wt}
 	}
+	if why := unlockAgentWorktree(prep, d); why != "" {
+		fmt.Fprintf(d.stderr, "worktree %s is locked; keeping it: %s\n", prep.wt, why)
+		return
+	}
 	if _, err := d.git.run(prep.repo, remove...); err != nil {
 		fmt.Fprintf(d.stderr, "worktree remove refused; keeping %s\n", prep.wt)
 		return
@@ -1900,6 +1904,27 @@ func cleanupLandBranch(prep landBranchPrep, res *landResult, local bool, d landD
 		return
 	}
 	fmt.Fprintf(d.info(), "deleted branch %s\n", prep.branch)
+}
+
+// unlockAgentWorktree unlocks prep.wt when it is locked by a Claude Code agent (or with no reason), so a plain worktree
+// remove can succeed; land has already refused a worktree with uncommitted changes. It returns why the worktree must be kept, or "" when it is unlocked or was never locked.
+func unlockAgentWorktree(prep landBranchPrep, d landDeps) string {
+	gd, err := d.git.run(prep.wt, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return ""
+	}
+	raw, err := os.ReadFile(filepath.Join(strings.TrimSpace(gd), "locked"))
+	if err != nil {
+		return ""
+	}
+	reason := strings.TrimSpace(string(raw))
+	if reason != "" && !strings.HasPrefix(reason, "claude agent ") {
+		return "lock reason: " + reason
+	}
+	if _, err := d.git.run(prep.repo, "worktree", "unlock", prep.wt); err != nil {
+		return "unlock failed (lock reason: " + reason + ")"
+	}
+	return ""
 }
 
 // landWorktreeBlocker names why prep.wt cannot be force-removed: a branch not yet in the default branch, tracked or untracked

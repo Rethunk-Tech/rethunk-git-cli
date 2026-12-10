@@ -585,6 +585,43 @@ func TestLandBranchRemovesWorktreeWithOnlyIgnoredFiles(t *testing.T) {
 	}
 }
 
+func TestLandBranchLockedWorktree(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, reason, wantErr string
+		removed               bool
+	}{
+		{"agent lock clean", "claude agent agent-x (pid 1 start 2)", "", true},
+		{"other lock", "held by hand", "lock reason: held by hand", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir, _ := repoWithOrigin(t)
+			wt := filepath.Join(t.TempDir(), "wt")
+			gitOut(t, dir, "worktree", "add", "-b", "feat", wt)
+			gittest.Write(t, wt, "feat.txt", "feat\n")
+			gitOut(t, wt, "add", "feat.txt")
+			gitOut(t, wt, "commit", "-q", "-m", "feat")
+			gitOut(t, dir, "worktree", "lock", "--reason", tc.reason, wt)
+			d := testLandDeps(t)
+			var stdout, stderr strings.Builder
+			d.stdout = &stdout
+			d.stderr = &stderr
+			if code := runLandWith(t.Context(), dir, []string{"--branch", "feat", "--push"}, d); code != exitcode.Success {
+				t.Fatalf("code = %v stderr=%q", code, stderr.String())
+			}
+			_, statErr := os.Stat(wt)
+			_, brErr := d.git.run(dir, "show-ref", "--verify", "--quiet", "refs/heads/feat")
+			if tc.removed != os.IsNotExist(statErr) || tc.removed != (brErr != nil) {
+				t.Errorf("removed=%v want %v; branch err=%v stderr=%q", os.IsNotExist(statErr), tc.removed, brErr, stderr.String())
+			}
+			if !strings.Contains(stderr.String(), tc.wantErr) {
+				t.Errorf("stderr = %q, want %q", stderr.String(), tc.wantErr)
+			}
+		})
+	}
+}
+
 func TestLandBranchKeepWorktreeFlag(t *testing.T) {
 	t.Parallel()
 	dir, _ := repoWithOrigin(t)
