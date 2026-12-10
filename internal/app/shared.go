@@ -153,10 +153,6 @@ func parseCountFlag(args []string, i int, cmd, name, help string, stderr io.Writ
 	return n, next, exitcode.Success, true
 }
 
-func readWorktreeFile(rootDir, path string) ([]byte, error) {
-	return util.ReadFileInRoot(rootDir, path)
-}
-
 func refuseSpecialForRead(ctx context.Context, repo *gitx.Repo, root, path, sourceRev string, stderr io.Writer) exitcode.Code {
 	var (
 		kind interface{ Refusal(string) error }
