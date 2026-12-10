@@ -157,8 +157,14 @@ func (g execGit) run(dir string, args ...string) (string, error) {
 		cmd.Dir = dir
 	}
 	cmd.Stdin = nil
-	out, err := cmd.CombinedOutput()
-	return string(out), err
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	if err != nil {
+		// Failure text keeps stderr for the user; parsed success values never see a warning.
+		return stdout.String() + stderr.String(), err
+	}
+	return stdout.String(), nil
 }
 
 // landStepMu guards every step pointer: concurrent repos write it while a signal reads it.
