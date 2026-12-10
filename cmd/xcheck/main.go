@@ -58,7 +58,7 @@ func main() {
 	dump := flag.Bool("dump", false, "print every server symbol per file")
 	timeout := flag.Duration("timeout", 25*time.Second, "per-file budget")
 	rootFlag := flag.String("root", ".", "workspace root handed to the server")
-	strict := flag.Bool("strict", false, "exit non-zero on any disagreement, or when an installed server answered nothing")
+	strict := flag.Bool("strict", false, "exit non-zero on any disagreement, unread file, or when an installed server answered nothing")
 	flag.Parse()
 
 	// Dial's defaults are sized for an interactive diff; a cold server on a
@@ -70,12 +70,6 @@ func main() {
 	}
 
 	root, _ := filepath.Abs(*rootFlag)
-	sessions := map[string]*lsp.Session{}
-	defer func() {
-		for _, s := range sessions {
-			s.Close()
-		}
-	}()
 
 	failed := 0
 	type counts struct{ files, compared, agree, disagree, notNamed int }
@@ -182,8 +176,8 @@ func main() {
 	// to name some anchors (at-rules, nested rules) and always has. Only a
 	// real range disagreement, or a server that never answered at all, means
 	// the run measured something other than what it set out to.
-	if *strict && (disagreed > 0 || measured == 0 || mute > 0) {
-		fmt.Fprintf(os.Stderr, "strict: %d disagreements, %d files measured, %d installed servers silent\n", disagreed, measured, mute)
+	if *strict && (disagreed > 0 || measured == 0 || mute > 0 || failed > 0) {
+		fmt.Fprintf(os.Stderr, "strict: %d disagreements, %d files measured, %d installed servers silent, %d files with no server answer\n", disagreed, measured, mute, failed)
 		os.Exit(1)
 	}
 }
