@@ -94,7 +94,8 @@ func (e *ResolveError) Error() string {
 		exitcode.LandRed,
 		exitcode.GitFailure,
 		exitcode.InvalidUsage,
-		exitcode.Interrupted:
+		exitcode.Interrupted,
+		exitcode.BrokenPipe:
 		// Keep the default unresolved label for codes that do not have
 		// a more specific resolution error message.
 	}

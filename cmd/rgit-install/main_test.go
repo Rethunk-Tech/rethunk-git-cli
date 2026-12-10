@@ -336,11 +336,11 @@ func TestRunInstallWiresGo(t *testing.T) {
 		"  printf 'ARG %s\\n' \"$@\"\n" +
 		"} > \"$RGIT_INSTALL_GO_LOG\"\n" +
 		"exit \"${RGIT_INSTALL_GO_EXIT:-0}\"\n"
-	qt.Assert(t, qt.IsNil(os.WriteFile(stub, []byte(script), 0o755)))
+	qt.Assert(t, qt.IsNil(os.WriteFile(stub, []byte(script), 0o755))) //nolint:gosec // executable stub is the behavior under test
 
 	sqlPkg := filepath.Join(dir, "sqlpkg")
-	qt.Assert(t, qt.IsNil(os.MkdirAll(filepath.Join(sqlPkg, "csrc"), 0o755)))
-	qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(sqlPkg, "csrc", "parser.c"), []byte("int x;\n"), 0o644)))
+	qt.Assert(t, qt.IsNil(os.MkdirAll(filepath.Join(sqlPkg, "csrc"), 0o750)))
+	qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(sqlPkg, "csrc", "parser.c"), []byte("int x;\n"), 0o600)))
 	hash, err := sqlCSRCContentHash(sqlPkg)
 	qt.Assert(t, qt.IsNil(err))
 
@@ -350,7 +350,7 @@ func TestRunInstallWiresGo(t *testing.T) {
 	prefix := filepath.Join(dir, "bin")
 
 	qt.Assert(t, qt.IsNil(runInstall(dir, true, sqlPkg, "v1.2.3", prefix)))
-	logged, err := os.ReadFile(logPath)
+	logged, err := os.ReadFile(logPath) //nolint:gosec // logPath is t.TempDir, not caller input
 	qt.Assert(t, qt.IsNil(err))
 	got := string(logged)
 	qt.Assert(t, qt.StringContains(got, "GOBIN="+prefix))
