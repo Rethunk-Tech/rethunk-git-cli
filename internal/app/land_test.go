@@ -2987,6 +2987,19 @@ func TestLandBranchResetUsesUpstreamRemote(t *testing.T) {
 	}
 }
 
+func TestLastLogLinesBoundsHugeLog(t *testing.T) {
+	t.Parallel()
+	p := filepath.Join(t.TempDir(), "big.log")
+	body := "first-line\n" + strings.Repeat("x", 1<<20) + "\nlast-1\nlast-2\nlast-3\n"
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := lastLogLines(p, 3)
+	if len(got) != 3 || got[2] != "last-3" || got[0] != "last-1" {
+		t.Errorf("tail = %q", got)
+	}
+}
+
 func TestGateHeadRedShowsDiagnosticWhenLogUnwritable(t *testing.T) {
 	t.Parallel()
 	dir, _ := repoWithOrigin(t)

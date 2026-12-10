@@ -2467,8 +2467,20 @@ func gateVerdicts(out string) (cmds, logs []string) {
 }
 
 func lastLogLines(path string, n int) []string {
-	b, err := os.ReadFile(filepath.Clean(path))
+	f, err := os.Open(filepath.Clean(path))
 	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	// A command log can be huge; its last lines fit in a bounded tail.
+	const maxTail = 64 << 10
+	st, err := f.Stat()
+	if err != nil {
+		return nil
+	}
+	off := max(0, st.Size()-maxTail)
+	b := make([]byte, st.Size()-off)
+	if _, err := f.ReadAt(b, off); err != nil && !errors.Is(err, io.EOF) {
 		return nil
 	}
 	return tail(string(b), n)
