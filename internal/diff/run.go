@@ -87,7 +87,14 @@ func Run(ctx context.Context, repo *gitx.Repo, root string, opts Options) (*Repo
 	// cat-file` subprocess per file per side -- internal/gitx.Repo.
 	// BatchCatFile's own doc comment has the batching itself; prefetchBlobs
 	// is just this call site's own (side, path) list.
-	cache, err := prefetchBlobs(ctx, repo, scope, filterPaths(oldPaths, readable), filterPaths(newPaths, readable))
+	var readableOld, readableNew []string
+	for i := range readable {
+		if readable[i] {
+			readableOld = append(readableOld, oldPaths[i])
+			readableNew = append(readableNew, newPaths[i])
+		}
+	}
+	cache, err := prefetchBlobs(ctx, repo, scope, readableOld, readableNew)
 	if err != nil {
 		return nil, err
 	}
@@ -408,18 +415,6 @@ func formatModeNote(oldMode string, oldFound bool, newMode string, newFound bool
 		n = trim(newMode)
 	}
 	return o + "->" + n
-}
-
-// filterPaths keeps only the paths whose parallel keep entry is true, for a
-// caller that has already decided those are the only sides worth reading.
-func filterPaths(paths []string, keep []bool) []string {
-	out := make([]string, 0, len(paths))
-	for i, p := range paths {
-		if keep[i] {
-			out = append(out, p)
-		}
-	}
-	return out
 }
 
 // effectivePathspecs unions --file/bare-pathspec targets with --sym/bare-
