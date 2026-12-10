@@ -1600,7 +1600,12 @@ func prepareLandBranch(repoArg, branch, chainBase string, noPush bool, d landDep
 	if err := rebaseLandBranch(wt, base, d); err != nil {
 		files, _ := d.git.run(wt, "diff", "--name-only", "-z", "--diff-filter=U")
 		abortRebase(wt, d)
-		fmt.Fprintf(d.stderr, "conflict: hand to solver (worktree %s, files %s)\n", wt, strings.Join(gitx.SplitNUL([]byte(files)), ", "))
+		names := gitx.SplitNUL([]byte(files))
+		if len(names) == 0 {
+			fmt.Fprintf(d.stderr, "error: rebase failed: %v\n", err)
+			return landBranchPrep{}, exitcode.GitFailure
+		}
+		fmt.Fprintf(d.stderr, "conflict: hand to solver (worktree %s, files %s)\n", wt, strings.Join(names, ", "))
 		return landBranchPrep{}, exitcode.LandConflict
 	}
 	return prep, exitcode.Success
@@ -1617,8 +1622,11 @@ func rebaseLandBranch(wt, base string, d landDeps) error {
 	if n, err := d.git.run(wt, "rev-list", "--merges", "--count", base+"..HEAD"); err == nil && strings.TrimSpace(n) != "0" {
 		args = append(args, "--rebase-merges")
 	}
-	_, err := d.git.run(wt, append(args, base)...)
-	return err
+	out, err := d.git.run(wt, append(args, base)...)
+	if err != nil {
+		return fmt.Errorf("%w: %s", err, strings.TrimSpace(out))
+	}
+	return nil
 }
 
 // landBranches lands branches locally in order behind one gate. Each is rebased onto the one before, so the

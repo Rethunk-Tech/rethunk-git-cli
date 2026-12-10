@@ -840,6 +840,22 @@ func TestLandBranchUnrunnableGatePrintsReason(t *testing.T) {
 	}
 }
 
+func TestLandBranchNonConflictRebaseFailureExit128(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	wt, _ := branchWorktree(t, dir, "feat", "feat.txt", "branch\n")
+	gittest.Write(t, wt, "newm", "untracked\n")
+	gittest.Write(t, dir, "newm", "mainline\n")
+	gittest.Commit(t.Context(), t, dir, "mainline adds newm")
+	d, _, stderr := landDepsOut(t)
+	if code := runLandWith(t.Context(), dir, []string{"--branch", "feat", "--push"}, d); code != 128 {
+		t.Fatalf("code = %v stderr=%q; want 128", code, stderr.String())
+	}
+	if strings.Contains(stderr.String(), "conflict:") {
+		t.Errorf("reported a conflict: %q", stderr.String())
+	}
+}
+
 func TestLandBranchRedGateExit3(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
