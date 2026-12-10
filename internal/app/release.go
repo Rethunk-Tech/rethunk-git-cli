@@ -12,6 +12,7 @@ import (
 
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/exitcode"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/util"
 )
 
 const releaseUsageLine = "usage: rgit release vX.Y.Z [--repo PATH]"
@@ -117,7 +118,7 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 		}
 		if len(changed) == 0 {
 			// A Go CLI versioned from git describe has no file to bump but keeps a changelog; anything else has nothing to release.
-			if _, err := readRepoFile(top, "CHANGELOG.md"); err != nil {
+			if _, err := util.ReadFileInRoot(top, "CHANGELOG.md"); err != nil {
 				fmt.Fprintln(d.stderr, "rgit release: refused: no version site bumped and no CHANGELOG.md")
 				return exitcode.LandSkipped
 			}
@@ -210,19 +211,9 @@ var (
 	reTOMLName     = regexp.MustCompile(`^\s*name\s*=\s*"([^"]*)"`)
 )
 
-// readRepoFile reads rel inside repo; os.Root keeps the path from leaving the repo.
-func readRepoFile(repo, rel string) ([]byte, error) {
-	root, err := os.OpenRoot(repo)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = root.Close() }()
-	return root.ReadFile(rel)
-}
-
 // rewriteFile applies f to repo/rel when it exists and reports whether the content changed.
 func rewriteFile(repo, rel string, f func(string) string) (bool, error) {
-	b, err := readRepoFile(repo, rel)
+	b, err := util.ReadFileInRoot(repo, rel)
 	if os.IsNotExist(err) {
 		return false, nil
 	}
@@ -233,12 +224,10 @@ func rewriteFile(repo, rel string, f func(string) string) (bool, error) {
 	if out == string(b) {
 		return false, nil
 	}
-	root, err := os.OpenRoot(repo)
-	if err != nil {
-		return false, err
-	}
-	defer func() { _ = root.Close() }()
-	return true, root.WriteFile(rel, []byte(out), 0o644)
+	err = util.InRoot(repo, func(root *os.Root) error {
+		return root.WriteFile(rel, []byte(out), 0o644)
+	})
+	return true, err
 }
 
 // bumpTOMLVersion sets the first version = "..." under one of sections and returns the table's name = "..." too.
@@ -323,7 +312,7 @@ func bumpVersionSites(ctx context.Context, repo string, d landDeps, major, ver s
 		if skipReleaseGoPath(f) {
 			continue
 		}
-		b, err := readRepoFile(repo, f)
+		b, err := util.ReadFileInRoot(repo, f)
 		if os.IsNotExist(err) {
 			continue
 		}
@@ -367,7 +356,7 @@ func securityRow(s, major, ver string) string {
 
 // relock runs the lockfile refresh cmd in repo when lock exists there; a failure is an error, since the lockfile would be stale.
 func relock(repo, lock string, cmd *exec.Cmd) error {
-	if _, err := readRepoFile(repo, lock); err == nil {
+	if _, err := util.ReadFileInRoot(repo, lock); err == nil {
 		cmd.Dir = repo
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("%s: %w: %s", strings.Join(cmd.Args, " "), err, strings.TrimSpace(string(out)))
@@ -378,7 +367,7 @@ func relock(repo, lock string, cmd *exec.Cmd) error {
 
 // cargoRelock refreshes Cargo.lock offline; a failure only warns because the gate fixes the lockfile.
 func cargoRelock(ctx context.Context, repo string, d landDeps) error {
-	b, err := readRepoFile(repo, "Cargo.toml")
+	b, err := util.ReadFileInRoot(repo, "Cargo.toml")
 	if err != nil {
 		return err
 	}
@@ -394,7 +383,7 @@ func cargoRelock(ctx context.Context, repo string, d landDeps) error {
 
 // bumpGoModuleMajor rewrites a module path ending /vN to /vM when the release major M is higher, in go.mod and every tracked .go file.
 func bumpGoModuleMajor(repo, major, goFiles string) ([]string, error) {
-	b, err := readRepoFile(repo, "go.mod")
+	b, err := util.ReadFileInRoot(repo, "go.mod")
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
