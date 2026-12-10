@@ -446,6 +446,9 @@ func (p *Plan) finishFiles(ctx context.Context, named map[string]map[string]bool
 	// Ahead of the cross-check, so a sibling pulled in here is verified
 	// against the language server in the same batched query its anchor is.
 	for _, fp := range p.files {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		siblings, err := fp.addReferencedSiblings(named[fp.path])
 		if err != nil {
 			return err
@@ -457,14 +460,25 @@ func (p *Plan) finishFiles(ctx context.Context, named map[string]map[string]bool
 	errs := make([]error, len(p.files))
 	sem := make(chan struct{}, maxConcurrentCrossChecks)
 	var wg sync.WaitGroup
+loop:
 	for i, fp := range p.files {
-		sem <- struct{}{}
+		select {
+		case <-ctx.Done():
+			break loop
+		case sem <- struct{}{}:
+		}
 		wg.Go(func() {
 			defer func() { <-sem }()
+			if ctx.Err() != nil {
+				return
+			}
 			tsOnly[i], errs[i] = fp.crossCheckPending(ctx, sess, root)
 		})
 	}
 	wg.Wait()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	for i, fp := range p.files {
 		if errs[i] != nil {

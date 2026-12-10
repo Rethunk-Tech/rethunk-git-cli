@@ -1,12 +1,14 @@
 package diff
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/cli"
@@ -15,6 +17,36 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve"
 )
+
+func TestParallelFileReportsCancellationStopsRemaining(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	started := make(chan struct{}, maxConcurrentFileReports)
+	release := make(chan struct{})
+	done := make(chan error, 1)
+	var calls atomic.Int32
+	go func() {
+		_, _, err := parallelFileReports(ctx, 100, func(int) (*FileReport, []string, error) {
+			calls.Add(1)
+			started <- struct{}{}
+			<-release
+			return nil, nil, nil
+		})
+		done <- err
+	}()
+	for range maxConcurrentFileReports {
+		<-started
+	}
+	cancel()
+	close(release)
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("error = %v; want context.Canceled", err)
+	}
+	if got := calls.Load(); got != maxConcurrentFileReports {
+		t.Errorf("started %d builds; want %d", got, maxConcurrentFileReports)
+	}
+}
 
 // newDiffTestRepo is a temp repo with one committed file, "b.py", holding
 // a real Python symbol so an anchor can resolve against it either at HEAD

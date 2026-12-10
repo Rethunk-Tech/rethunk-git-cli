@@ -44,6 +44,7 @@ Notable changes to `rgit`. The format follows
 - TOML table extents no longer swallow the next table's doc comment.
 - TypeScript class-field extents include the field's trailing `;`.
 - TypeScript class-member extents include the member's decorator and the doc comment above it.
+- `rgit diff` and symbol staging stop scheduling file work when cancelled.
 - `rgit diff` accepts open-ended revision ranges, defaulting omitted endpoints to `HEAD`.
 - `rgit commit PATH` commits the removal of a tracked file that `.gitignore` now matches, instead of failing on git's "paths are ignored" hint.
 

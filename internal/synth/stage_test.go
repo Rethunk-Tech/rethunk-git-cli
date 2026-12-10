@@ -12,6 +12,16 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
 )
 
+func TestFinishFilesCanceled(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	p := &Plan{}
+	if err := p.finishFiles(ctx, nil, nil, ""); !errors.Is(err, context.Canceled) {
+		t.Fatalf("finishFiles error = %v; want context.Canceled", err)
+	}
+}
+
 // TestOpenFilePlan_UnsupportedLanguageReason pins the exit-9 message
 // openFilePlan builds when no grammar matches. The old message was always
 // "no grammar registered for " + ext, which for an extensionless path

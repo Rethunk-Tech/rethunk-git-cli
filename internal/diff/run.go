@@ -99,7 +99,7 @@ func Run(ctx context.Context, repo *gitx.Repo, root string, opts Options) (*Repo
 		return nil, err
 	}
 
-	trackedFiles, trackedWarnings, err := parallelFileReports(len(entries), func(i int) (*FileReport, []string, error) {
+	trackedFiles, trackedWarnings, err := parallelFileReports(ctx, len(entries), func(i int) (*FileReport, []string, error) {
 		return buildFileReport(ctx, repo, root, scope, oldPaths[i], newPaths[i], entries[i].Added, entries[i].Deleted, symFiltered, cache)
 	})
 	if err != nil {
@@ -132,7 +132,7 @@ func Run(ctx context.Context, repo *gitx.Repo, root string, opts Options) (*Repo
 		if uerr != nil {
 			return nil, uerr
 		}
-		untrackedFiles, untrackedWarnings, uerr := parallelFileReports(len(untracked), func(i int) (*FileReport, []string, error) {
+		untrackedFiles, untrackedWarnings, uerr := parallelFileReports(ctx, len(untracked), func(i int) (*FileReport, []string, error) {
 			return buildUntrackedReport(ctx, repo, root, untracked[i], symFiltered)
 		})
 		if uerr != nil {
@@ -165,7 +165,7 @@ const maxConcurrentFileReports = 8
 // returns) -- are each already safe for concurrent use; this function does not gain
 // any synchronization from being the caller, it exists only to bound
 // fan-out and merge results back into one, ordered set of return values.
-func parallelFileReports(n int, build func(i int) (*FileReport, []string, error)) ([]FileReport, []string, error) {
+func parallelFileReports(ctx context.Context, n int, build func(i int) (*FileReport, []string, error)) ([]FileReport, []string, error) {
 	if n == 0 {
 		return nil, nil, nil
 	}
@@ -179,17 +179,28 @@ func parallelFileReports(n int, build func(i int) (*FileReport, []string, error)
 
 	sem := make(chan struct{}, maxConcurrentFileReports)
 	var wg sync.WaitGroup
-	wg.Add(n)
+loop:
 	for i := range n {
-		sem <- struct{}{}
+		select {
+		case <-ctx.Done():
+			break loop
+		case sem <- struct{}{}:
+		}
+		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
 			defer func() { <-sem }()
+			if ctx.Err() != nil {
+				return
+			}
 			fr, warnings, err := build(i)
 			results[i] = result{fr: fr, warnings: warnings, err: err}
 		}(i)
 	}
 	wg.Wait()
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
 
 	var files []FileReport
 	var warnings []string
