@@ -827,11 +827,17 @@ func TestCommit_ReuseMessageForwarded(t *testing.T) {
 	}
 }
 
-func TestCommit_SignoffAppendsSignedOffBy(t *testing.T) {
-	t.Parallel()
-	dir, repo := gittest.RepoWithFile(t.Context(), t, "a.txt", "content\n", "chore: initial")
+func stagedA(t *testing.T) (dir string, repo *gitx.Repo) {
+	t.Helper()
+	dir, repo = gittest.RepoWithFile(t.Context(), t, "a.txt", "content\n", "chore: initial")
 	gittest.Write(t, dir, "a.txt", "updated content\n")
 	gittest.Git(t.Context(), t, dir, "add", "a.txt")
+	return dir, repo
+}
+
+func TestCommit_SignoffAppendsSignedOffBy(t *testing.T) {
+	t.Parallel()
+	dir, repo := stagedA(t)
 
 	if _, err := repo.Commit(t.Context(), gitx.CommitOptions{
 		Messages: []string{"feat: signoff"},
@@ -846,9 +852,7 @@ func TestCommit_SignoffAppendsSignedOffBy(t *testing.T) {
 
 func TestCommit_TrailerForwarded(t *testing.T) {
 	t.Parallel()
-	dir, repo := gittest.RepoWithFile(t.Context(), t, "a.txt", "content\n", "chore: initial")
-	gittest.Write(t, dir, "a.txt", "updated content\n")
-	gittest.Git(t.Context(), t, dir, "add", "a.txt")
+	dir, repo := stagedA(t)
 
 	if _, err := repo.Commit(t.Context(), gitx.CommitOptions{
 		Messages: []string{"feat: trailer"},
