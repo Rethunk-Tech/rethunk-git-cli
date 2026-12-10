@@ -1052,15 +1052,20 @@ func (c *controlWriter) flush() error {
 // the stripping stands (a hostile repository names a file with an escape
 // sequence, and a terminal must not obey it).
 func writeVerbatim(w io.Writer, p []byte) error {
+	return writeVerbatimTo(w, func(raw io.Writer) error {
+		_, err := raw.Write(p)
+		return err
+	})
+}
+
+func writeVerbatimTo(w io.Writer, write func(io.Writer) error) error {
 	if c, ok := w.(*controlWriter); ok {
 		// Any byte held back from the previous write must land first, or
 		// it would be emitted after this payload instead of before it.
 		if err := c.flush(); err != nil {
 			return err
 		}
-		_, err := c.w.Write(p)
-		return err
+		return write(c.w)
 	}
-	_, err := w.Write(p)
-	return err
+	return write(w)
 }

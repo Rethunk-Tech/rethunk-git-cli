@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -52,11 +53,10 @@ func Run(ctx context.Context, repo *gitx.Repo, root string, opts Options) (*Repo
 		// Same scope.NumstatArgs + pathspecs DiffNumstat above just used, so
 		// the patch body is guaranteed to cover the identical comparison and
 		// the identical pathspec filter as the symbol table alongside it.
-		patch, perr := repo.DiffPatch(ctx, withPathspecs(scope.NumstatArgs, pathspecs)...)
-		if perr != nil {
-			return nil, perr
+		extra := withPathspecs(scope.NumstatArgs, pathspecs)
+		report.writePatch = func(w io.Writer) error {
+			return repo.DiffPatchTo(ctx, w, extra...)
 		}
-		report.Patch = patch
 	}
 	// A container-escalation notice is only worth printing when --sym is
 	// narrowing the listing: with no filter every sibling member already

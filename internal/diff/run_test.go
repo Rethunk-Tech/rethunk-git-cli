@@ -1,6 +1,7 @@
 package diff
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -257,11 +258,15 @@ func TestRun_PatchPopulatesReportPatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run error = %v; want nil", err)
 	}
-	if !strings.Contains(string(withPatch.Patch), "diff --git") {
-		t.Errorf("Report.Patch = %q; want a real patch body", withPatch.Patch)
+	var patch bytes.Buffer
+	if err := withPatch.WritePatch(&patch); err != nil {
+		t.Fatalf("WritePatch: %v", err)
 	}
-	if !strings.Contains(string(withPatch.Patch), "return 2") {
-		t.Errorf("Report.Patch = %q; want the actual changed content", withPatch.Patch)
+	if !strings.Contains(patch.String(), "diff --git") {
+		t.Errorf("WritePatch = %q; want a real patch body", patch.String())
+	}
+	if !strings.Contains(patch.String(), "return 2") {
+		t.Errorf("WritePatch = %q; want the actual changed content", patch.String())
 	}
 
 	withoutPatch, err := Run(t.Context(), repo, dir, Options{})
@@ -291,8 +296,40 @@ func TestRun_UnmergedPathUsesWorktreeConflictContent(t *testing.T) {
 	if got := RenderPorcelain(report); got != "conflict.txt\t\tUNMERGED\t0\t0\n" {
 		t.Errorf("porcelain = %q", got)
 	}
-	if !strings.Contains(string(report.Patch), "<<<<<<< ours") || !strings.Contains(string(report.Patch), "worktree") {
-		t.Errorf("Report.Patch = %q; want worktree conflict content", report.Patch)
+	var patch bytes.Buffer
+	if err := report.WritePatch(&patch); err != nil {
+		t.Fatalf("WritePatch: %v", err)
+	}
+	if !strings.Contains(patch.String(), "<<<<<<< ours") || !strings.Contains(patch.String(), "worktree") {
+		t.Errorf("WritePatch = %q; want worktree conflict content", patch.String())
+	}
+}
+
+func TestRun_PatchDoesNotRetainAfterWrite(t *testing.T) {
+	t.Parallel()
+	dir, repo := newDiffTestRepo(t)
+	gittest.Write(t, dir, "b.py", "def existing():\n    return 2\n")
+
+	report, err := Run(t.Context(), repo, dir, Options{Patch: true})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	var first bytes.Buffer
+	if err := report.WritePatch(&first); err != nil {
+		t.Fatalf("WritePatch: %v", err)
+	}
+	if first.Len() == 0 {
+		t.Fatal("WritePatch wrote nothing")
+	}
+	if report.Patch != nil {
+		t.Errorf("Report.Patch still holds %d bytes after write", len(report.Patch))
+	}
+	var second bytes.Buffer
+	if err := report.WritePatch(&second); err != nil {
+		t.Fatalf("second WritePatch: %v", err)
+	}
+	if second.Len() != 0 {
+		t.Errorf("second WritePatch = %q; want empty after the body was already written", second.String())
 	}
 }
 

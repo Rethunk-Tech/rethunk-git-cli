@@ -9,7 +9,11 @@
 // back — rgit diff and rgit commit must agree on what a symbol is called.
 package diff
 
-import "github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/cli"
+import (
+	"io"
+
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/cli"
+)
 
 // Status is one row's classification. The six porcelain spellings it maps to
 // are specified in docs/CODES.md § Output records; StatusNoSymbols is
@@ -120,6 +124,27 @@ type Report struct {
 	// the identical scope and pathspec filter as the symbol-attributed Files
 	// above, since Run derives both from the same NumstatArgs/pathspecs.
 	Patch []byte
+
+	writePatch func(io.Writer) error
+}
+
+// WritePatch streams git's patch for this report to w. After a successful
+// write the body is not retained on the Report.
+func (r *Report) WritePatch(w io.Writer) error {
+	if r == nil {
+		return nil
+	}
+	if r.writePatch != nil {
+		fn := r.writePatch
+		r.writePatch = nil
+		return fn(w)
+	}
+	if len(r.Patch) == 0 {
+		return nil
+	}
+	_, err := w.Write(r.Patch)
+	r.Patch = nil
+	return err
 }
 
 // Dirty reports whether anything in the report is committable — the

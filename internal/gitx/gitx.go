@@ -474,26 +474,30 @@ func (r *Repo) BatchCatFile(ctx context.Context, requests []BatchCatFileRequest)
 		}
 		return nil, &ExecError{Args: args, Err: fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))}
 	}
+	if err := r.retryPromisorBatchMisses(ctx, requests, results); err != nil {
+		return nil, err
+	}
+	return results, nil
+}
+
+// retryPromisorBatchMisses fills --batch "missing" slots that ls-tree still
+// knows: --batch does not fetch, so an available promisor remote is retried
+// through CatFileSample at the same maxBlob bound.
+func (r *Repo) retryPromisorBatchMisses(ctx context.Context, requests []BatchCatFileRequest, results []BatchCatFileResult) error {
 	for i, req := range requests {
 		if results[i].Exists {
 			continue
 		}
 		known, submodule, err := r.catFilePathStatus(ctx, req.Rev, req.Path)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if !known || submodule {
 			continue
 		}
-		// --batch reports a promisor miss without fetching. Retry through
-		// the singular form so an available promisor remote can satisfy it;
-		// an unreachable remote then returns git's real exit-128 failure.
-		// Sample one byte past the cap: CatFile itself has no maxBlob, and
-		// an exact-cap blob is still allowed (same inclusive bound as
-		// readCatFileBatchResponses).
 		sample, exists, err := r.CatFileSample(ctx, req.Rev, req.Path, BatchCatFileMaxBlob+1)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if !exists {
 			continue
@@ -504,7 +508,7 @@ func (r *Repo) BatchCatFile(ctx context.Context, requests []BatchCatFileRequest)
 		}
 		results[i] = BatchCatFileResult{Content: sample, Exists: true}
 	}
-	return results, nil
+	return nil
 }
 
 // readCatFileBatchResponses parses exactly count responses off r, in the
@@ -945,6 +949,20 @@ func (r *Repo) DiffPatch(ctx context.Context, extra ...string) ([]byte, error) {
 	return r.checked(ctx, append(diffArgs(), extra...)...)
 }
 
+// DiffPatchTo is DiffPatch with git's patch streamed to w as git produces
+// it, so a caller that only prints the body never holds it.
+func (r *Repo) DiffPatchTo(ctx context.Context, w io.Writer, extra ...string) error {
+	args := append(diffArgs(), extra...)
+	res, err := r.runTo(ctx, nil, w, args...)
+	if err != nil {
+		return err
+	}
+	if res.ExitCode != 0 {
+		return gitError(args, res)
+	}
+	return nil
+}
+
 // parseNumstat reads `git diff --numstat -z` output: one record per change, a
 // "ADDED<TAB>DELETED<TAB>PATH" record NUL-terminated, and -- for a rename --
 // that record ending right after the second tab with the source and
@@ -1171,7 +1189,7 @@ func sweepStaleOnlyDirs() {
 	tmp := os.TempDir()
 	entries, _ := os.ReadDir(tmp)
 	for _, e := range entries {
-		if !e.IsDir() || !(strings.HasPrefix(e.Name(), "rgit-only-") || strings.HasPrefix(e.Name(), "rgit-merge-")) {
+		if !e.IsDir() || (!strings.HasPrefix(e.Name(), "rgit-only-") && !strings.HasPrefix(e.Name(), "rgit-merge-")) {
 			continue
 		}
 		if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > staleOnlyAge {
