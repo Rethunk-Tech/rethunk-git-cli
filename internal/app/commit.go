@@ -755,7 +755,8 @@ func (r *commitRun) planTargets(ctx context.Context, root, prefix string, repo *
 	}
 	plan, err := planner(ctx, repo, root, targets)
 	if err != nil {
-		code, msg := mapStageError(err)
+		fold, _ := repo.IgnoreCase(ctx)
+		code, msg := mapStageError(err, fold)
 		fmt.Fprintf(r.stderr, "rgit: %s\n", msg)
 		return nil, code
 	}
@@ -821,7 +822,8 @@ func (r *commitRun) stageTargets(ctx context.Context, root, prefix string, repo 
 	// its temp index.
 	if f.stageOnly {
 		if err := plan.Apply(ctx, repo, root); err != nil {
-			code, msg := mapStageError(err)
+			fold, _ := repo.IgnoreCase(ctx)
+			code, msg := mapStageError(err, fold)
 			fmt.Fprintf(r.stderr, "rgit: %s\n", msg)
 			return results, nil, code, true
 		}
@@ -847,7 +849,8 @@ func (r *commitRun) stageTargets(ctx context.Context, root, prefix string, repo 
 		stageErr = plan.ApplyWithSnapshot(ctx, repo, root, snap)
 	}
 	if stageErr != nil {
-		code, msg := mapStageError(stageErr)
+		fold, _ := repo.IgnoreCase(ctx)
+		code, msg := mapStageError(stageErr, fold)
 		fmt.Fprintf(r.stderr, "rgit: %s\n", msg)
 		return results, snap, code, true
 	}
@@ -1160,14 +1163,14 @@ func rollbackIndex(ctx context.Context, stderr io.Writer, snap *synth.IndexSnaps
 // docs/USAGE.md's table assigns it. Both error types already carry their
 // own Code field and format their own message via Error(), so this is a
 // pure dispatch, not a second source of truth about what each code means.
-func mapStageError(err error) (exitcode.Code, string) {
+func mapStageError(err error, fold bool) (exitcode.Code, string) {
 	if perr, ok := errors.AsType[*synth.PathError](err); ok {
 		msg := perr.Error()
 		if perr.Code == exitcode.UnsupportedLanguage {
 			// synth/stage.go's own error names the extension in its Path,
 			// unlike resolve.ResolveError below -- see diff.go's
 			// counterpart for why that side needs a different lookup.
-			msg += unsupportedLanguageHint(filepath.Ext(perr.Path))
+			msg += unsupportedLanguageHint(filepath.Ext(perr.Path), fold)
 		}
 		return perr.Code, msg
 	}

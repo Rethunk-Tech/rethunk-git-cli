@@ -61,6 +61,20 @@ func TestRun_LanguagesAndDoctorOmitSQLWithoutTag(t *testing.T) {
 		qt.Assert(t, qt.Not(qt.StringContains(stdout, "sql")))
 	})
 
+	t.Run("SQL extension with ignorecase still names the rebuild hint", func(t *testing.T) {
+		dir := chdirTempRepo(t)
+		gittest.Git(t.Context(), t, dir, "config", "core.ignorecase", "true")
+		writeAppFile(t, dir, "q.SQL", "SELECT 1;\n")
+		gittest.Commit(t.Context(), t, dir, "chore: add SQL fixture")
+		writeAppFile(t, dir, "q.SQL", "SELECT 2;\n")
+
+		_, stderr, code := runApp(t, "commit", "-m", "feat(x): y", "q.SQL:Anything")
+
+		qt.Assert(t, qt.Equals(code, exitcode.UnsupportedLanguage))
+		qt.Assert(t, qt.StringContains(stderr, "rgit_sql"))
+		qt.Assert(t, qt.StringContains(stderr, "docs/INSTALL.md"))
+	})
+
 	t.Run("sql anchor still refused, with a rebuild hint", func(t *testing.T) {
 		dir := chdirTempRepo(t)
 		writeAppFile(t, dir, "q.sql", "SELECT 1;\n")

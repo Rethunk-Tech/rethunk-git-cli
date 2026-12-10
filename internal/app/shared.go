@@ -612,7 +612,7 @@ func resolveAnchorExtent(ctx context.Context, dir string, stderr io.Writer, open
 	}
 	if !ok {
 		rerr := &resolve.ResolveError{Code: exitcode.UnsupportedLanguage, Anchor: c.Anchor.Name, Path: file}
-		fmt.Fprintf(stderr, "rgit: %s\n", rerr.Error()+unsupportedLanguageHint(filepath.Ext(file)))
+		fmt.Fprintf(stderr, "rgit: %s\n", rerr.Error()+unsupportedLanguageHint(filepath.Ext(file), ignoreCase))
 		return nil, "", nil, nil, "", rerr.Code
 	}
 
@@ -671,8 +671,8 @@ func warnOrdinalAnchor(stderr io.Writer, file, anchorName string) {
 // Both mapStageError (commit.go) and runDiff's own resolve.ResolveError
 // handling (diff.go) call this on an exitcode.UnsupportedLanguage failure,
 // so a .sql anchor gets the same rebuild hint whichever subcommand hit it.
-func unsupportedLanguageHint(ext string) string {
-	tag, ok := resolve.GatedTag(ext)
+func unsupportedLanguageHint(ext string, fold bool) string {
+	tag, ok := resolve.GatedTagFolding(ext, fold)
 	if !ok {
 		return ""
 	}
@@ -769,7 +769,7 @@ func walkRenameSegments(ctx context.Context, repo *gitx.Repo, cmdName, startRev,
 		// script mid-history: the current name resolved, the old one did not.
 		lang, ok := resolve.ForPathFolding(file, src, ignoreCase)
 		if !ok {
-			fmt.Fprintf(stderr, "rgit: %s: %q: unsupported language before the rename to its current name%s\n", cmdName, file, unsupportedLanguageHint(filepath.Ext(file)))
+			fmt.Fprintf(stderr, "rgit: %s: %q: unsupported language before the rename to its current name%s\n", cmdName, file, unsupportedLanguageHint(filepath.Ext(file), ignoreCase))
 			return exitcode.UnsupportedLanguage
 		}
 		res, err = resolve.ResolveContext(ctx, lang, src, anchorName)

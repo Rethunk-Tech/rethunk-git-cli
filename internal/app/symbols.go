@@ -340,7 +340,7 @@ func symbolLines(ctx context.Context, root, prefix string, repo *gitx.Repo, igno
 		return nil, exitcode.GitFailure
 	}
 	if !ok {
-		fmt.Fprintf(stderr, "rgit: unsupported language for %q%s\n", positional, unsupportedLanguageHint(filepath.Ext(path)))
+		fmt.Fprintf(stderr, "rgit: unsupported language for %q%s\n", positional, unsupportedLanguageHint(filepath.Ext(path), ignoreCase))
 		return nil, exitcode.UnsupportedLanguage
 	}
 	if forCommit && resolve.IsStructuredData(lang) {

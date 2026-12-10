@@ -46,3 +46,16 @@ func TestGatedTag_AgreesWithForExtension(t *testing.T) {
 		t.Errorf("GatedTag(\".sql\") tag = %q; want %q", tag, SQLBuildTag)
 	}
 }
+
+func TestGatedTagFolding_SQLUpper(t *testing.T) {
+	t.Parallel()
+
+	if _, ok := GatedTagFolding(".SQL", false); ok {
+		t.Fatal("GatedTagFolding(.SQL, false) ok = true; want false")
+	}
+	folded, foldOK := GatedTagFolding(".SQL", true)
+	exact, exactOK := GatedTag(".sql")
+	if foldOK != exactOK || folded != exact {
+		t.Errorf("GatedTagFolding(.SQL, true) = (%q, %v); want GatedTag(.sql) (%q, %v)", folded, foldOK, exact, exactOK)
+	}
+}

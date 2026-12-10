@@ -98,7 +98,8 @@ func runDiff(ctx context.Context, dir string, args []string, stdout, stderr io.W
 
 	report, err := diffpkg.Run(ctx, repo, root, opts)
 	if err != nil {
-		return diffRunFailure(err, stderr)
+		fold, _ := repo.IgnoreCase(ctx)
+		return diffRunFailure(err, stderr, fold)
 	}
 
 	// Reported, never fatal: the identical disagreement is exit 6 at commit
@@ -265,7 +266,7 @@ func buildDiffOptions(ctx context.Context, f *diffFlags, positionals []string, r
 }
 
 // diffRunFailure maps an error from diffpkg.Run to its exit code.
-func diffRunFailure(err error, stderr io.Writer) exitcode.Code {
+func diffRunFailure(err error, stderr io.Writer, fold bool) exitcode.Code {
 	if uerr, ok := errors.AsType[*diffpkg.UsageError](err); ok {
 		fmt.Fprintf(stderr, "rgit: %v\n", uerr)
 		return exitcode.InvalidUsage
@@ -285,7 +286,7 @@ func diffRunFailure(err error, stderr io.Writer) exitcode.Code {
 			// straight off the error rather than recovered by matching
 			// the failed anchor's bare name back against allSyms.
 			if ext, ok := extForFailedSym(rerr); ok {
-				msg += unsupportedLanguageHint(ext)
+				msg += unsupportedLanguageHint(ext, fold)
 			}
 		}
 		fmt.Fprintf(stderr, "rgit: %s\n", msg)

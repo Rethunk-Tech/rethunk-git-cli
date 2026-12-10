@@ -1,5 +1,7 @@
 package resolve
 
+import "strings"
+
 // SQLBuildTag is lang_sql.go's build tag, spelled once so gatedExtensionTags
 // and this package's tests cannot drift from each other. lang_sql.go's
 // `//go:build rgit_sql` line must stay a literal: the toolchain parses build
@@ -32,7 +34,17 @@ var gatedExtensionTags = map[string]string{
 // This is what internal/app's exit-9 rebuild hint needs; the user-facing
 // sentence stays there.
 func GatedTag(ext string) (tag string, ok bool) {
+	return GatedTagFolding(ext, false)
+}
+
+// GatedTagFolding is GatedTag with the same case-folding decision
+// ForExtensionFolding uses.
+func GatedTagFolding(ext string, fold bool) (tag string, ok bool) {
 	tag, known := gatedExtensionTags[ext]
+	if !known && fold {
+		ext = strings.ToLower(ext)
+		tag, known = gatedExtensionTags[ext]
+	}
 	if !known {
 		return "", false
 	}
