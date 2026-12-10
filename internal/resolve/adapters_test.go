@@ -319,7 +319,7 @@ func TestResolve_ImportsPseudoOnStatementLanguages(t *testing.T) {
 		src  string
 		want string
 	}{
-		{".py", "import os\nfrom sys import path\n\ndef foo():\n    pass\n", "import os\nfrom sys import path"},
+		{".py", "from __future__ import annotations\nimport os\nfrom sys import path\n\ndef foo():\n    pass\n", "from __future__ import annotations\nimport os\nfrom sys import path"},
 		{".ts", "import { x } from './x';\nimport y from './y';\nexport function foo() {}\n", "import { x } from './x';\nimport y from './y';"},
 		{".rs", "use std::io;\nuse std::fmt;\n\nfn main() {}\n", "use std::io;\nuse std::fmt;"},
 		{".css", "@import \"x.css\";\n.parent { color: red; }\n", "@import \"x.css\";"},

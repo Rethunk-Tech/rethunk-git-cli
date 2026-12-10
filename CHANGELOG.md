@@ -28,6 +28,7 @@ Notable changes to `rgit`. The format follows
 - `rgit commit` stages a new file as `100644` when `core.fileMode=false`, matching `git add`.
 - `rgit commit FILE:SYMBOL` on a new CRLF file keeps the worktree's trailing `\r\n` instead of appending a bare LF.
 - `rgit commit FILE:SYMBOL` stages new same-file declarations referenced transitively (A→B→C), not only the first hop.
+- Python `from __future__ import` is part of `@imports` (and so of a new-file commit by those anchors).
 - Markdown heading slugs keep Unicode letters and digits, so accented and non-Latin headings are addressable and no longer collide on ASCII-only folds.
 - JSON and JSONC keys with escape sequences use the full quoted inner text as the anchor name.
 - YAML block-scalar lines that start with `#` stay in the key's extent instead of being trimmed as comments.

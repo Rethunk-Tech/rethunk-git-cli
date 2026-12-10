@@ -25,10 +25,10 @@ func (p *pythonLanguage) TSLanguage() *ts.Language { return p.lang }
 func (p *pythonLanguage) IsComment(kind string) bool { return kind == "comment" }
 
 func (p *pythonLanguage) ImportKinds() []string {
-	// from-imports are a distinct node kind, not a variant of import_statement;
-	// omitting import_from_statement would silently drop every "from x import
-	// y" from @imports.
-	return []string{"import_statement", "import_from_statement"}
+	// from-imports and from-__future__-imports are distinct node kinds, not
+	// variants of import_statement; omitting them would silently drop those
+	// lines from @imports.
+	return []string{"import_statement", "import_from_statement", "future_import_statement"}
 }
 
 func (p *pythonLanguage) HeaderKinds() []string {
