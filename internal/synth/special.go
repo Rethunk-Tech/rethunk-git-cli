@@ -41,6 +41,88 @@ const (
 	pathAssumeUnchanged
 )
 
+// Origin is which store ClassifyAt asks: the worktree (Lstat, no follow),
+// the index, or a revision tree. Diff uses each side's own origin;
+// commit's classifyPath still prefers the worktree and falls back to HEAD.
+type Origin int
+
+const (
+	OriginWorktree Origin = iota
+	OriginIndex
+	OriginRevision
+)
+
+func (k pathKind) IsSymlink() bool { return k == pathSymlink }
+
+func (k pathKind) Refusal(path string) error { return refusalFor(path, k) }
+
+// ClassifyPath is commit's kind: worktree Lstat first, HEAD tree if absent.
+func ClassifyPath(ctx context.Context, repo *gitx.Repo, root, path string) (pathKind, error) {
+	return classifyPath(ctx, repo, root, path)
+}
+
+// ClassifyAt reports kind from one origin only, so a worktree symlink is
+// never read as its target and an index or revision 120000 is never
+// mistaken for the worktree file.
+func ClassifyAt(ctx context.Context, repo *gitx.Repo, root, path string, origin Origin, rev string) (pathKind, error) {
+	switch origin {
+	case OriginWorktree:
+		return classifyWorktreeSide(root, path)
+	case OriginIndex:
+		return classifyIndexEntry(ctx, repo, path)
+	case OriginRevision:
+		if rev == "" {
+			rev = "HEAD"
+		}
+		return classifyTreeEntry(ctx, repo, rev, path)
+	default:
+		return pathRegular, fmt.Errorf("synth: unknown path origin %d", origin)
+	}
+}
+
+func classifyWorktreeSide(root, path string) (pathKind, error) {
+	info, err := os.Lstat(filepath.Join(root, path))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return pathRegular, nil
+		}
+		return pathRegular, err
+	}
+	kind, _, err := classifyWorktreeEntry(root, path, info)
+	return kind, err
+}
+
+func classifyIndexEntry(ctx context.Context, repo *gitx.Repo, path string) (pathKind, error) {
+	unmerged, err := repo.IsUnmerged(ctx, path)
+	if err != nil {
+		return pathRegular, err
+	}
+	if unmerged {
+		return pathUnmerged, nil
+	}
+	mode, found, err := repo.LsFilesStage(ctx, path)
+	if err != nil {
+		return pathRegular, err
+	}
+	if !found {
+		return pathRegular, nil
+	}
+	switch mode {
+	case "120000":
+		return pathSymlink, nil
+	case "160000":
+		return pathGitlink, nil
+	}
+	sample, exists, err := repo.CatFileSample(ctx, "", path, util.BinarySampleLimit)
+	if err != nil {
+		return pathRegular, err
+	}
+	if exists && util.LooksBinary(sample) {
+		return pathBinary, nil
+	}
+	return pathRegular, nil
+}
+
 // classifyPath determines a path's kind by preferring the worktree entry
 // (Lstat, so a symlink is detected as itself rather than followed) and
 // falling back to the HEAD tree entry when the worktree has nothing --
@@ -89,21 +171,21 @@ func classifyPath(ctx context.Context, repo *gitx.Repo, root, path string) (path
 		// initialized one does (exit 10), rather than falling all the way
 		// through to a misleading "no grammar registered" (exit 9) once the
 		// directory's own contents turn out unparseable.
-		return classifyTreeEntry(ctx, repo, path)
+		return classifyTreeEntry(ctx, repo, "HEAD", path)
 	case !os.IsNotExist(statErr):
 		return pathRegular, statErr
 	}
 
-	return classifyTreeEntry(ctx, repo, path)
+	return classifyTreeEntry(ctx, repo, "HEAD", path)
 }
 
 // classifyTreeEntry is classifyPath's HEAD-tree fallback, shared by the
 // "absent from the worktree entirely" path and the "worktree directory
 // exists but isn't recognizably a submodule" path above -- both ultimately
-// ask the identical question, "what does HEAD's own tree say this path is",
-// and must answer it identically.
-func classifyTreeEntry(ctx context.Context, repo *gitx.Repo, path string) (pathKind, error) {
-	entry, found, err := repo.LsTreeTolerant(ctx, "HEAD", path)
+// ask the identical question, "what does this revision's own tree say this
+// path is", and must answer it identically.
+func classifyTreeEntry(ctx context.Context, repo *gitx.Repo, rev, path string) (pathKind, error) {
+	entry, found, err := repo.LsTreeTolerant(ctx, rev, path)
 	if err != nil {
 		return pathRegular, err
 	}
@@ -116,7 +198,7 @@ func classifyTreeEntry(ctx context.Context, repo *gitx.Repo, path string) (pathK
 	case "160000":
 		return pathGitlink, nil
 	}
-	sample, exists, err := repo.CatFileSample(ctx, "HEAD", path, util.BinarySampleLimit)
+	sample, exists, err := repo.CatFileSample(ctx, rev, path, util.BinarySampleLimit)
 	if err != nil {
 		return pathRegular, err
 	}

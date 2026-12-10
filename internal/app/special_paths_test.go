@@ -1,6 +1,8 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -63,6 +65,27 @@ func TestRun_CommitPathspecOnSkipWorktreeDelegatesToGit(t *testing.T) {
 
 	qt.Assert(t, qt.Equals(code, exitcode.GitFailure))
 	qt.Assert(t, qt.StringContains(stderr, "git add -- tracked.go"))
+}
+
+func TestRun_SymbolsAndFindSkipTrackedSymlinkToSource(t *testing.T) {
+	t.Parallel()
+	dir := tempRepo(t)
+	writeAppFile(t, dir, "a.go", "package a\n\nfunc Target() {}\n")
+	if err := os.Symlink("a.go", filepath.Join(dir, "link.go")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	gitOut(t, dir, "add", "--", "a.go", "link.go")
+	gitOut(t, dir, "commit", "-q", "-m", "chore: tracked link")
+
+	stdout, stderr, code := runApp(t, "-C", dir, "symbols", "--for-commit", "link.go")
+	assertSpecialPathRefusal(t, stderr, code, "symlink")
+	qt.Assert(t, qt.Equals(stdout, ""))
+
+	stdout, stderr, code = runApp(t, "-C", dir, "find", "--names", "Target")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr: %s", stderr))
+	qt.Assert(t, qt.DeepEquals(findHeaderNames(t, stdout), []string{"Target"}))
+	qt.Assert(t, qt.StringContains(stdout, "a.go:"))
+	qt.Assert(t, qt.Not(qt.StringContains(stdout, "link.go")))
 }
 
 func assertSpecialPathRefusal(t *testing.T, stderr string, code exitcode.Code, reason string) {

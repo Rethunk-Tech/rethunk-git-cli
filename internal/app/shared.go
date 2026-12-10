@@ -20,6 +20,7 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/exitcode"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/synth"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/util"
 )
 
@@ -154,6 +155,31 @@ func parseCountFlag(args []string, i int, cmd, name, help string, stderr io.Writ
 
 func readWorktreeFile(rootDir, path string) ([]byte, error) {
 	return util.ReadFileInRoot(rootDir, path)
+}
+
+func refuseSpecialForRead(ctx context.Context, repo *gitx.Repo, root, path, sourceRev string, stderr io.Writer) exitcode.Code {
+	var (
+		kind interface{ Refusal(string) error }
+		err  error
+	)
+	if sourceRev != "" {
+		kind, err = synth.ClassifyAt(ctx, repo, root, path, synth.OriginRevision, sourceRev)
+	} else {
+		kind, err = synth.ClassifyPath(ctx, repo, root, path)
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "rgit: %v\n", err)
+		return exitcode.GitFailure
+	}
+	rerr := kind.Refusal(path)
+	if rerr == nil {
+		return exitcode.Success
+	}
+	fmt.Fprintf(stderr, "rgit: %v\n", rerr)
+	if perr, ok := errors.AsType[*synth.PathError](rerr); ok {
+		return perr.Code
+	}
+	return exitcode.SpecialPathRefused
 }
 
 // readWorktreeOrHEAD reads path from the worktree, falling back to HEAD's blob
@@ -566,6 +592,10 @@ func resolveAnchorExtent(ctx context.Context, dir string, stderr io.Writer, open
 	if err != nil {
 		fmt.Fprintf(stderr, "rgit: %v\n", err)
 		return nil, "", nil, nil, "", exitcode.InvalidUsage
+	}
+
+	if code := refuseSpecialForRead(ctx, repo, root, file, sourceRev, stderr); code != exitcode.Success {
+		return nil, "", nil, nil, "", code
 	}
 
 	ignoreCase, ignoreCaseCode := ignoreCaseOrFail(ctx, repo, stderr)

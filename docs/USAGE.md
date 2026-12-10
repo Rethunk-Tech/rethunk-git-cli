@@ -352,7 +352,9 @@ $ rgit symbols --with-lines auth.go
 ```
 
 Lists resolvable symbols from the worktree, or `HEAD` if the worktree
-copy is gone. Path in neither: error. `--for-commit` omits structured-data
+copy is gone. Path in neither: error. A symlink, gitlink, binary, or
+other special path is exit 10, as `commit` is — the target's declarations
+are not listed under the link. `--for-commit` omits structured-data
 symbols `commit` refuses; a supported structured-data file still exits 0
 with no output.
 
@@ -393,7 +395,8 @@ only. `--json`: [`CODES.md`](CODES.md#rgit-find---json).
 
 Header line: `path:start-end kind name`. Exit 0 with hits, 1 with none
 (stderr names the dirs searched and the file count). No query: 129.
-Does not start language servers.
+Does not start language servers. Tracked symlinks and other special
+paths are skipped rather than searched through their target.
 
 ## Land
 

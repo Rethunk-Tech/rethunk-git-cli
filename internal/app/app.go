@@ -250,8 +250,8 @@ func parseChdir(args []string, stderr io.Writer) (dir string, rest []string, cod
 			fmt.Fprintln(stderr, usageLine)
 			return "", nil, exitcode.InvalidUsage, false
 		}
-		switch next := args[1]; {
-		case next == "":
+		switch next := args[1]; next {
+		case "":
 		default:
 			dir = underDir(dir, next)
 		}

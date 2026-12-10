@@ -17,6 +17,7 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/exitcode"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/synth"
 )
 
 const findHelp = `usage: rgit find [--bodies N] [--limit N] [--names] [--json] <query> [dir...] (parsers: use --json for JSON records)
@@ -213,7 +214,7 @@ func planFindSearches(ctx context.Context, chdir string, dirs []string, stderr i
 		if code != exitcode.Success {
 			return nil, code
 		}
-		fi, err := os.Stat(abs)
+		fi, err := os.Stat(abs) //nolint:gosec // abs is the caller's DIR, resolved under -C like git -C
 		if err != nil {
 			fmt.Fprintf(stderr, "rgit: find: no such directory %q\n%s", d, usageHint(findHelp))
 			return nil, exitcode.InvalidUsage
@@ -367,6 +368,10 @@ func (h *findHit) loadBody(ctx context.Context) {
 }
 
 func readFindSource(ctx context.Context, root string, repo *gitx.Repo, path string) ([]byte, bool) {
+	kind, err := synth.ClassifyPath(ctx, repo, root, path)
+	if err != nil || kind.Refusal(path) != nil {
+		return nil, false
+	}
 	src, _, exists, err := readWorktreeOrHEAD(ctx, repo, root, path)
 	return src, err == nil && exists
 }

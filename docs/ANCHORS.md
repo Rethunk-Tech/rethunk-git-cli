@@ -86,7 +86,9 @@ comment; `@imports` does not resolve (`<link>` / `<script src>` are ordinary tag
 ## Paths that anchors cannot address
 
 `commit` refuses (exit 10) on symlink, gitlink, binary, unmerged,
-skip-worktree, and assume-unchanged. Name the path.
+skip-worktree, and assume-unchanged. `symbols`, `show`, `blame`, and `log`
+refuse the same kinds before reading; `find` skips them. `diff` still
+treats a symlink as no symbols without following it. Name the path.
 
 | Kind | How it stages |
 | --- | --- |

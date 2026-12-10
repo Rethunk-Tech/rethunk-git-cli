@@ -310,6 +310,10 @@ func symbolLines(ctx context.Context, root, prefix string, repo *gitx.Repo, igno
 		}
 	}
 
+	if code := refuseSpecialForRead(ctx, repo, root, path, "", stderr); code != exitcode.Success {
+		return nil, code
+	}
+
 	src, headExists, exists, err := readWorktreeOrHEAD(ctx, repo, root, path)
 	if err == nil && !exists {
 		err = os.ErrNotExist

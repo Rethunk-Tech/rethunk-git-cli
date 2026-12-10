@@ -16,7 +16,7 @@ Authoritative exit codes and machine-readable output. Flags:
 | 6 | Normalized LSP ↔ tree-sitter extent mismatch (`commit` only) |
 | 7 | Gitignored and untracked |
 | 9 | Unsupported language for a symbol anchor |
-| 10 | Symbol anchor refused on a special path (`commit` only) |
+| 10 | Symbol anchor refused on a special path (`commit`, `symbols`, `show`, `blame`, `log`) |
 | 11 | All named targets resolve but have no uncommitted changes |
 | 12 | Symbol anchor on JSON/JSONC/JSON5/YAML/TOML (`commit` only) |
 | 13 | `land --branch` (without `--push`) could not fast-forward: the checkout's own uncommitted edits touch files the branch changes. Retry later |
@@ -60,7 +60,7 @@ A plain path or no anchor: **129**.
 
 ### `blame` shares the anchor codes, not the staging ones
 
-3, 4, 9. Staging codes (1, 5–8, 10–12) do not apply. Past resolution,
+3, 4, 9, 10. Staging codes (1, 5–8, 11–12) do not apply. Past resolution,
 `git blame`'s exit folds into 128. `--source` as `show`. Combined with
 `--follow-rename`, the walk starts at that revision.
 
