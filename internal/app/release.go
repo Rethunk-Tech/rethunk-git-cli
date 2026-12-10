@@ -24,8 +24,9 @@ tag, then make install as land --install does.
 
 Refused before anything changes: the tag exists locally or on the remote, tracked
 files are dirty, the default branch is behind its upstream, or HEAD is not the
-default branch. A land that goes to a PR instead of a direct push stops before the
-tag: tag after it merges.
+default branch. A red gate leaves no tag; the same release then lands the unpushed
+chore(release) commit. A land that goes to a PR instead of a direct push stops
+before the tag: tag after it merges.
 
 Version sites bumped when present (each printed; "no version site found" if none):
   package.json "version"; pyproject.toml [project]/[tool.poetry] version (then uv lock
@@ -35,7 +36,8 @@ Version sites bumped when present (each printed; "no version site found" if none
   and the old one loses "(current)"); CHANGELOG.md "## [Unreleased]" (a dated
   "## [X.Y.Z]" heading goes under a fresh one). A Go module whose path ends in /vN
   and whose new major is higher is rewritten to /vM in go.mod and every tracked .go
-  file. Go CLIs versioned from git describe need no file.
+  file. vendor/, testdata/ and third_party/ Go files are skipped; more than one
+  remaining var Version is refused. Go CLIs versioned from git describe need no file.
 
 Flags:
   --repo PATH  repository to release (default: the current directory)
@@ -106,27 +108,30 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 		return exitcode.LandSkipped
 	}
 
-	changed, err := bumpVersionSites(ctx, top, d, m[1], ver)
-	if err != nil {
-		fmt.Fprintln(d.stderr, "rgit release: "+err.Error())
-		return exitcode.GitFailure
-	}
-	if len(changed) == 0 {
-		// A Go CLI versioned from git describe has no file to bump but keeps a changelog; anything else has nothing to release.
-		if _, err := readRepoFile(top, "CHANGELOG.md"); err != nil {
-			fmt.Fprintln(d.stderr, "rgit release: refused: no version site bumped and no CHANGELOG.md")
-			return exitcode.LandSkipped
+	// A red gate left this unpushed chore(release) commit; land it, do not bump or commit again.
+	if !pendingReleaseCommit(top, tag, d) {
+		changed, err := bumpVersionSites(ctx, top, d, m[1], ver)
+		if err != nil {
+			fmt.Fprintln(d.stderr, "rgit release: "+err.Error())
+			return exitcode.GitFailure
 		}
-		fmt.Fprintln(d.info(), top+": no version site found; tagging only")
-	}
-	for _, c := range changed {
-		fmt.Fprintln(d.info(), top+": bumped "+c)
-	}
-	args2 := []string{"commit", "-q", "--allow-empty", "-m", "chore(release): " + tag}
-	_, _ = d.git.run(top, "add", "-u")
-	if out, err := d.git.run(top, args2...); err != nil {
-		fmt.Fprintln(d.stderr, summaryRed(top, out))
-		return exitcode.GitFailure
+		if len(changed) == 0 {
+			// A Go CLI versioned from git describe has no file to bump but keeps a changelog; anything else has nothing to release.
+			if _, err := readRepoFile(top, "CHANGELOG.md"); err != nil {
+				fmt.Fprintln(d.stderr, "rgit release: refused: no version site bumped and no CHANGELOG.md")
+				return exitcode.LandSkipped
+			}
+			fmt.Fprintln(d.info(), top+": no version site found; tagging only")
+		}
+		for _, c := range changed {
+			fmt.Fprintln(d.info(), top+": bumped "+c)
+		}
+		args2 := []string{"commit", "-q", "--allow-empty", "-m", "chore(release): " + tag}
+		_, _ = d.git.run(top, "add", "-u")
+		if out, err := d.git.run(top, args2...); err != nil {
+			fmt.Fprintln(d.stderr, summaryRed(top, out))
+			return exitcode.GitFailure
+		}
 	}
 
 	res := landOne(landTarget, d)
@@ -181,6 +186,17 @@ func releaseRefusal(repo, def, tag string, d landDeps) string {
 		return fmt.Sprintf("%s is behind its upstream by %d", def, behind)
 	}
 	return ""
+}
+
+// pendingReleaseCommit is true when HEAD is an unpushed chore(release) for tag,
+// so a second rgit release can land that commit instead of making another.
+func pendingReleaseCommit(repo, tag string, d landDeps) bool {
+	subj, err := d.git.run(repo, "log", "-1", "--format=%s")
+	if err != nil || strings.TrimSpace(subj) != "chore(release): "+tag {
+		return false
+	}
+	ahead, _, err := aheadBehind(repo, d)
+	return err == nil && ahead > 0
 }
 
 var (

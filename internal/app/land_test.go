@@ -3986,6 +3986,43 @@ func TestReleaseBumpsPackageJSONAndPyproject(t *testing.T) {
 	}
 }
 
+func TestReleaseRetriesAfterRedGateWithoutDuplicateCommit(t *testing.T) {
+	t.Parallel()
+	dir, bare := repoWithOrigin(t)
+	gittest.Write(t, dir, "package.json", "{\n  \"name\": \"x\",\n  \"version\": \"0.2.0\"\n}\n")
+	gittest.Write(t, dir, "Makefile", ".PHONY: install\ninstall:\n\t@echo rel-bin\n")
+	gittest.Commit(t.Context(), t, dir, "manifest")
+	gitOut(t, dir, "push", "origin", "HEAD")
+
+	d, stdout, stderr := releaseDeps(t)
+	d.gate = func(string, bool) (string, error) { return "gate: failed: unit\n", errors.New("exit 1") }
+	if code := runReleaseWith(t.Context(), dir, []string{"v0.3.0"}, d); code != exitcode.LandRed {
+		t.Fatalf("first code = %v stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	first := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	if got := strings.TrimSpace(gitOut(t, dir, "log", "-1", "--format=%s")); got != "chore(release): v0.3.0" {
+		t.Fatalf("first subject = %q", got)
+	}
+
+	d2, stdout2, stderr2 := releaseDeps(t)
+	if code := runReleaseWith(t.Context(), dir, []string{"v0.3.0"}, d2); code != exitcode.Success {
+		t.Fatalf("retry code = %v stdout=%q stderr=%q", code, stdout2, stderr2)
+	}
+	second := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	if first != second {
+		t.Errorf("retry made a second commit: %s then %s\n%s", first, second, gitOut(t, dir, "log", "--oneline", "-5"))
+	}
+	if got := strings.TrimSpace(gitOut(t, dir, "log", "--grep=chore(release): v0.3.0", "--format=%H")); got != first {
+		t.Errorf("release commits = %q", got)
+	}
+	if strings.Contains(stdout2.String(), "no version site found") {
+		t.Errorf("retry tagged-only: %q", stdout2)
+	}
+	if got := strings.TrimSpace(gitOut(t, bare, "rev-parse", "v0.3.0^{commit}")); got != first {
+		t.Errorf("tag at %s; want %s", got, first)
+	}
+}
+
 func TestReleaseRefusesMultipleGoVersion(t *testing.T) {
 	t.Parallel()
 	dir, _ := repoWithOrigin(t)

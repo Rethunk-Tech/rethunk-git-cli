@@ -508,7 +508,9 @@ One call per version: bump, commit `chore(release): vX.Y.Z`, `land` (gate, direc
 push), annotated tag on the pushed commit, push the tag, `make install` as
 `land --install` does. Refused (14) before any change when the tag exists locally
 or on the remote, tracked files are dirty, HEAD is not the default branch, or it is
-behind its upstream. A red gate exits 1 and no tag is made; a land that goes to a
+behind its upstream. A red gate exits 1 and no tag is made; the same `rgit
+release` for that tag then lands the unpushed `chore(release)` commit without
+bumping or committing again. A land that goes to a
 PR exits 14 before the tag.
 
 Sites bumped when present:
