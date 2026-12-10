@@ -6,13 +6,55 @@ import (
 	ts "github.com/tree-sitter/go-tree-sitter"
 )
 
-// docStart walks backward through node's named siblings while they are
-// comments, extending the start of the extent over each one. It stops the
-// first time the gap between a comment's end and the current start contains
-// more than one newline — the blank-line rule: a comment block directly
+type siblingPair struct {
+	prev *ts.Node
+	next *ts.Node
+}
+
+type siblingIndex map[uintptr]siblingPair
+
+func indexSiblings(root *ts.Node) siblingIndex {
+	index := make(siblingIndex)
+	cursor := root.Walk()
+	defer cursor.Close()
+	var previous []*ts.Node
+	depth := 0
+	for {
+		node := cursor.Node()
+		if len(previous) <= depth {
+			previous = append(previous, make([]*ts.Node, depth-len(previous)+1)...)
+		}
+		if node.IsNamed() {
+			pair := siblingPair{prev: previous[depth]}
+			if pair.prev != nil {
+				prevPair := index[pair.prev.Id()]
+				prevPair.next = node
+				index[pair.prev.Id()] = prevPair
+			}
+			index[node.Id()] = pair
+			previous[depth] = node
+		}
+		if cursor.GotoFirstChild() {
+			previous = previous[:depth+1]
+			depth++
+			continue
+		}
+		for !cursor.GotoNextSibling() {
+			if !cursor.GotoParent() {
+				return index
+			}
+			depth--
+		}
+		previous = previous[:depth+1]
+	}
+}
+
+// docStart walks backward through named siblings, attaching comments until
+// the gap between a comment and the current start contains more than one newline.
+// The blank-line rule: a comment block directly
 // above a symbol with no intervening blank line belongs to it; a blank line
 // breaks the association (docs/ANCHORS.md).
-func docStart(lang Language, src []byte, node *ts.Node) uint {
+func docStart(lang Language, src []byte, node *ts.Node, siblings siblingIndex) uint {
 	attaches := func(string) bool { return false }
 	if a, ok := lang.(prefixAttacher); ok {
 		attaches = a.attachesPrefix
@@ -23,7 +65,7 @@ func docStart(lang Language, src []byte, node *ts.Node) uint {
 	}
 
 	start := node.StartByte()
-	prev := node.PrevNamedSibling()
+	prev := siblings[node.Id()].prev
 	for prev != nil {
 		switch {
 		case attaches(prev.Kind()):
@@ -65,7 +107,7 @@ func docStart(lang Language, src []byte, node *ts.Node) uint {
 			return start
 		}
 		start = prev.StartByte()
-		prev = prev.PrevNamedSibling()
+		prev = siblings[prev.Id()].prev
 	}
 	return start
 }
@@ -109,17 +151,17 @@ type prefixAttacher interface {
 
 // fullExtent is [docStart, extentEnd) — the symbol together with any leading
 // comments attributed to it.
-func fullExtent(lang Language, src []byte, node *ts.Node) Extent {
-	return Extent{Start: docStart(lang, src, node), End: sameLineComment(lang, src, node, extentEnd(lang, src, node))}
+func fullExtent(lang Language, src []byte, node *ts.Node, siblings siblingIndex) Extent {
+	return Extent{Start: docStart(lang, src, node, siblings), End: sameLineComment(lang, src, node, extentEnd(lang, src, node), siblings)}
 }
 
 // sameLineComment grows end over a comment that follows the node on its last line, so a diff
 // that assigns that line to the symbol and a commit of the symbol take the same bytes.
-func sameLineComment(lang Language, src []byte, node *ts.Node, end uint) uint {
+func sameLineComment(lang Language, src []byte, node *ts.Node, end uint, siblings siblingIndex) uint {
 	if _, ok := lang.(trailingCommentTrimmer); ok {
 		return end
 	}
-	next := node.NextNamedSibling()
+	next := siblings[node.Id()].next
 	if next == nil || !lang.IsComment(next.Kind()) || next.StartByte() < end || bytes.IndexByte(src[end:next.StartByte()], '\n') >= 0 {
 		return end
 	}

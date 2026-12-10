@@ -181,10 +181,11 @@ func toplevelExtent(lang Language, src []byte, root *ts.Node, idx *index) (Exten
 	}
 	first, last := idx.order[0], idx.order[len(idx.order)-1]
 	ext := Extent{Start: first.Full.Start, End: last.Full.End}
+	siblings := indexSiblings(root)
 
 	for _, c := range namedChildren(root) {
 		if c.StartByte() <= first.Full.Start && first.Full.Start < c.EndByte() {
-			if outer := fullExtent(lang, src, &c); outer.Start < ext.Start {
+			if outer := fullExtent(lang, src, &c, siblings); outer.Start < ext.Start {
 				ext.Start = outer.Start
 			}
 		}

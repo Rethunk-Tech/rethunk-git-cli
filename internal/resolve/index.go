@@ -192,21 +192,22 @@ type index struct {
 
 // declFullExtent is a declaration's extent with its doc comment: what Resolve
 // returns for its anchor.
-func declFullExtent(lang Language, src []byte, d Declaration) Extent {
-	full := fullExtent(lang, src, d.Node)
+func declFullExtent(lang Language, src []byte, d Declaration, siblings siblingIndex) Extent {
+	full := fullExtent(lang, src, d.Node, siblings)
 	if d.Lead != nil {
-		full.Start = docStart(lang, src, d.Lead)
+		full.Start = docStart(lang, src, d.Lead, siblings)
 	}
 	return full
 }
 
 func buildIndex(lang Language, src []byte, root *ts.Node) *index {
 	decls := lang.Declarations(src, root)
+	siblings := indexSiblings(root)
 
 	syms := make([]*Symbol, len(decls))
 	for i := range decls {
 		d := decls[i]
-		full := declFullExtent(lang, src, d)
+		full := declFullExtent(lang, src, d, siblings)
 		declOnly := declOnlyExtent(lang, src, d)
 		if c, ok := lang.(fullExtentCrossChecker); ok && c.crossCheckUsesFullExtent() {
 			declOnly = full

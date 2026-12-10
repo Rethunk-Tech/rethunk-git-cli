@@ -100,6 +100,11 @@ func topValue(root *ts.Node) *ts.Node {
 // reasoning lang_yaml.go's block_sequence_item is left unaddressable for.
 func objectDeclarations(object *ts.Node, container string, src []byte) []Declaration {
 	var out []Declaration
+	appendObjectDeclarations(&out, object, container, src)
+	return out
+}
+
+func appendObjectDeclarations(out *[]Declaration, object *ts.Node, container string, src []byte) {
 	for _, child := range namedChildren(object) {
 		pair := child
 		if pair.Kind() != "pair" {
@@ -109,12 +114,11 @@ func objectDeclarations(object *ts.Node, container string, src []byte) []Declara
 		if !ok {
 			continue
 		}
-		out = append(out, Declaration{Node: &pair, Bare: bare, Container: container})
+		*out = append(*out, Declaration{Node: &pair, Bare: bare, Container: container})
 		if value := pair.ChildByFieldName("value"); value != nil && value.Kind() == "object" {
-			out = append(out, objectDeclarations(value, bare, src)...)
+			appendObjectDeclarations(out, value, bare, src)
 		}
 	}
-	return out
 }
 
 // jsonKeyName reads a pair's own "key" field -- always a "string" node, the

@@ -1,8 +1,13 @@
 package resolve
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gittest"
 )
 
 // TestIsStructuredData pins the guard `rgit commit FILE:SYMBOL` applies before
@@ -85,5 +90,38 @@ func TestResolve_NestedParenthesisedKeyBeatsReceiverRewrite(t *testing.T) {
 	}
 	if got := string(src[res.Extent.Start:res.Extent.End]); !strings.Contains(got, `"(a)"`) {
 		t.Errorf("(a) extent = %q; want the \"(a)\" key", got)
+	}
+}
+
+func TestResolve_DeepJSONScaling(t *testing.T) {
+	nested := func(depth int) string {
+		return strings.Repeat(`{"a":`, depth) + `0` + strings.Repeat("}", depth)
+	}
+	dir, _ := gittest.RepoWithFile(t.Context(), t, "deep.json", nested(12000), "add deep json")
+	src, err := os.ReadFile(filepath.Join(dir, "deep.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lang, ok := ForExtension(".json")
+	if !ok {
+		t.Fatal(".json is not registered")
+	}
+	measure := func(src []byte, depth int) time.Duration {
+		t.Helper()
+		start := time.Now()
+		file, err := Open(lang, src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer file.Close()
+		if got := len(file.DeclOrder()); got != depth {
+			t.Fatalf("got %d declarations, want %d", got, depth)
+		}
+		return time.Since(start)
+	}
+	small := measure([]byte(nested(1500)), 1500)
+	large := measure(src, 12000)
+	if limit := max(30*small, 4*time.Second); large > limit {
+		t.Fatalf("nested JSON scales too slowly: 1500 levels %s, 12000 levels %s (limit %s)", small, large, limit)
 	}
 }

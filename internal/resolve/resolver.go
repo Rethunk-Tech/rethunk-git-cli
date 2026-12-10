@@ -217,6 +217,7 @@ func DeclExtentsWhere(lang Language, src []byte, keep func(Declared) bool) ([]De
 	}
 	defer tree.Close()
 	decls := lang.Declarations(src, tree.RootNode())
+	siblings := indexSiblings(tree.RootNode())
 	syms := make([]*Symbol, len(decls))
 	for i := range decls {
 		syms[i] = &Symbol{Decl: decls[i]}
@@ -232,7 +233,7 @@ func DeclExtentsWhere(lang Language, src []byte, keep func(Declared) bool) ([]De
 		if !keep(d) {
 			continue
 		}
-		d.Extent = declFullExtent(lang, src, s.Decl)
+		d.Extent = declFullExtent(lang, src, s.Decl, siblings)
 		out = append(out, d)
 	}
 	return out, nil
