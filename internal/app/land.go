@@ -791,7 +791,7 @@ func catchUp(ctx context.Context, r string, d landDeps) (installFailed, fetched 
 		return false, true
 	}
 	// A commit made between the checks above and the reset would be rewound off the branch.
-	lock, err := gitx.New(repo).LockCommits(d.ctx)
+	lock, err := gitx.New(repo).LockCommits(ctx)
 	if err != nil {
 		return false, true
 	}
@@ -1314,26 +1314,7 @@ func gateHead(repo string, d landDeps) (line, logPath string, ok bool) {
 	}
 	if gateErr != nil {
 		var names string
-		if d.failedGates != nil {
-			if fg := d.failedGates(repo); len(fg) > 0 {
-				var ns []string
-				for _, g := range fg {
-					ns = append(ns, g.Name)
-				}
-				names = strings.Join(ns, ",")
-				if fg[0].Log != "" {
-					logPath = fg[0].Log
-				}
-			}
-		}
-		if names == "" {
-			names = failedGateNames(out)
-		}
-		if names == "?" {
-			if names = redDetail(out); names == "" {
-				names = gateErr.Error()
-			}
-		}
+		names, logPath = redGateNames(repo, out, logPath, gateErr, d)
 		if logErr != nil && !fileExists(logPath) {
 			diag := strings.Join(tail(logBody, 20), "\n")
 			return repo + ": red (gate failed: " + names + "; log not written: " + logErr.Error() + ")\n" + diag, "", false
@@ -1344,6 +1325,32 @@ func gateHead(repo string, d landDeps) (line, logPath string, ok bool) {
 		return msg, "", false
 	}
 	return "", "", true
+}
+
+// redGateNames names the failed gates and the log to show, preferring gate's own record.
+func redGateNames(repo, out, logPath string, gateErr error, d landDeps) (names, log string) {
+	log = logPath
+	if d.failedGates != nil {
+		if fg := d.failedGates(repo); len(fg) > 0 {
+			var ns []string
+			for _, g := range fg {
+				ns = append(ns, g.Name)
+			}
+			names = strings.Join(ns, ",")
+			if fg[0].Log != "" {
+				log = fg[0].Log
+			}
+		}
+	}
+	if names == "" {
+		names = failedGateNames(out)
+	}
+	if names == "?" {
+		if names = redDetail(out); names == "" {
+			names = gateErr.Error()
+		}
+	}
+	return names, log
 }
 
 func gateState(repo string, d landDeps) (head, status string) {
@@ -2490,7 +2497,7 @@ func lastLogLines(path string, n int) []string {
 	if err != nil {
 		return nil
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	// A command log can be huge; its last lines fit in a bounded tail.
 	const maxTail = 64 << 10
 	st, err := f.Stat()

@@ -458,9 +458,9 @@ func TestLandBranchRulesFollowUpstreamPushURL(t *testing.T) {
 	gitOut(t, dir, "remote", "set-url", "origin", "git@github.com:acme/other.git")
 	featWorktree(t, dir)
 	d, _, _ := landDepsOut(t)
-	d.gh = &fakeGH{}
+	gh := &fakeGH{}
+	d.gh = gh
 	runLandWith(t.Context(), dir, []string{"--branch", "feat", "--push"}, d)
-	gh := d.gh.(*fakeGH)
 	if len(gh.ruleSlugs) == 0 || gh.ruleSlugs[0] != "acme/pushed" {
 		t.Errorf("rules looked up for %v; want acme/pushed", gh.ruleSlugs)
 	}
@@ -849,7 +849,7 @@ func TestExecGitParsedOutputIgnoresStderrWarning(t *testing.T) {
 	if err := os.Chmod(locked, 0); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) }) //nolint:gosec // a directory needs its search bit back
 	d := landDeps{git: execGit{}}
 	if got := untrackedNames(dir, d); got != "" {
 		t.Errorf("untrackedNames = %q, want none", got)
