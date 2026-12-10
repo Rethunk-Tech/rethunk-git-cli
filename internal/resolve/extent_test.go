@@ -405,3 +405,21 @@ func TestResolve_PythonSuggestions(t *testing.T) {
 		}
 	}
 }
+
+// TestResolve_TSDecoratedClassMemberIncludesDecoratorAndDoc pins that a
+// method_definition's extent covers its sibling decorator and the doc
+// comment above that decorator, so deleting the method does not orphan
+// `@dec()` onto the next member.
+func TestResolve_TSDecoratedClassMemberIncludesDecoratorAndDoc(t *testing.T) {
+	t.Parallel()
+	const src = "class C {\n  /** doc m */\n  @dec()\n  m() {}\n}\n"
+	lang, _ := ForExtension(".ts")
+	res, err := Resolve(lang, []byte(src), "C.m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "/** doc m */\n  @dec()\n  m() {}"
+	if got := string(srcAt([]byte(src), res.Extent)); got != want {
+		t.Errorf("C.m extent = %q; want %q", got, want)
+	}
+}

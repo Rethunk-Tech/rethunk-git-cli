@@ -30,6 +30,14 @@ func (l *tsFamily) TSLanguage() *ts.Language { return l.lang }
 // `//` line comments and `/** */` doc comments.
 func (l *tsFamily) IsComment(kind string) bool { return kind == "comment" }
 
+// attachesPrefix is true for a decorator sibling. The grammar emits
+// `@dec()` as a named sibling of the class member or declaration it
+// annotates, not a child or a wrapper (Python's decorated_definition), so
+// without this the member's extent starts after the decorator: deleting the
+// member left `@dec()` orphaned onto the next one, and staging a body edit
+// dropped a decorator change.
+func (l *tsFamily) attachesPrefix(kind string) bool { return kind == "decorator" }
+
 // ImportKinds is a single-element list, but @imports still spans a run: the
 // grammar emits one import_statement node per import line, not one node for
 // the whole block the way Go's import_declaration does.
