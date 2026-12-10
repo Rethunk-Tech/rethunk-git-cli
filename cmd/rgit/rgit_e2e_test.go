@@ -14,7 +14,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1546,18 +1545,7 @@ func TestCommit_ClosedLSPSocketStillCommits(t *testing.T) {
 	gittest.Write(t, repo, "a.go", "package main\n\nfunc A() int { return 1 }\n")
 
 	sock := filepath.Join(t.TempDir(), "lsp.sock")
-	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", sock)
-	qt.Assert(t, qt.IsNil(err))
-	t.Cleanup(func() { _ = ln.Close() })
-	go func() {
-		for {
-			c, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			_ = c.Close()
-		}
-	}()
+	lsptest.Listen(t, sock, lsptest.HangUp)
 
 	cmd := exec.CommandContext(t.Context(), rgitBin, "commit", "-m", "feat(a): b", "a.go:A")
 	cmd.Dir = repo
