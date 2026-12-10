@@ -382,7 +382,12 @@ func runLogFollowRename(ctx context.Context, repo *gitx.Repo, startRev, file str
 			segRev = renameCommit + "~1.." + rev
 		}
 		segArgs := append([]string{segRev}, extra...)
-		if err := repo.LogLineRangeTo(ctx, stdout, file, start, end, segArgs...); err != nil {
+		out, err := verbatimWriter(stdout)
+		if err != nil {
+			fmt.Fprintf(stderr, "rgit: cannot write: %v\n", err)
+			return exitcode.GitFailure
+		}
+		if err := repo.LogLineRangeTo(ctx, out, file, start, end, segArgs...); err != nil {
 			fmt.Fprintf(stderr, "rgit: %v\n", err)
 			return exitcode.GitFailure
 		}
@@ -475,7 +480,12 @@ func refuseLogFormatConflict(porcelain, asJSON, patch bool, stderr io.Writer) ex
 
 func logSink(stdout, stderr io.Writer, asJSON bool) (io.Writer, func() exitcode.Code) {
 	if !asJSON {
-		return verbatimWriter(stdout), func() exitcode.Code { return exitcode.Success }
+		out, err := verbatimWriter(stdout)
+		if err != nil {
+			fmt.Fprintf(stderr, "rgit: cannot write: %v\n", err)
+			return io.Discard, func() exitcode.Code { return exitcode.GitFailure }
+		}
+		return out, func() exitcode.Code { return exitcode.Success }
 	}
 	enc := newLogJSONWriter(stdout)
 	return enc, func() exitcode.Code {

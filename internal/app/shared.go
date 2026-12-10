@@ -1085,19 +1085,12 @@ func writeVerbatim(w io.Writer, p []byte) error {
 }
 
 // verbatimWriter is writeVerbatim for a streamed payload (git's log patch):
-// the writer beneath a controlWriter, or w itself. A failed flush of held-back
-// bytes surfaces on the first write.
-func verbatimWriter(w io.Writer) io.Writer {
+// the writer beneath a controlWriter, or w itself.
+func verbatimWriter(w io.Writer) (io.Writer, error) {
 	var raw io.Writer
-	if err := writeVerbatimTo(w, func(r io.Writer) error { raw = r; return nil }); err != nil {
-		return failWriter{err}
-	}
-	return raw
+	err := writeVerbatimTo(w, func(r io.Writer) error { raw = r; return nil })
+	return raw, err
 }
-
-type failWriter struct{ err error }
-
-func (f failWriter) Write([]byte) (int, error) { return 0, f.err }
 
 func writeVerbatimTo(w io.Writer, write func(io.Writer) error) error {
 	if c, ok := w.(*controlWriter); ok {
