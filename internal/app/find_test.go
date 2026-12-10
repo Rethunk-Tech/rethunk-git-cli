@@ -250,6 +250,29 @@ func TestRunFindMissingDirIsUsage(t *testing.T) {
 	qt.Assert(t, qt.Not(qt.StringContains(stderr, "rev-parse")))
 }
 
+// No t.Parallel: the case needs cwd to be a symlink to the repository.
+func TestRun_FindAndSymbolsThroughSymlinkedCwd(t *testing.T) {
+	dir, _ := gittest.New(t.Context(), t)
+	gittest.Write(t, dir, "sub2/a.go", "package a\n\nfunc A() {}\n")
+	gittest.Commit(t.Context(), t, dir, "chore: sub2")
+	lnk := filepath.Join(t.TempDir(), "lnk")
+	if err := os.Symlink(dir, lnk); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	t.Chdir(lnk)
+
+	stdout, stderr, code := runApp(t, "find", "--names", "A", "sub2")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr: %s", stderr))
+	qt.Assert(t, qt.Equals(stderr, ""))
+	qt.Assert(t, qt.DeepEquals(findHeaderNames(t, stdout), []string{"A"}))
+
+	wd, err := os.Getwd()
+	qt.Assert(t, qt.IsNil(err))
+	stdout, stderr, code = runApp(t, "symbols", filepath.Join(wd, "sub2", "a.go"))
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr: %s", stderr))
+	qt.Assert(t, qt.StringContains(stdout, "A"))
+}
+
 func TestRunFindDirThatIsAFileIsUsage(t *testing.T) {
 	t.Parallel()
 	dir := findRankRepo(t)

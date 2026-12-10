@@ -71,7 +71,7 @@ func checkPathEscape(root, path string) error {
 	}
 	rel, err := filepath.Rel(root, filepath.Join(root, path))
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return fmt.Errorf("path %q escapes the repository root", path)
+		return &pathEscapeError{path: path}
 	}
 	return nil
 }
@@ -85,11 +85,19 @@ type pathEscapeError struct{ path string }
 // them, so Rel would be dropped and `rgit symbols /abs/file.go` from a
 // subdirectory would fail.
 func relToRoot(root, abs string) (string, error) {
-	rel, err := filepath.Rel(root, abs)
+	resolvedAbs, err := filepath.EvalSymlinks(abs)
 	if err != nil {
 		return "", err
 	}
-	if err := checkPathEscape(root, rel); err != nil {
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(resolvedRoot, resolvedAbs)
+	if err != nil {
+		return "", err
+	}
+	if err := checkPathEscape(resolvedRoot, rel); err != nil {
 		return "", err
 	}
 	return rel, nil

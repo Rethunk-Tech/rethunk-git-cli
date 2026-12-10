@@ -32,6 +32,7 @@ Notable changes to `rgit`. The format follows
 - `rgit blame --porcelain`, `rgit log -p`, and `rgit find --json` pass control bytes through; porcelain FILE C-quotes them instead of dropping them.
 - `rgit diff` attributes wrapped TypeScript function aliases and grouped CSS/SCSS rules to their first name, including when filtered by an alias.
 - CSS and SCSS selector and at-rule names collapse whitespace, keeping wrapped names on one output line.
+- `rgit find DIR` and `rgit symbols` with an absolute path accept a working directory reached through a symlink instead of treating the path as escaping the repository.
 - `rgit commit FILE:SYMBOL` on an unborn branch with `core.fileMode=false` (exFAT/NTFS/WSL) no longer fails looking up `HEAD`.
 - `rgit commit` stages a new file as `100644` when `core.fileMode=false`, matching `git add`.
 - `rgit commit FILE:SYMBOL` on a new CRLF file keeps the worktree's trailing `\r\n` instead of appending a bare LF.
