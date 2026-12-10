@@ -481,6 +481,41 @@ func TestFFLandBranchMergesGatedShaNotMovedBranch(t *testing.T) {
 	}
 }
 
+func TestLandJobsFlag(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{{"--jobs"}, {"--jobs", "0"}, {"--jobs", "-2"}, {"--jobs", "x"}} {
+		var stdout, stderr strings.Builder
+		if code := runLand(t.Context(), "", args, &stdout, &stderr); code != exitcode.InvalidUsage {
+			t.Errorf("%v: code = %v; want %v", args, code, exitcode.InvalidUsage)
+		}
+	}
+	var stdout, stderr strings.Builder
+	d := defaultLandDeps(t.Context(), &stdout, &stderr)
+	if code := runLandWith(t.Context(), "", []string{"--jobs", "3", "--help"}, d); code != exitcode.Success {
+		t.Errorf("--jobs 3: code = %v; stderr %q", code, stderr.String())
+	}
+}
+
+// Every parsed flag must reach the help text, the completion constant and the docs.
+func TestLandFlagsReachHelpCompletionDocs(t *testing.T) {
+	t.Parallel()
+	usage, err := os.ReadFile("../../docs/USAGE.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range landFlags {
+		if !strings.Contains(landHelp, "  "+f.name) {
+			t.Errorf("%s missing from land help", f.name)
+		}
+		if !tokenSet(rgitLandFlags)[f.name] {
+			t.Errorf("%s missing from rgitLandFlags", f.name)
+		}
+		if !strings.Contains(string(usage), f.name) {
+			t.Errorf("%s missing from docs/USAGE.md", f.name)
+		}
+	}
+}
+
 func TestLandHelp(t *testing.T) {
 	t.Parallel()
 	var stdout, stderr strings.Builder

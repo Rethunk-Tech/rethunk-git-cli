@@ -419,6 +419,7 @@ merge or merge-queue request.
   upstream before the gate; a conflicting rebase is aborted and the repo skipped
   (exit 14).
 - **PRs:** bosun watches each open PR (nomad-hud records the PR line).
+- **`--jobs N`:** lands up to N repos at once (default: a quarter of the CPUs, at least 2); N must be a positive integer.
 - **`--install`:** runs `make install`
   from each directly pushed, clean HEAD after every repo in the run has
   been pushed. A merged or queued PR is not installed. No Makefile, or a

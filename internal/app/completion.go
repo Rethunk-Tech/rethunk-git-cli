@@ -131,7 +131,7 @@ const (
 	rgitSymbolsFlags    = "--for-commit --with-lines --with-filename --limit --match --porcelain --json -h --help"
 	rgitFindFlags       = "--bodies --limit --names --json -h --help"
 	rgitReleaseFlags    = "--repo -h --help"
-	rgitLandFlags       = "--repos --branch --sha --no-gate --dry-run --push --keep-worktree --json --stream --install -h --help"
+	rgitLandFlags       = "--repos --branch --sha --no-gate --dry-run --push --keep-worktree --json --stream --jobs --install -h --help"
 )
 
 const completionSymbolsHelper = `# Symbol candidates come from rgit symbols FILE (commit uses --for-commit).

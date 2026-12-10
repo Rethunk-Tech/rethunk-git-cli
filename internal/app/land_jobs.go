@@ -3,14 +3,8 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"strconv"
 	"sync"
 )
-
-func parseLandJobs(val string) (int, bool) {
-	n, err := strconv.Atoi(val)
-	return n, err == nil && n >= 1
-}
 
 // landRun lands the ordered repos, up to d.jobs at once. A repo waits for the repos it pins; an
 // umbrella waits for every repo ordered before it.

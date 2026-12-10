@@ -28,7 +28,7 @@ import (
 
 const landUsageLine = "usage: rgit land [--repos DIR...] [--sha SHA] [--no-gate] [--dry-run] [--json [--stream]] [--jobs N] [--install] | rgit land --branch BR... [--repos DIR] [--push] [--keep-worktree] [--json] [--install]"
 
-const landHelp = landUsageLine + `
+var landHelp = landUsageLine + `
 
 Gate, then push each repo's ahead commits the way its GitHub branch rules require: a
 direct push when the default branch is open, or a timestamped land/ branch,
@@ -95,20 +95,41 @@ Control returns after the push or the merge/queue request. PRs not yet
 merged are not watched by land: it prints the PR line and returns.
 
 Flags:
-  --repos DIR...  repositories to land (default: the current directory)
-  --sha SHA       land this ahead commit instead of HEAD (not with --branch)
-  --no-gate       skip the gate; for callers that already gated the commit
-  --dry-run       print each repo's order, route, gate status and ahead commits; change nothing
-  --branch BR     land local branch BR onto the local default branch (no push); repeat for one gate over several
-  --push          with --branch: also push through the repo's branch rules
-  --keep-worktree with --branch: leave BR's worktree and branch in place after the land
-  --json          one JSON object on stdout
-  --stream        with --json: first one {"repo":{...}} line per repo as it is decided
-  --install       after a direct push, make install from that HEAD
-  -h, --help      show this help and exit
-
+` + landFlagTable() + `
 Full reference: docs/USAGE.md
 `
+
+// landFlag is one land flag: the parser's value flags, the help Flags: table and the completion
+// constant's drift test all come from landFlags.
+type landFlag struct {
+	name  string
+	arg   string // the value's placeholder; empty for a bare flag
+	need  string // what the missing-value error asks for; set only for flags landFlagValue consumes
+	usage string
+}
+
+var landFlags = []landFlag{
+	{"--repos", "DIR...", "", "repositories to land (default: the current directory)"},
+	{"--sha", "SHA", "a commit", "land this ahead commit instead of HEAD (not with --branch)"},
+	{"--no-gate", "", "", "skip the gate; for callers that already gated the commit"},
+	{"--dry-run", "", "", "print each repo's order, route, gate status and ahead commits; change nothing"},
+	{"--branch", "BR", "a name", "land local branch BR onto the local default branch (no push); repeat for one gate over several"},
+	{"--push", "", "", "with --branch: also push through the repo's branch rules"},
+	{"--keep-worktree", "", "", "with --branch: leave BR's worktree and branch in place after the land"},
+	{"--json", "", "", "one JSON object on stdout"},
+	{"--stream", "", "", "with --json: first one {\"repo\":{...}} line per repo as it is decided"},
+	{"--jobs", "N", "a count", "repos landed at once (default: a quarter of the CPUs, at least 2)"},
+	{"--install", "", "", "after a direct push, make install from that HEAD"},
+}
+
+func landFlagTable() string {
+	var b strings.Builder
+	for _, f := range landFlags {
+		fmt.Fprintf(&b, "  %-15s %s\n", strings.TrimSpace(f.name+" "+f.arg), f.usage)
+	}
+	b.WriteString("  -h, --help      show this help and exit\n")
+	return b.String()
+}
 
 type landClock interface {
 	Now() time.Time
@@ -152,7 +173,11 @@ type execGit struct {
 
 func (g execGit) run(dir string, args ...string) (string, error) {
 	setLandStep(g.step, "git")
-	cmd := gitx.Command(orBackground(g.ctx), args...)
+	ctx := g.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	cmd := gitx.Command(ctx, args...)
 	if dir != "" {
 		cmd.Dir = dir
 	}
@@ -188,17 +213,6 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.w.Write(p)
-}
-
-// defaultLandJobs is how many repos land at once. Each gate already runs its own steps in
-// parallel, so a quarter of the CPUs (at least 2) keeps a full fleet from oversubscribing the machine.
-func defaultLandJobs() int { return max(2, runtime.NumCPU()/4) }
-
-func orBackground(ctx context.Context) context.Context {
-	if ctx == nil {
-		return context.Background()
-	}
-	return ctx
 }
 
 func hasPrePushHook(ctx context.Context, dir string) bool {
@@ -454,7 +468,7 @@ type landBranchJSON struct {
 func defaultLandDeps(ctx context.Context, stdout, stderr io.Writer) landDeps {
 	step := new(string)
 	draining := new(atomic.Bool)
-	notifyDrain(draining)
+	notifyDrain(ctx, draining)
 	return landDeps{
 		ctx:      ctx,
 		step:     step,
@@ -472,10 +486,11 @@ func defaultLandDeps(ctx context.Context, stdout, stderr io.Writer) landDeps {
 		},
 		failedGates: func(dir string) []failedGate { return gateFailuresRecorded(ctx, dir) },
 		cacheHome:   cacheHome,
-		jobs:        defaultLandJobs(),
-		pid:         os.Getpid(),
-		stdout:      stdout,
-		stderr:      stderr,
+		// Each gate already runs its own steps in parallel, so a quarter of the CPUs keeps a full fleet from oversubscribing.
+		jobs:   max(2, runtime.NumCPU()/4),
+		pid:    os.Getpid(),
+		stdout: stdout,
+		stderr: stderr,
 	}
 }
 
@@ -492,12 +507,16 @@ func cacheHome() string {
 	return filepath.Join(home, ".cache")
 }
 
-// landValueFlags maps each flag that takes a value to what its missing-value error asks for.
-var landValueFlags = map[string]string{
-	"--branch": "a name",
-	"--sha":    "a commit",
-	"--jobs":   "a count",
-}
+// landValueFlags maps each flag landFlagValue consumes to what its missing-value error asks for.
+var landValueFlags = func() map[string]string {
+	m := map[string]string{}
+	for _, f := range landFlags {
+		if f.need != "" {
+			m[f.name] = f.need
+		}
+	}
+	return m
+}()
 
 func runLand(ctx context.Context, dir string, args []string, stdout, stderr io.Writer) exitcode.Code {
 	return runLandWith(ctx, dir, args, defaultLandDeps(ctx, stdout, stderr))
@@ -541,10 +560,19 @@ func runLandWith(ctx context.Context, dir string, args []string, d landDeps) exi
 				return exitcode.InvalidUsage
 			}
 			i = next
-			if !applyLandValueFlag(a, val, &branches, &d) {
-				fmt.Fprintln(d.stderr, "rgit land: --jobs needs a positive count")
-				fmt.Fprintln(d.stderr, landUsageLine)
-				return exitcode.InvalidUsage
+			switch a {
+			case "--branch":
+				branches = append(branches, val)
+			case "--sha":
+				d.sha = val
+			case "--jobs":
+				n, err := strconv.Atoi(val)
+				if err != nil || n < 1 {
+					fmt.Fprintln(d.stderr, "rgit land: --jobs needs a positive count")
+					fmt.Fprintln(d.stderr, landUsageLine)
+					return exitcode.InvalidUsage
+				}
+				d.jobs = n
 			}
 		case strings.HasPrefix(a, "-"):
 			fmt.Fprintf(d.stderr, "rgit land: unrecognized argument %q\n", a)
@@ -652,21 +680,6 @@ func landSignalExit(code exitcode.Code, d landDeps) exitcode.Code {
 	landStepMu.Unlock()
 	fmt.Fprintf(d.stderr, "rgit land: interrupted (%s)\n", step)
 	return exitcode.Interrupted
-}
-
-// applyLandValueFlag stores a value flag's value; false is a bad --jobs count.
-func applyLandValueFlag(flag, val string, branches *[]string, d *landDeps) bool {
-	switch flag {
-	case "--branch":
-		*branches = append(*branches, val)
-	case "--sha":
-		d.sha = val
-	case "--jobs":
-		n, ok := parseLandJobs(val)
-		d.jobs = n
-		return ok
-	}
-	return true
 }
 
 func landFlagValue(args []string, i int) (value string, next int, ok bool) {
