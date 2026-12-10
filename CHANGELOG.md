@@ -33,6 +33,7 @@ Notable changes to `rgit`. The format follows
 - Markdown heading slugs keep Unicode letters and digits, so accented and non-Latin headings are addressable and no longer collide on ASCII-only folds.
 - JSON and JSONC keys with escape sequences use the full quoted inner text as the anchor name.
 - YAML block-scalar lines that start with `#` stay in the key's extent instead of being trimmed as comments.
+- TOML table extents no longer swallow the next table's doc comment.
 - TypeScript class-field extents include the field's trailing `;`.
 - TypeScript class-member extents include the member's decorator and the doc comment above it.
 - `rgit commit PATH` commits the removal of a tracked file that `.gitignore` now matches, instead of failing on git's "paths are ignored" hint.

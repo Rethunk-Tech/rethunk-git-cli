@@ -53,7 +53,7 @@ name = "b"
 	// EndByte reaches the byte immediately before "[[servers]]" starts, not
 	// the end of "host"'s own line.
 	qt.Assert(t, qt.Equals(mustResolveExt(t, ".toml", src, "server"),
-		"[server]\nport = 8080\n\n# comment for host\nhost = \"localhost\"\n\n"))
+		"[server]\nport = 8080\n\n# comment for host\nhost = \"localhost\"\n"))
 
 	// Two "[[servers]]" elements share one header spelling and collide the
 	// same way two same-named Go functions do: ambiguous (exit 4), not a
@@ -66,7 +66,7 @@ name = "b"
 	qt.Assert(t, qt.Equals(ambigErr.Code, exitcode.AnchorAmbiguous))
 	qt.Assert(t, qt.DeepEquals(ambigErr.Candidates, []string{"servers#1", "servers#2"}))
 
-	qt.Assert(t, qt.Equals(mustResolveExt(t, ".toml", src, "servers#1"), "[[servers]]\nname = \"a\"\n\n"))
+	qt.Assert(t, qt.Equals(mustResolveExt(t, ".toml", src, "servers#1"), "[[servers]]\nname = \"a\"\n"))
 	qt.Assert(t, qt.Equals(mustResolveExt(t, ".toml", src, "servers.name#1"), `name = "a"`))
 	qt.Assert(t, qt.Equals(mustResolveExt(t, ".toml", src, "servers.name#2"), `name = "b"`))
 

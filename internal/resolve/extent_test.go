@@ -406,6 +406,34 @@ func TestResolve_PythonSuggestions(t *testing.T) {
 	}
 }
 
+// TestResolve_TOMLTableDoesNotSwallowNextTableDoc pins that a comment sitting
+// above the next table header is not part of the preceding table's extent.
+func TestResolve_TOMLTableDoesNotSwallowNextTableDoc(t *testing.T) {
+	t.Parallel()
+	const src = "[a]\nx = 1\n\n# doc for b\n[b]\ny = 2\n# tail of b?\n\n[[s]]\n"
+	lang, _ := ForExtension(".toml")
+	res, err := Resolve(lang, []byte(src), "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(srcAt([]byte(src), res.Extent)); strings.Contains(got, "doc for b") {
+		t.Errorf("a extent = %q; must not include the next table's doc comment", got)
+	}
+}
+
+func TestResolve_TOMLTableKeepsMultilineString(t *testing.T) {
+	t.Parallel()
+	const src = "[a]\nx = \"\"\"\n# value\n\"\"\"\n# doc for b\n[b]\ny = 2\n"
+	lang, _ := ForExtension(".toml")
+	res, err := Resolve(lang, []byte(src), "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(srcAt([]byte(src), res.Extent)); !strings.Contains(got, "# value\n\"\"\"") || strings.Contains(got, "doc for b") {
+		t.Errorf("a extent = %q; must retain the string and exclude the next table's comment", got)
+	}
+}
+
 // TestResolve_TSClassFieldIncludesSemicolon pins that a class field's
 // extent covers its optional trailing ';', so a splice does not steal the
 // neighbour's terminator or leave a lone ';' line.

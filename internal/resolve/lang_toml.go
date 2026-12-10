@@ -86,6 +86,13 @@ func (l *tomlLanguage) Declarations(src []byte, root *ts.Node) []Declaration {
 	return decls
 }
 
+// trimTrailingComment drops comments the grammar attached to the preceding
+// table: a `# doc for b` sitting above `[b]` is a child of `[a]`'s table
+// node, so without this, show of `a` swallowed b's doc comment.
+func (l *tomlLanguage) trimTrailingComment(src []byte, node *ts.Node) uint {
+	return trimTrailingCommentLines(src, node.StartByte(), node.EndByte(), lastNonCommentDescendantEnd(node))
+}
+
 // tomlTableDeclarations reports a "table"/"table_array_element" node's own
 // header as a Declaration (Bare is the header key's own text, Container
 // empty since a table is only ever a root-level construct in this grammar

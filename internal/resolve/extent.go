@@ -125,7 +125,7 @@ func sameLineComment(lang Language, src []byte, node *ts.Node, end uint) uint {
 
 // trailingCommentTrimmer is an optional refinement of Language for a grammar
 // whose external scanner grafts a comment onto the wrong node's trailing
-// edge. lang_yaml.go is the only implementer: a comment before a shallower
+// edge. lang_yaml.go and lang_toml.go implement it: a comment before a shallower
 // sibling becomes the trailing child of whatever block was still open when
 // the scanner consumed it, regardless of its written column, because the
 // scanner decides whether to dedent from the next real line -- which it has
