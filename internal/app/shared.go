@@ -631,7 +631,7 @@ func resolveAnchorExtent(ctx context.Context, dir string, stderr io.Writer, open
 
 	res, err = resolve.ResolveContext(ctx, lang, src, c.Anchor.Name)
 	if err != nil {
-		if rerr, ok := errors.AsType[*resolve.ResolveError](err); ok {
+		if rerr, ok := resolve.AsResolveError(err); ok {
 			if rerr.Path == "" {
 				rerr.Path = file
 			}
@@ -703,6 +703,42 @@ func unsupportedLanguageHint(ext string, fold bool) string {
 		return ""
 	}
 	return fmt.Sprintf(" (this build was compiled without -tags %s; installing the tree-sitter CLI and rebuilding would enable it -- see docs/INSTALL.md § SQL support, or run rgit doctor)", tag)
+}
+
+// resolveFailure maps a *resolve.ResolveError (wrapped or not) to its Code
+// and user-facing message, appending unsupportedLanguageHint when that is
+// the failure. Anything else is git/system: exit 128. commit's mapStageError
+// and diff's diffRunFailure both dispatch through here so the hint lives
+// once.
+func resolveFailure(err error, fold bool) (exitcode.Code, string) {
+	if rerr, ok := resolve.AsResolveError(err); ok {
+		msg := rerr.Error()
+		if rerr.Code == exitcode.UnsupportedLanguage {
+			if ext, ok := extForFailedSym(rerr); ok {
+				msg += unsupportedLanguageHint(ext, fold)
+			}
+		}
+		return rerr.Code, msg
+	}
+	return exitcode.GitFailure, err.Error()
+}
+
+// extForFailedSym returns the file extension of a failed *resolve.
+// ResolveError's own Path, for unsupportedLanguageHint's benefit.
+// internal/diff/run.go's validateSym populates Path on this exact error
+// (Code == exitcode.UnsupportedLanguage) precisely so this never has to
+// recover the file by matching the failed anchor's bare name back against
+// the --sym list -- two files sharing a bare symbol name would otherwise
+// resolve to whichever came first in that list. Path empty (ok=false)
+// should not happen on this error, since
+// validateSym always sets it before returning, but a caller with no other
+// site to attach one from is still an honest "no hint" rather than a
+// panic.
+func extForFailedSym(rerr *resolve.ResolveError) (string, bool) {
+	if rerr.Path == "" {
+		return "", false
+	}
+	return filepath.Ext(rerr.Path), true
 }
 
 // refuseExtraArgs names the first unrecognized argument and prints the usage hint.
@@ -800,7 +836,7 @@ func walkRenameSegments(ctx context.Context, repo *gitx.Repo, cmdName, startRev,
 		}
 		res, err = resolve.ResolveContext(ctx, lang, src, anchorName)
 		if err != nil {
-			if rerr, ok := errors.AsType[*resolve.ResolveError](err); ok {
+			if rerr, ok := resolve.AsResolveError(err); ok {
 				fmt.Fprintf(stderr, "rgit: %s\n", rerr.Error())
 				return rerr.Code
 			}

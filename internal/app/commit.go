@@ -1177,14 +1177,7 @@ func mapStageError(err error, fold bool) (exitcode.Code, string) {
 		}
 		return perr.Code, msg
 	}
-	if rerr, ok := errors.AsType[*resolve.ResolveError](err); ok {
-		return rerr.Code, rerr.Error()
-	}
-	// Anything else reaching here ran through gitx (hash-object,
-	// update-index, git add, check-ignore, ls-tree) and failed at the git
-	// or system level -- docs/USAGE.md's exit 128, mirroring git's own
-	// convention for a fatal failure that is not a usage error.
-	return exitcode.GitFailure, err.Error()
+	return resolveFailure(err, fold)
 }
 
 // commitTargets turns rule-classified positionals plus explicit --file/

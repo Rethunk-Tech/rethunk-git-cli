@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -17,7 +16,6 @@ import (
 	diffpkg "github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/diff"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/exitcode"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
-	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve"
 )
 
 // diffCommittable is docs/USAGE.md § Flags' --exit-code/--quiet value:
@@ -276,24 +274,9 @@ func diffRunFailure(err error, stderr io.Writer, fold bool) exitcode.Code {
 	// for the identical anchor, mapped through its own Code field rather
 	// than a second table of what each code means (mapStageError in
 	// internal/app/commit.go does the equivalent dispatch for commit).
-	if rerr, ok := errors.AsType[*resolve.ResolveError](err); ok {
-		msg := rerr.Error()
-		if rerr.Code == exitcode.UnsupportedLanguage {
-			// Unlike synth.PathError (commit.go's mapStageError),
-			// ResolveError does not always carry the file the anchor
-			// resolved against -- but validateSym (internal/diff/run.go)
-			// attaches it via Path for this exact failure, so it is read
-			// straight off the error rather than recovered by matching
-			// the failed anchor's bare name back against allSyms.
-			if ext, ok := extForFailedSym(rerr); ok {
-				msg += unsupportedLanguageHint(ext, fold)
-			}
-		}
-		fmt.Fprintf(stderr, "rgit: %s\n", msg)
-		return rerr.Code
-	}
-	fmt.Fprintf(stderr, "rgit: %v\n", err)
-	return exitcode.GitFailure
+	code, msg := resolveFailure(err, fold)
+	fmt.Fprintf(stderr, "rgit: %s\n", msg)
+	return code
 }
 
 func writeDiffReport(f *diffFlags, asJSON bool, report *diffpkg.Report, stdout, stderr io.Writer) exitcode.Code {
@@ -381,22 +364,4 @@ func symRefsFromFlag(ctx context.Context, syms []string, paths *cli.GitPathCheck
 		out = append(out, diffpkg.SymRef{File: file, Name: name})
 	}
 	return out, nil
-}
-
-// extForFailedSym returns the file extension of a failed *resolve.
-// ResolveError's own Path, for unsupportedLanguageHint's benefit.
-// internal/diff/run.go's validateSym populates Path on this exact error
-// (Code == exitcode.UnsupportedLanguage) precisely so this never has to
-// recover the file by matching the failed anchor's bare name back against
-// the --sym list -- two files sharing a bare symbol name would otherwise
-// resolve to whichever came first in that list. Path empty (ok=false)
-// should not happen on this error, since
-// validateSym always sets it before returning, but a caller with no other
-// site to attach one from is still an honest "no hint" rather than a
-// panic.
-func extForFailedSym(rerr *resolve.ResolveError) (string, bool) {
-	if rerr.Path == "" {
-		return "", false
-	}
-	return filepath.Ext(rerr.Path), true
 }
