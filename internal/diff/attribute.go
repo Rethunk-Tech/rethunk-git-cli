@@ -290,7 +290,7 @@ func topLevelComma(text []byte) int {
 			quote = c
 		case c == '(' || c == '[' || c == '{':
 			depth++
-		case c == ')' || c == ']' || c == '}':
+		case resolve.IsCloserByte(c):
 			depth--
 		case c == ',' && depth == 0:
 			return i

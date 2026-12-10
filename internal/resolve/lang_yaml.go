@@ -98,7 +98,7 @@ func trimTrailingCommentLines(src []byte, start, end, floor uint) uint {
 			lineStart--
 		}
 		i := lineStart
-		for i <= last && (src[i] == ' ' || src[i] == '\t' || src[i] == '\n' || src[i] == '\r') {
+		for i <= last && IsSpaceByte(src[i]) {
 			i++
 		}
 		if i <= last && src[i] != '#' {
@@ -173,12 +173,10 @@ func (y *yamlLanguage) trimTrailingCommentSpine(src []byte, node *ts.Node) uint 
 			end = cur.StartByte()
 		}
 		for end > node.StartByte() {
-			switch src[end-1] {
-			case ' ', '\t', '\n', '\r':
-				end--
-				continue
+			if !IsSpaceByte(src[end-1]) {
+				return end
 			}
-			return end
+			end--
 		}
 		return end
 	}

@@ -129,12 +129,10 @@ func ExtendThroughOwnedSeparator(lang Language, src []byte, ext Extent, limit ui
 	}
 	end := ext.End
 	for end < limit {
-		switch src[end] {
-		case '\n', '\r', ' ', '\t':
-			end++
-		default:
+		if !IsSpaceByte(src[end]) {
 			return Extent{Start: ext.Start, End: end}
 		}
+		end++
 	}
 	return Extent{Start: ext.Start, End: end}
 }

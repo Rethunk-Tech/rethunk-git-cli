@@ -186,14 +186,10 @@ func lastContentOffset(src []byte, start, end uint) uint {
 	if end >= uint(len(src)) {
 		return end
 	}
-	for end > start && isSpaceByte(src[end]) {
+	for end > start && IsSpaceByte(src[end]) {
 		end--
 	}
 	return end
-}
-
-func isSpaceByte(b byte) bool {
-	return b == ' ' || b == '\t' || b == '\n' || b == '\r'
 }
 
 // lineOf converts a byte offset to a 0-based line number, matching LSP's

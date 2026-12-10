@@ -384,15 +384,13 @@ func (fp *filePlan) enclosesInWork(anchor string, res *resolve.Resolution) bool 
 // end of the container is already inside it.
 func containerBodyEnd(src []byte, ext resolve.Extent) uint {
 	end := ext.End
-	for end > ext.Start && isSpace(src[end-1]) {
+	for end > ext.Start && resolve.IsSpaceByte(src[end-1]) {
 		end--
 	}
 	if end == ext.Start {
 		return ext.End
 	}
-	switch src[end-1] {
-	case '}', ')', ']':
-	default:
+	if !resolve.IsCloserByte(src[end-1]) {
 		return ext.End
 	}
 	lineStart := end - 1
@@ -405,8 +403,6 @@ func containerBodyEnd(src []byte, ext resolve.Extent) uint {
 	}
 	return lineStart
 }
-
-func isSpace(b byte) bool { return b == ' ' || b == '\t' || b == '\n' || b == '\r' }
 
 // lineStartOf is the offset of the first byte on off's own line.
 func lineStartOf(src []byte, off uint) uint {
