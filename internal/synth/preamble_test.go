@@ -218,6 +218,25 @@ func TestResolveMode_FileModeFalseKeepsRecordedMode(t *testing.T) {
 	}
 }
 
+// TestStage_UnbornFileModeFalseSymbolCommit pins a new-file symbol on an
+// unborn branch with core.fileMode=false: git init writes that on
+// exFAT/NTFS/WSL, and ls-tree HEAD is not a valid object until the first
+// commit, so resolveMode must tolerate the missing tree rather than fail.
+func TestStage_UnbornFileModeFalseSymbolCommit(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	dir, repo := gittest.New(ctx, t)
+	gittest.Git(ctx, t, dir, "config", "core.fileMode", "false")
+	gittest.Write(t, dir, "s.py", "def a():\n    return 1\n")
+
+	if err := stageTargets(ctx, repo, dir, []Target{AnchorTarget("s.py", "a")}); err != nil {
+		t.Fatalf("stageTargets: %v", err)
+	}
+	if got := gittest.Git(ctx, t, dir, "show", ":s.py"); !strings.Contains(got, "def a():") {
+		t.Errorf("staged s.py = %q; want the new function", got)
+	}
+}
+
 // TestSnapshotIndex_RestoreRevertsOnlyAppliedPaths pins the rollback a
 // rejected commit performs: the entries Apply staged go back to the snapshot,
 // while staging another session did meanwhile survives.

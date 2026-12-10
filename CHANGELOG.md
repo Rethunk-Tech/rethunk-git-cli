@@ -24,6 +24,7 @@ Notable changes to `rgit`. The format follows
 
 ### Fixed
 
+- `rgit commit FILE:SYMBOL` on an unborn branch with `core.fileMode=false` (exFAT/NTFS/WSL) no longer fails looking up `HEAD`.
 - `rgit commit PATH` commits the removal of a tracked file that `.gitignore` now matches, instead of failing on git's "paths are ignored" hint.
 
 - `rgit land` cancelled by SIGINT or SIGTERM exits 130 and names the step it stopped at.

@@ -1178,7 +1178,7 @@ func resolveMode(ctx context.Context, repo *gitx.Repo, root, path string, worktr
 		return mode, nil
 	}
 
-	entry, found, err := repo.LsTree(ctx, "HEAD", path)
+	entry, found, err := repo.LsTreeTolerant(ctx, "HEAD", path)
 	if err != nil {
 		return "", err
 	}
