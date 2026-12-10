@@ -40,3 +40,6 @@ require (
 replace github.com/tree-sitter/tree-sitter-zsh => ./internal/resolve/third_party/tree-sitter-zsh
 
 replace github.com/tree-sitter/go-tree-sitter => ./internal/resolve/third_party/go-tree-sitter
+
+// v0.5.1 plus upstream v0.5.4's scanner serialize cap; v0.5.4 has no Go-usable module.
+replace github.com/tree-sitter-grammars/tree-sitter-markdown => ./internal/resolve/third_party/tree-sitter-markdown

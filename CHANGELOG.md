@@ -27,6 +27,7 @@ Notable changes to `rgit`. The format follows
 
 - Deeply nested Rust `mod` blocks resolve in linear time (10000 levels: 1.3s to 0.08s).
 - `rgit commit --stage-only PATH` stages an unmerged path as resolved even when its worktree content matches `HEAD`.
+- A Markdown file with about 255 nested blockquotes (or other open blocks) no longer aborts rgit; the tree-sitter-markdown scanner is vendored with upstream v0.5.4's serialize cap.
 - `rgit commit --file PATH` works when a global Git pathspec environment variable is set.
 - Cancelling an LSP handshake no longer stops or unlinks the shared daemon.
 - `rgit land` no longer mistakes a git stderr warning (an unreadable excludes file) for dirty or untracked files.

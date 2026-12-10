@@ -1,6 +1,23 @@
 package resolve
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
+
+// The markdown scanner serializes 4 bytes per open block; tree-sitter aborts
+// the process when that passes its 1024-byte buffer.
+func TestOpen_DeepBlockquoteDoesNotAbort(t *testing.T) {
+	t.Parallel()
+	lang, ok := ForExtension(".md")
+	if !ok {
+		t.Fatal("no grammar for .md")
+	}
+	src := strings.Repeat("> ", 300) + "x\n"
+	if _, err := DeclExtents(lang, []byte(src)); err != nil {
+		t.Fatal(err)
+	}
+}
 
 // The markdown, bash, and zsh external scanners hand the code point after a
 // digit, '{', or '.' to C's isdigit, whose table lookup faults on a large one;
