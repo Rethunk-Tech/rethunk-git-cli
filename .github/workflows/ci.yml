@@ -34,6 +34,12 @@ env:
 # is not an option. ubuntu-latest ships gcc (verified against
 # actions/runner-images' own software manifest), so no toolchain step is
 # needed here.
+x-gate-env: &gate-env
+  permissions:
+    contents: read
+    actions: write # setup-go deletes the cache entry it superseded
+  runs-on: ubuntu-latest
+  timeout-minutes: 10
 jobs:
   lint:
     permissions:
@@ -61,12 +67,8 @@ jobs:
   # code from another package, so per-package numbers report 0.0% where heavy
   # coverage exists.
   unit:
-    permissions:
-      contents: read
-      actions: write # setup-go deletes the cache entry it superseded
+    <<: *gate-env
     name: gate (unit lane)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,12 +88,8 @@ jobs:
       - run: gate --timeout 5m
 
   full:
-    permissions:
-      contents: read
-      actions: write # setup-go deletes the cache entry it superseded
+    <<: *gate-env
     name: test (full suite, -race, coverage)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
