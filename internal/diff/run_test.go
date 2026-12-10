@@ -1325,12 +1325,25 @@ func TestRun_UntrackedStructuredDataCollapses(t *testing.T) {
 	}
 }
 
-func TestRun_BracketFileIsNotAGlob(t *testing.T) {
-	t.Parallel()
+func bracketRepo(t *testing.T) (string, *gitx.Repo) {
+	t.Helper()
 	dir, repo := gittest.RepoWithFile(t.Context(), t, "app/[id]/page.py", "def A():\n    return 1\n", "chore: bracket")
 	gittest.Write(t, dir, "app/i/page.py", "def A():\n    return 1\n")
 	gittest.Git(t.Context(), t, dir, "add", "app/i/page.py")
 	gittest.Git(t.Context(), t, dir, "commit", "-q", "-m", "chore: sibling")
+	return dir, repo
+}
+
+func assertOnlyBracketFile(t *testing.T, report *Report) {
+	t.Helper()
+	if len(report.Files) != 1 || report.Files[0].Path != "app/[id]/page.py" {
+		t.Errorf("report.Files = %+v; want only app/[id]/page.py", report.Files)
+	}
+}
+
+func TestRun_BracketFileIsNotAGlob(t *testing.T) {
+	t.Parallel()
+	dir, repo := bracketRepo(t)
 	gittest.Write(t, dir, "app/[id]/page.py", "def A():\n    return 2\n")
 	gittest.Write(t, dir, "app/i/page.py", "def A():\n    return 2\n")
 
@@ -1338,17 +1351,12 @@ func TestRun_BracketFileIsNotAGlob(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if len(report.Files) != 1 || report.Files[0].Path != "app/[id]/page.py" {
-		t.Errorf("report.Files = %+v; want only app/[id]/page.py", report.Files)
-	}
+	assertOnlyBracketFile(t, report)
 }
 
 func TestRun_BracketFileStagedDeletionIsNotAGlob(t *testing.T) {
 	t.Parallel()
-	dir, repo := gittest.RepoWithFile(t.Context(), t, "app/[id]/page.py", "def A():\n    return 1\n", "chore: bracket")
-	gittest.Write(t, dir, "app/i/page.py", "def A():\n    return 1\n")
-	gittest.Git(t.Context(), t, dir, "add", "app/i/page.py")
-	gittest.Git(t.Context(), t, dir, "commit", "-q", "-m", "chore: sibling")
+	dir, repo := bracketRepo(t)
 	gittest.Write(t, dir, "app/i/page.py", "def A():\n    return 2\n")
 	gittest.Git(t.Context(), t, dir, "rm", "-q", ":(literal)app/[id]/page.py")
 
@@ -1356,17 +1364,12 @@ func TestRun_BracketFileStagedDeletionIsNotAGlob(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if len(report.Files) != 1 || report.Files[0].Path != "app/[id]/page.py" {
-		t.Errorf("report.Files = %+v; want only app/[id]/page.py", report.Files)
-	}
+	assertOnlyBracketFile(t, report)
 }
 
 func TestRun_BracketFileOnlyInRangeIsNotAGlob(t *testing.T) {
 	t.Parallel()
-	dir, repo := gittest.RepoWithFile(t.Context(), t, "app/[id]/page.py", "def A():\n    return 1\n", "chore: bracket")
-	gittest.Write(t, dir, "app/i/page.py", "def A():\n    return 1\n")
-	gittest.Git(t.Context(), t, dir, "add", "app/i/page.py")
-	gittest.Git(t.Context(), t, dir, "commit", "-q", "-m", "chore: sibling")
+	dir, repo := bracketRepo(t)
 	gittest.Git(t.Context(), t, dir, "rm", "-q", ":(literal)app/[id]/page.py")
 	gittest.Write(t, dir, "app/i/page.py", "def A():\n    return 2\n")
 	gittest.Git(t.Context(), t, dir, "add", "app/i/page.py")
@@ -1376,7 +1379,5 @@ func TestRun_BracketFileOnlyInRangeIsNotAGlob(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if len(report.Files) != 1 || report.Files[0].Path != "app/[id]/page.py" {
-		t.Errorf("report.Files = %+v; want only app/[id]/page.py", report.Files)
-	}
+	assertOnlyBracketFile(t, report)
 }
