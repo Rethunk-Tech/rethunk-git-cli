@@ -3968,6 +3968,47 @@ func TestReleaseRedGateAndPRRouteDoNotTag(t *testing.T) {
 	})
 }
 
+type failTagPush struct{ gitRunner }
+
+func (f failTagPush) run(dir string, args ...string) (string, error) {
+	if len(args) >= 3 && args[0] == "push" && strings.HasPrefix(args[2], "refs/tags/") {
+		return "error: failed to push tag", errors.New("exit status 1")
+	}
+	return f.gitRunner.run(dir, args...)
+}
+
+func TestReleaseTagPushAndInstallFailures(t *testing.T) {
+	t.Parallel()
+	t.Run("tag-push", func(t *testing.T) {
+		t.Parallel()
+		dir, _ := repoWithOrigin(t)
+		seedReleasable(t, dir)
+		d, stdout, stderr := releaseDeps(t)
+		d.git = failTagPush{d.git}
+		if code := runReleaseWith(t.Context(), dir, []string{"v1.3.0"}, d); code != exitcode.LandRed {
+			t.Fatalf("code = %v stdout=%q stderr=%q", code, stdout, stderr)
+		}
+		if got := strings.TrimSpace(gitOut(t, dir, "tag", "-l", "v1.3.0")); got == "" {
+			t.Error("local tag missing after failed tag push")
+		}
+	})
+	t.Run("install", func(t *testing.T) {
+		t.Parallel()
+		dir, bare := repoWithOrigin(t)
+		seedReleasable(t, dir)
+		gittest.Write(t, dir, "Makefile", ".PHONY: install\ninstall:\n\t@false\n")
+		gittest.Commit(t.Context(), t, dir, "makefile")
+		gitOut(t, dir, "push", "origin", "HEAD")
+		d, stdout, stderr := releaseDeps(t)
+		if code := runReleaseWith(t.Context(), dir, []string{"v1.3.0"}, d); code != exitcode.LandInstallFailed {
+			t.Fatalf("code = %v stdout=%q stderr=%q", code, stdout, stderr)
+		}
+		if got := strings.TrimSpace(gitOut(t, bare, "tag", "-l", "v1.3.0")); got == "" {
+			t.Error("remote tag missing after install failure")
+		}
+	})
+}
+
 func TestReleaseRefusesWhenNothingToBump(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
