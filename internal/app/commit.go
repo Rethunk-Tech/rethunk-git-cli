@@ -727,14 +727,12 @@ func (r *commitRun) planTargets(ctx context.Context, root, prefix string, repo *
 	checker := &cli.GitPathChecker{Root: root, Prefix: prefix, Repo: repo}
 	classified, err := cli.ClassifyArgs(ctx, positionals, false, checker, cli.GitRevisionResolver{Repo: repo})
 	if err != nil {
-		fmt.Fprintf(r.stderr, "rgit: %v\n", err)
-		return nil, exitcode.InvalidUsage
+		return nil, printClassifyError(r.stderr, err)
 	}
 
 	targets, err := commitTargets(ctx, root, prefix, classified, r.f.files, r.f.syms, checker)
 	if err != nil {
-		fmt.Fprintf(r.stderr, "rgit: %v\n", err)
-		return nil, exitcode.InvalidUsage
+		return nil, printClassifyError(r.stderr, err)
 	}
 
 	// Checked on the built targets, not the raw arguments: by this point
@@ -760,11 +758,11 @@ func (r *commitRun) planTargets(ctx context.Context, root, prefix string, repo *
 		fmt.Fprintf(r.stderr, "rgit: %s\n", msg)
 		return nil, code
 	}
-	r.printPlanNotices(plan)
+	r.printPlanNotices(ctx, plan)
 	return plan, exitcode.Success
 }
 
-func (r *commitRun) printPlanNotices(plan *synth.Plan) {
+func (r *commitRun) printPlanNotices(ctx context.Context, plan *synth.Plan) {
 	if plan.TSOnly {
 		fmt.Fprintln(r.stderr, tsOnlyNotice)
 	}
@@ -775,7 +773,7 @@ func (r *commitRun) printPlanNotices(plan *synth.Plan) {
 		fmt.Fprintf(r.stderr, "[notice] %s: container is new, so the whole container is staged\n", e)
 	}
 	for _, anchor := range plan.Ordinals {
-		file, name, ok, _ := splitAnchor(context.Background(), anchor, nil)
+		file, name, ok, _ := splitAnchor(ctx, anchor, nil)
 		if !ok {
 			file, name = "", anchor
 		}

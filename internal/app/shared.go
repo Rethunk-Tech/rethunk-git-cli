@@ -126,6 +126,33 @@ func repoPath(root, prefix, path string) (string, error) {
 
 // ignoreCaseOrFail reads core.ignorecase, printing the shared refusal and
 // returning GitFailure when git cannot answer.
+// classifyExit maps argument classification and --sym splitting failures:
+// usage (unclassifiable token, diff usage, malformed --sym, path escape) is
+// 129; a git or filesystem lookup that blew up mid-classify is 128.
+func classifyExit(err error) exitcode.Code {
+	if _, ok := errors.AsType[*cli.UnresolvedArgError](err); ok {
+		return exitcode.InvalidUsage
+	}
+	if _, ok := errors.AsType[*diffpkg.UsageError](err); ok {
+		return exitcode.InvalidUsage
+	}
+	if _, ok := errors.AsType[*gitx.GitError](err); ok {
+		return exitcode.GitFailure
+	}
+	if _, ok := errors.AsType[*gitx.ExecError](err); ok {
+		return exitcode.GitFailure
+	}
+	if _, ok := errors.AsType[*os.PathError](err); ok {
+		return exitcode.GitFailure
+	}
+	return exitcode.InvalidUsage
+}
+
+func printClassifyError(stderr io.Writer, err error) exitcode.Code {
+	fmt.Fprintf(stderr, "rgit: %v\n", err)
+	return classifyExit(err)
+}
+
 func ignoreCaseOrFail(ctx context.Context, repo *gitx.Repo, stderr io.Writer) (bool, exitcode.Code) {
 	ignoreCase, err := repo.IgnoreCase(ctx)
 	if err != nil {
@@ -565,8 +592,7 @@ func resolveAnchorExtent(ctx context.Context, dir string, stderr io.Writer, open
 	checker.ExtraRevs = []string{sourceRev}
 	classified, err := cli.ClassifyArgs(ctx, []string{positional}, false, checker, cli.GitRevisionResolver{Repo: repo})
 	if err != nil {
-		fmt.Fprintf(stderr, "rgit: %v\n", err)
-		return nil, "", nil, nil, "", exitcode.InvalidUsage
+		return nil, "", nil, nil, "", printClassifyError(stderr, err)
 	}
 	if len(classified) == 0 {
 		// A bare "--" is consumed whole by rule 1 (everything after "--" is

@@ -70,6 +70,7 @@ Notable changes to `rgit`. The format follows
 - Extensionless scripts take their grammar from the same revision or diff side as the content being resolved, so a deleted or interpreter-changed historical file is not sniffed from a later worktree or `HEAD`.
 - `rgit log --json` and `FILE:SYMBOL` log stream git's output instead of buffering the whole history before printing.
 - `rgit log --json` shares gitx's HASH<TAB>SUBJECT parser with `rgit context` instead of splitting the same `%H%x09%s` lines twice.
+- Argument classification and `--sym` parsing that fail inside git (path lookup) exit 128, not 129.
 - `rgit commit FILE:SYMBOL` on an unborn branch with `core.fileMode=false` (exFAT/NTFS/WSL) no longer fails looking up `HEAD`.
 - `rgit commit` stages a new file as `100644` when `core.fileMode=false`, matching `git add`.
 - `rgit commit FILE:SYMBOL` on a new CRLF file keeps the worktree's trailing `\r\n` instead of appending a bare LF.

@@ -159,8 +159,7 @@ func buildDiffOptions(ctx context.Context, f *diffFlags, positionals []string, r
 		}
 		ok, err := revs.ResolvesAsRevision(ctx, a)
 		if err != nil {
-			fmt.Fprintf(stderr, "rgit: %v\n", err)
-			return diffpkg.Options{}, exitcode.InvalidUsage
+			return diffpkg.Options{}, printClassifyError(stderr, err)
 		}
 		if ok {
 			checker.ExtraRevs = append(checker.ExtraRevs, a)
@@ -169,8 +168,7 @@ func buildDiffOptions(ctx context.Context, f *diffFlags, positionals []string, r
 	// Extends checker.ExtraRevs with the positional range's ends.
 	rangeToken, rest, err := diffpkg.ExtractRangeToken(ctx, positionals, &checker)
 	if err != nil {
-		fmt.Fprintf(stderr, "rgit: %v\n", err)
-		return diffpkg.Options{}, exitcode.InvalidUsage
+		return diffpkg.Options{}, printClassifyError(stderr, err)
 	}
 	// ResolveScope refuses this before any of its own git calls. Surfaced
 	// here, as soon as both sides are known, so classification does not
@@ -183,8 +181,7 @@ func buildDiffOptions(ctx context.Context, f *diffFlags, positionals []string, r
 
 	classified, err := cli.ClassifyArgs(ctx, rest, true, &checker, cli.GitRevisionResolver{Repo: repo})
 	if err != nil {
-		fmt.Fprintf(stderr, "rgit: %v\n", err)
-		return diffpkg.Options{}, exitcode.InvalidUsage
+		return diffpkg.Options{}, printClassifyError(stderr, err)
 	}
 
 	revisions, files, syms, revPaths, err := diffpkg.BucketClassified(classified)
@@ -211,8 +208,7 @@ func buildDiffOptions(ctx context.Context, f *diffFlags, positionals []string, r
 
 	symFlags, err := symRefsFromFlag(ctx, f.syms, &checker)
 	if err != nil {
-		fmt.Fprintf(stderr, "rgit: %v\n", err)
-		return diffpkg.Options{}, exitcode.InvalidUsage
+		return diffpkg.Options{}, printClassifyError(stderr, err)
 	}
 
 	allFiles := slices.Concat(files, f.files)

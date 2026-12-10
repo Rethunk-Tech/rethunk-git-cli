@@ -243,8 +243,7 @@ func logSelectsAnchor(ctx context.Context, dir string, args []string, stderr io.
 			if _, ok := errors.AsType[*cli.UnresolvedArgError](err); ok {
 				return true, opened, exitcode.Success
 			}
-			fmt.Fprintf(stderr, "rgit: %v\n", err)
-			return false, nil, exitcode.GitFailure
+			return false, nil, printClassifyError(stderr, err)
 		}
 		if len(classified) > 0 && classified[0].Kind == cli.KindAnchor {
 			return true, opened, exitcode.Success

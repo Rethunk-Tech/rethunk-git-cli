@@ -1484,6 +1484,30 @@ func TestRun_UnclassifiableArgReportsRulesConsidered(t *testing.T) {
 	qt.Assert(t, qt.StringContains(stderr, `rgit: cannot classify "nosuch.go:Nope": rules considered:`))
 }
 
+// TestRun_ClassifyGitLookupFailureIsExit128 pins that a git path lookup
+// dying mid-classification (ls-files) is 128, not 129, for commit, diff,
+// the shared FILE:SYMBOL commands, and --sym.
+func TestRun_ClassifyGitLookupFailureIsExit128(t *testing.T) {
+	dir := tempRepo(t)
+	t.Setenv("PATH", gittest.GitShim(t, `case " $* " in *" ls-files "*) echo 'injected ls-files failure' >&2; exit 128 ;; esac`))
+
+	for _, args := range [][]string{
+		{"commit", "-m", "feat(x): y", "missing.go:Nope"},
+		{"diff", "missing.go:Nope"},
+		{"show", "missing.go:Nope"},
+		{"blame", "missing.go:Nope"},
+		{"log", "missing.go:Nope"},
+		{"commit", "-m", "feat(x): y", "--sym", "missing.go:Nope"},
+		{"diff", "--sym", "missing.go:Nope"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			_, stderr, code := runApp(t, append([]string{"-C", dir}, args...)...)
+			qt.Assert(t, qt.Equals(code, exitcode.GitFailure), qt.Commentf("%s", stderr))
+			qt.Assert(t, qt.StringContains(stderr, "injected ls-files failure"))
+		})
+	}
+}
+
 // TestRun_HelpIsPlainText guards a defect that only shows up when something
 // reads the output rather than a person skimming it: pflag renders a string
 // flag's NoOptDefVal into the usage line as [="<value>"], so --gpg-sign's
