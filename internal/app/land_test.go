@@ -3951,6 +3951,7 @@ func TestReleaseRedGateAndPRRouteDoNotTag(t *testing.T) {
 		dir, bare := repoWithOrigin(t)
 		seedReleasable(t, dir)
 		d, _ := prRouteDeps(t, dir, bare)
+		d.git = lsRemoteTagsOnBare{d.git, bare}
 		var stdout, stderr strings.Builder
 		d.stdout, d.stderr = &stdout, &stderr
 		if code := runReleaseWith(t.Context(), dir, []string{"v1.3.0"}, d); code != exitcode.LandSkipped {
@@ -3966,6 +3967,20 @@ func TestReleaseRedGateAndPRRouteDoNotTag(t *testing.T) {
 			t.Errorf("remote tag %q; want none", got)
 		}
 	})
+}
+
+// lsRemoteTagsOnBare answers tag lookups from the fixture remote: origin's fetch URL is GitHub in the PR route.
+type lsRemoteTagsOnBare struct {
+	gitRunner
+	bare string
+}
+
+func (l lsRemoteTagsOnBare) run(dir string, args ...string) (string, error) {
+	if len(args) >= 3 && args[0] == "ls-remote" && args[1] == "--tags" {
+		next := append([]string{"ls-remote", "--tags", l.bare}, args[3:]...)
+		return l.gitRunner.run(dir, next...)
+	}
+	return l.gitRunner.run(dir, args...)
 }
 
 type failTagPush struct{ gitRunner }
@@ -4123,6 +4138,40 @@ func TestReleaseCargoRelock(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "the gate must fix Cargo.lock") {
 		t.Errorf("stderr = %q", stderr)
+	}
+}
+
+func TestReleaseUVLockFailure(t *testing.T) {
+	dir, bare := repoWithOrigin(t)
+	seedReleasable(t, dir)
+	gittest.Write(t, dir, "pyproject.toml", "[project]\nname = \"x\"\nversion = \"1.2.3\"\n")
+	gittest.Write(t, dir, "uv.lock", "# lock\n")
+	gittest.Commit(t.Context(), t, dir, "uv")
+	gitOut(t, dir, "push", "origin", "HEAD")
+	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	logf := filepath.Join(t.TempDir(), "uv.log")
+	bin := t.TempDir()
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + strconv.Quote(logf) + "\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(bin, "uv"), []byte(script), 0o755); err != nil { //nolint:gosec // executable uv stub
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	d, stdout, stderr := releaseDeps(t)
+	if code := runReleaseWith(t.Context(), dir, []string{"v1.3.0"}, d); code != exitcode.GitFailure {
+		t.Fatalf("code = %v stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	args, err := os.ReadFile(logf) //nolint:gosec // fixture path
+	if err != nil || !strings.Contains(string(args), "lock") {
+		t.Errorf("uv args = %q err=%v", args, err)
+	}
+	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != head {
+		t.Errorf("HEAD moved %s -> %s", head, got)
+	}
+	if got := strings.TrimSpace(gitOut(t, dir, "tag", "-l", "v1.3.0")); got != "" {
+		t.Errorf("local tag %q", got)
+	}
+	if got := strings.TrimSpace(gitOut(t, bare, "tag", "-l", "v1.3.0")); got != "" {
+		t.Errorf("remote tag %q", got)
 	}
 }
 
