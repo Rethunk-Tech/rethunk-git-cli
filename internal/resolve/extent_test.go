@@ -406,6 +406,22 @@ func TestResolve_PythonSuggestions(t *testing.T) {
 	}
 }
 
+// TestResolve_TSClassFieldIncludesSemicolon pins that a class field's
+// extent covers its optional trailing ';', so a splice does not steal the
+// neighbour's terminator or leave a lone ';' line.
+func TestResolve_TSClassFieldIncludesSemicolon(t *testing.T) {
+	t.Parallel()
+	const src = "class C {\n  a = 1;\n  b = 2;\n}\n"
+	lang, _ := ForExtension(".ts")
+	res, err := Resolve(lang, []byte(src), "C.a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(srcAt([]byte(src), res.Extent)); got != "a = 1;" {
+		t.Errorf("C.a extent = %q; want %q", got, "a = 1;")
+	}
+}
+
 // TestResolve_TSDecoratedClassMemberIncludesDecoratorAndDoc pins that a
 // method_definition's extent covers its sibling decorator and the doc
 // comment above that decorator, so deleting the method does not orphan

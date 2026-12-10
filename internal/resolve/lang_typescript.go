@@ -272,10 +272,16 @@ func objectMembers(obj *ts.Node, container string, src []byte) []Declaration {
 }
 
 // extendThroughSeparator implements separatorExtender for object-literal
-// members only: deleting `a() {}` from `{ a() {}, b() {} }` must take its
-// comma too, or the result is `{ , b() {} }`.
+// members (comma) and class fields (optional ';'). Deleting `a() {}` from
+// `{ a() {}, b() {} }` must take its comma too, or the result is `{ , b() {} }`.
+// A public_field_definition stops before the class-body ';' token, so
+// inserting or deleting a field otherwise left a lone ';' line and stripped
+// the neighbour's terminator.
 func (l *tsFamily) extendThroughSeparator(src []byte, node *ts.Node) uint {
 	end := node.EndByte()
+	if node.Kind() == "public_field_definition" {
+		return extentThroughSemicolon(src, end)
+	}
 	if p := node.Parent(); p == nil || p.Kind() != "object" {
 		return end
 	}

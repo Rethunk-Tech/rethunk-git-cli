@@ -207,3 +207,32 @@ func TestRunCommit_SameTickEditIsCommitted(t *testing.T) {
 		t.Fatalf("HEAD:a.go = %q; want the same-tick edit committed", got)
 	}
 }
+
+// TestRunCommit_TSClassFieldKeepsSemicolon pins that inserting or deleting a
+// semicolon-terminated class field leaves neighbours' terminators in place
+// and does not write a stray ';' line.
+func TestRunCommit_TSClassFieldKeepsSemicolon(t *testing.T) {
+	t.Parallel()
+	dir, _ := gittest.RepoWithFile(t.Context(), t, "c.ts", "class C {\n  a = 1;\n  b = 2;\n}\n", "chore: fixture")
+	inserted := "class C {\n  a = 1;\n  c = 3;\n  b = 2;\n}\n"
+	gittest.Write(t, dir, "c.ts", inserted)
+
+	var stdout, stderr strings.Builder
+	if code := runCommit(t.Context(), dir, []string{"-m", "feat: c", "c.ts:C.c"}, &stdout, &stderr); code != exitcode.Success {
+		t.Fatalf("insert commit = %v; stderr: %s", code, stderr.String())
+	}
+	if got := gittest.Git(t.Context(), t, dir, "show", "HEAD:c.ts"); got != inserted {
+		t.Fatalf("HEAD after insert = %q; want %q", got, inserted)
+	}
+
+	deleted := "class C {\n  a = 1;\n  c = 3;\n}\n"
+	gittest.Write(t, dir, "c.ts", deleted)
+	stdout.Reset()
+	stderr.Reset()
+	if code := runCommit(t.Context(), dir, []string{"-m", "fix: drop b", "c.ts:C.b"}, &stdout, &stderr); code != exitcode.Success {
+		t.Fatalf("delete commit = %v; stderr: %s", code, stderr.String())
+	}
+	if got := gittest.Git(t.Context(), t, dir, "show", "HEAD:c.ts"); got != deleted {
+		t.Fatalf("HEAD after delete = %q; want %q", got, deleted)
+	}
+}

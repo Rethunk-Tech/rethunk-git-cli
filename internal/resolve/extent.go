@@ -181,6 +181,22 @@ func extentThroughComma(src []byte, end uint) uint {
 	return end
 }
 
+// extentThroughSemicolon is the same scan for ';' — a TypeScript class field
+// and an SQL statement stop before their terminator the way a list member
+// stops before its comma.
+func extentThroughSemicolon(src []byte, end uint) uint {
+	for i := end; i < uint(len(src)); i++ {
+		switch src[i] {
+		case ' ', '\t':
+		case ';':
+			return i + 1
+		default:
+			return end
+		}
+	}
+	return end
+}
+
 // declOnlyEndTrimmer is declOnlyExtent's optional refinement, separate from
 // trailingCommentTrimmer because the two fix unrelated defects (YAML's
 // scanner misattaching a comment vs. HTML's node absorbing a void element's
