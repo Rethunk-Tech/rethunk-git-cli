@@ -6,7 +6,7 @@
 BINARY        := rgit
 DIST          := dist
 SQL_CSRC      := internal/resolve/sqlgrammar/csrc
-VERSION       := $(shell git describe --tags --always --dirty 2>/dev/null)
+VERSION       := $(shell git describe --tags --always --dirty 2>/dev/null | grep -E '^[A-Za-z0-9][A-Za-z0-9._/+-]*$$')
 # Cross artifact filenames need a non-empty component even when VERSION comes
 # back blank (git missing, or the checkout has no commits yet) -- "dev"
 # matches main.go's own fallback constant so a filename never goes blank.
