@@ -71,6 +71,21 @@ func TestStage_CRLFWorktreeFileKeepsItsLineEndings(t *testing.T) {
 			t.Errorf("staged a.go = %q; want the worktree bytes %q", got, work)
 		}
 	})
+
+	t.Run("new file", func(t *testing.T) {
+		t.Parallel()
+		dir, repo := gittest.New(t.Context(), t)
+		work := "package q\r\n\r\nfunc A() int { return 1 }\r\n"
+		gittest.Write(t, dir, "q.go", work)
+
+		if err := stageTargets(t.Context(), repo, dir, []Target{AnchorTarget("q.go", "A")}); err != nil {
+			t.Fatalf("stageTargets: %v", err)
+		}
+
+		if got := gittest.Git(t.Context(), t, dir, "show", ":q.go"); got != work {
+			t.Errorf("staged q.go = %q; want the worktree bytes %q", got, work)
+		}
+	})
 }
 
 // TestStage_MemberKeepsItsPositionBesideAKnownSibling pins the other half of

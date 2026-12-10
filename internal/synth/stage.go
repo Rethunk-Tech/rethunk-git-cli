@@ -1140,9 +1140,9 @@ func inheritEOF(fp *filePlan, content []byte) []byte {
 	if fp.headExists || !fp.workExists || len(content) == 0 {
 		return content
 	}
-	nl := []byte("\n")
+	nl := newlineOf(fp.workSrc)
 	if bytes.HasSuffix(fp.workSrc, nl) && !bytes.HasSuffix(content, nl) {
-		return append(content, '\n')
+		return append(content, nl...)
 	}
 	return content
 }
