@@ -542,7 +542,7 @@ func finalizeGenerated(staging, final string) error {
 // its `#define LANGUAGE_VERSION N` line -- the cheap, direct check for what
 // tree-sitter.json is supposed to guarantee (see runSQLGeneration).
 func parserABIVersion(path string) (int, error) {
-	data, err := readInstallerFile(path)
+	data, err := util.ReadFileInRoot(filepath.Dir(path), filepath.Base(path))
 	if err != nil {
 		return 0, err
 	}
@@ -558,15 +558,11 @@ func parserABIVersion(path string) (int, error) {
 }
 
 func copyFile(src, dst string) error {
-	data, err := readInstallerFile(src)
+	data, err := util.ReadFileInRoot(filepath.Dir(src), filepath.Base(src))
 	if err != nil {
 		return err
 	}
 	return writeInstallerFile(dst, data, 0o600)
-}
-
-func readInstallerFile(path string) ([]byte, error) {
-	return util.ReadFileInRoot(filepath.Dir(path), filepath.Base(path))
 }
 
 func writeInstallerFile(path string, data []byte, perm os.FileMode) error {

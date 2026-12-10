@@ -185,7 +185,7 @@ func refuseSpecialForRead(ctx context.Context, repo *gitx.Repo, root, path, sour
 // readWorktreeOrHEAD reads path from the worktree, falling back to HEAD's blob
 // when the worktree file is gone. exists is false when neither holds it.
 func readWorktreeOrHEAD(ctx context.Context, repo *gitx.Repo, root, path string) (src []byte, fromHEAD, exists bool, err error) {
-	src, err = readWorktreeFile(root, path)
+	src, err = util.ReadFileInRoot(root, path)
 	if err == nil {
 		return src, false, true, nil
 	}
