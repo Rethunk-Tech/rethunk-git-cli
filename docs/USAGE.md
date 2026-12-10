@@ -106,6 +106,9 @@ untracked — `git diff HEAD` ∪ untracked, **not** `git diff`.
 
 `--sym` / `--file` filter; `--sym` omits `(unanchorable)` in that file.
 Filter matches the resolved canonical form.
+For a wrapped TypeScript function alias or grouped CSS/SCSS selector, the
+shared declaration is reported under its first name; filtering by any name
+in the group selects that row.
 
 No commits yet: default scope falls back to the empty tree; `commit`
 writes the root commit.
@@ -637,7 +640,7 @@ before decode. Closes #42." \
 of its exclusions (including `--include`);
 `--staged`/`--unstaged` + a revision; `--staged` + `--unstaged`; `--range`
 
-+ a positional range; `-m` + `-F`; `--porcelain` + `--quiet` (`diff`);
+- a positional range; `-m` + `-F`; `--porcelain` + `--quiet` (`diff`);
 `--porcelain` + `-p` (`diff`, `log`); `--json` + `-p` (`diff`, `log`);
 `--porcelain` + `--json` (`diff`, `commit`, `languages`, `doctor`, `symbols`, `log`);
 `--json` + `--quiet` (`diff`, `commit`) → 129.
@@ -652,21 +655,21 @@ A missing conventional-commit shape warns; the commit proceeds.
 
 `rgit commit` with targets is `git commit --only` at symbol granularity:
 
-+ Named targets commit **only those**. Already-staged work stays in the
+- Named targets commit **only those**. Already-staged work stays in the
   index. `-i`/`--include` takes it along. `--only` is accepted.
-+ A hook rejecting the commit rolls staging back to its pre-commit state
+- A hook rejecting the commit rolls staging back to its pre-commit state
   (under `--only` nothing was staged). Snapshot, temp index, restore on
   failure. Only the entries rgit staged are reverted; staging another
   session did meanwhile stays. Index entries only — no worktree file is
   written. Staging holds git's `index.lock`.
-+ `--only` during a merge, cherry-pick, or revert is refused ("cannot do a
+- `--only` during a merge, cherry-pick, or revert is refused ("cannot do a
   partial commit during a merge"), as in git. To conclude one, stage
   everything and run `rgit commit -m MSG` with no targets (or a lone `.`
   from the repo root): it commits the index.
-+ Hooks are not policed. `--no-verify` disables them.
-+ Merge / cherry-pick / revert without `-m`/`-F` uses `--no-edit`. Rebase
+- Hooks are not policed. `--no-verify` disables them.
+- Merge / cherry-pick / revert without `-m`/`-F` uses `--no-edit`. Rebase
   remains `git rebase --continue`.
-+ `commit.cleanup` and `commit.gpgsign` are honoured.
+- `commit.cleanup` and `commit.gpgsign` are honoured.
   `commit.template` is **not** — `rgit` never opens an editor.
 
 When stdin is not a terminal, `GIT_TERMINAL_PROMPT=0`.

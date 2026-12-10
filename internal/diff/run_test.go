@@ -44,6 +44,36 @@ func TestRun_WrappedCSSNames(t *testing.T) {
 	}
 }
 
+func TestRun_SharedExtentNames(t *testing.T) {
+	for _, tt := range []struct {
+		path, before, after, primary, alias string
+	}{
+		{"a.ts", "export const X = memo(function TurnView() {\n  return 1\n})\n", "export const X = memo(function TurnView() {\n  return 2\n})\n", "X", "TurnView"},
+		{"a.tsx", "export const X = memo(function TurnView() {\n  return 1\n})\n", "export const X = memo(function TurnView() {\n  return 2\n})\n", "X", "TurnView"},
+		{"a.css", ".a, .b { color: red; }\n", ".a, .b { color: blue; }\n", ".a", ".b"},
+		{"a.scss", ".a, .b { color: red; }\n", ".a, .b { color: blue; }\n", ".a", ".b"},
+	} {
+		t.Run(tt.path, func(t *testing.T) {
+			dir, repo := gittest.RepoWithFile(t.Context(), t, tt.path, tt.before, "chore: fixture")
+			gittest.Write(t, dir, tt.path, tt.after)
+			for _, name := range []string{"", tt.primary, tt.alias} {
+				opts := Options{}
+				if name != "" {
+					opts.Syms = []SymRef{{File: tt.path, Name: name}}
+				}
+				report, err := Run(t.Context(), repo, dir, opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want := tt.path + "\t" + tt.primary + "\tMOD\t1\t1\n"
+				if got := RenderPorcelain(report); got != want {
+					t.Errorf("filter %q: porcelain = %q; want %q", name, got, want)
+				}
+			}
+		})
+	}
+}
+
 // assertUnresolvable is the shape every --sym failure in this file shares:
 // a typed *resolve.ResolveError carrying exit 3, never a bare error and
 // never a silently clean report. It returns the error so a caller can go

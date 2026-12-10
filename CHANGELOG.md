@@ -29,6 +29,7 @@ Notable changes to `rgit`. The format follows
 - `rgit commit`, `diff`, and `log` accept an absolute path inside the worktree, matching git.
 - `--pathspec-from-file` unquotes C-quoted records the way git does, unless `--pathspec-file-nul`.
 - `rgit blame --porcelain`, `rgit log -p`, and `rgit find --json` pass control bytes through; porcelain FILE C-quotes them instead of dropping them.
+- `rgit diff` attributes wrapped TypeScript function aliases and grouped CSS/SCSS rules to their first name, including when filtered by an alias.
 - CSS and SCSS selector and at-rule names collapse whitespace, keeping wrapped names on one output line.
 - `rgit commit FILE:SYMBOL` on an unborn branch with `core.fileMode=false` (exFAT/NTFS/WSL) no longer fails looking up `HEAD`.
 - `rgit commit` stages a new file as `100644` when `core.fileMode=false`, matching `git add`.

@@ -577,7 +577,12 @@ func validateSym(ctx context.Context, repo *gitx.Repo, root string, scope Scope,
 		}
 	}
 
-	res, err := resolve.Resolve(lang, src, s.Name)
+	f, err := resolve.Open(lang, src)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	res, err := f.Resolve(s.Name)
 	if err != nil {
 		// resolve.Resolve's own *ResolveError construction sites have no
 		// path argument to attach one from; validateSym is the one place
@@ -588,6 +593,18 @@ func validateSym(ctx context.Context, repo *gitx.Repo, root string, scope Scope,
 			rerr.Path = s.File
 		}
 		return nil, err
+	}
+	if !res.Pseudo && (lang.Name() == "css" || lang.Name() == "scss" || lang.Name() == "typescript" || lang.Name() == "tsx") {
+		regions, err := resolveRegions(lang, src, f)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range regions {
+			if r.ext == res.Extent {
+				res.Anchor = r.name
+				break
+			}
+		}
 	}
 	return res, nil
 }

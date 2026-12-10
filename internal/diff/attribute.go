@@ -72,6 +72,22 @@ func resolveRegions(lang resolve.Language, src []byte, f declResolver) ([]region
 		}
 		regions = append(regions, region{name: name, ext: res.Extent})
 	}
+	// Aliases and grouped selectors address the same declaration; report it
+	// once, under its first name. Multi-declarator statements remain distinct.
+	switch lang.Name() {
+	case "typescript", "tsx", "css", "scss":
+		seen := map[resolve.Extent]bool{}
+		kept := regions[:0]
+		for _, r := range regions {
+			shared := lang.Name() == "css" || lang.Name() == "scss" || topLevelComma(src[r.ext.Start:r.ext.End]) < 0
+			if shared && seen[r.ext] {
+				continue
+			}
+			seen[r.ext] = true
+			kept = append(kept, r)
+		}
+		regions = kept
+	}
 	// Only names sharing one statement's extent are declarators of it; a
 	// function's doc comment or type parameters carry commas too.
 	if isMultiDeclaratorLang(lang) {
