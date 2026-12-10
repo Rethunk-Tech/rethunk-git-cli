@@ -1324,7 +1324,7 @@ func gateHead(repo string, d landDeps) (line, logPath string, ok bool) {
 }
 
 func gateState(repo string, d landDeps) (head, status string) {
-	st, _ := d.git.run(repo, "status", "--porcelain=v1", "-z", "-uno")
+	st, _ := statusDirty(repo, d)
 	return headSHA(repo, d), st
 }
 
@@ -1580,8 +1580,8 @@ func prepareLandBranch(repoArg, branch, chainBase string, noPush bool, d landDep
 	}
 	prep.opts.afterGate = true
 	if dirty := dirtyTracked(wt, d); dirty {
-		st, _ := d.git.run(wt, "status", "--porcelain=v1", "-z", "-uno")
-		fmt.Fprintf(d.stderr, "error: worktree %s has uncommitted changes (%s); %s not rebased\n", wt, dirtyNames(st), branch)
+		_, names := statusDirty(wt, d)
+		fmt.Fprintf(d.stderr, "error: worktree %s has uncommitted changes (%s); %s not rebased\n", wt, strings.Join(names, ", "), branch)
 		return landBranchPrep{}, exitcode.LandSkipped
 	}
 	unlock, err := gitx.New(wt).LockCommits(d.ctx)
@@ -2049,12 +2049,9 @@ func mergeOverlapFiles(repo, branch string, d landDeps) []string {
 	for _, p := range gitx.SplitNUL([]byte(out)) {
 		changed[p] = true
 	}
-	status, err := d.git.run(repo, "status", "--porcelain=v1", "-z", "-uno")
-	if err != nil {
-		return nil
-	}
+	_, names := statusDirty(repo, d)
 	var hit []string
-	for _, path := range gitx.StatusPaths(status) {
+	for _, path := range names {
 		if changed[path] {
 			hit = append(hit, path)
 		}
@@ -2133,6 +2130,16 @@ func headSHA(repo string, d landDeps) string {
 	return gitLine(repo, d, "rev-parse", "HEAD")
 }
 
+func statusPorcelain(repo string, d landDeps) string {
+	st, _ := d.git.run(repo, "status", "--porcelain=v1", "-z", "-uno")
+	return st
+}
+
+func statusDirty(repo string, d landDeps) (status string, names []string) {
+	st := statusPorcelain(repo, d)
+	return st, gitx.StatusPaths(st)
+}
+
 func dirtyNames(status string) string {
 	return strings.Join(gitx.StatusPaths(status), ", ")
 }
@@ -2140,8 +2147,7 @@ func dirtyNames(status string) string {
 // dirtySkipLine is the skip line for a dirty tracked tree; the reason stays first so skipReason still reads it.
 func dirtySkipLine(repo string, d landDeps) string {
 	const maxNames = 8
-	st, _ := d.git.run(repo, "status", "--porcelain=v1", "-z", "-uno")
-	names := gitx.StatusPaths(st)
+	_, names := statusDirty(repo, d)
 	if len(names) > maxNames {
 		names = append(names[:maxNames], fmt.Sprintf("and %d more", len(names)-maxNames))
 	}
@@ -2149,8 +2155,8 @@ func dirtySkipLine(repo string, d landDeps) string {
 }
 
 func dirtyTracked(repo string, d landDeps) bool {
-	out, _ := d.git.run(repo, "status", "--porcelain=v1", "-uno")
-	return strings.TrimSpace(out) != ""
+	_, names := statusDirty(repo, d)
+	return len(names) > 0
 }
 
 // pushDirect pushes exactly what was verified: a rejected push reports that
