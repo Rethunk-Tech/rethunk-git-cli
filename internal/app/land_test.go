@@ -3850,6 +3850,78 @@ func TestReleaseRefusesExistingTag(t *testing.T) {
 	}
 }
 
+func seedReleasable(t *testing.T, dir string) {
+	t.Helper()
+	gittest.Write(t, dir, "package.json", "{\n  \"name\": \"x\",\n  \"version\": \"1.2.3\"\n}\n")
+	gittest.Write(t, dir, "CHANGELOG.md", "# Changelog\n\n## [Unreleased]\n\n- thing\n")
+	gittest.Commit(t.Context(), t, dir, "manifests")
+	gitOut(t, dir, "push", "origin", "HEAD")
+}
+
+func TestReleaseRefusesDirtyWrongBranchBehindAndNoUpstream(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		setup  func(t *testing.T, dir, bare string)
+		reason string
+	}{
+		{
+			name: "dirty",
+			setup: func(t *testing.T, dir, _ string) {
+				gittest.Write(t, dir, "base.txt", "dirty\n")
+			},
+			reason: "dirty tracked files: base.txt",
+		},
+		{
+			name: "wrong-branch",
+			setup: func(t *testing.T, dir, _ string) {
+				gitOut(t, dir, "checkout", "-q", "-b", "feat")
+			},
+			reason: "on feat, not main",
+		},
+		{
+			name: "behind",
+			setup: func(t *testing.T, dir, bare string) {
+				pushToOrigin(t, bare, "ahead.txt", "theirs\n", "upstream ahead")
+			},
+			reason: "main is behind its upstream by 1",
+		},
+		{
+			name: "no-upstream",
+			setup: func(t *testing.T, dir, _ string) {
+				gitOut(t, dir, "branch", "--unset-upstream")
+			},
+			reason: "no upstream",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir, bare := repoWithOrigin(t)
+			seedReleasable(t, dir)
+			tc.setup(t, dir, bare)
+			head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+			index := strings.TrimSpace(gitOut(t, dir, "write-tree"))
+			tags := gitOut(t, dir, "tag", "-l")
+			d, stdout, stderr := releaseDeps(t)
+			if code := runReleaseWith(t.Context(), dir, []string{"v1.3.0"}, d); code != exitcode.LandSkipped {
+				t.Fatalf("code = %v stdout=%q stderr=%q", code, stdout, stderr)
+			}
+			if !strings.Contains(stderr.String(), "refused:") || !strings.Contains(stderr.String(), tc.reason) {
+				t.Errorf("stderr = %q; want refused %q", stderr, tc.reason)
+			}
+			if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != head {
+				t.Errorf("HEAD moved %s -> %s", head, got)
+			}
+			if got := strings.TrimSpace(gitOut(t, dir, "write-tree")); got != index {
+				t.Errorf("index tree moved %s -> %s", index, got)
+			}
+			if got := gitOut(t, dir, "tag", "-l"); got != tags {
+				t.Errorf("tags = %q; want %q", got, tags)
+			}
+		})
+	}
+}
+
 func TestReleaseRefusesWhenNothingToBump(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
