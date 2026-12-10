@@ -267,7 +267,10 @@ type failedGate struct {
 // gateFailuresRecorded reads the per-gate verdicts in `gate --json record`, so a red gate is named from
 // gate's data rather than its display text. Allowed failures and passes are left out.
 func gateFailuresRecorded(ctx context.Context, dir string) []failedGate {
-	out := gateRecord(ctx, dir)
+	return failuresFromRecord(gateRecord(ctx, dir))
+}
+
+func failuresFromRecord(out []byte) []failedGate {
 	var rec struct {
 		Gates []struct {
 			Name    string `json:"name"`
@@ -282,7 +285,7 @@ func gateFailuresRecorded(ctx context.Context, dir string) []failedGate {
 	}
 	var failed []failedGate
 	for _, g := range rec.Gates {
-		if g.Status == "ok" || g.Status == "skipped" || g.Allowed {
+		if g.Status == "ok" || g.Status == "skipped" || g.Status == "cancelled" || g.Status == "interrupted" || g.Allowed {
 			continue
 		}
 		name := g.Name

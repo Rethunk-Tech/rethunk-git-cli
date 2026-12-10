@@ -2987,6 +2987,15 @@ func TestLandBranchResetUsesUpstreamRemote(t *testing.T) {
 	}
 }
 
+func TestFailuresFromRecordSkipsCancelledPeers(t *testing.T) {
+	t.Parallel()
+	rec := `{"gates":[{"name":"a","status":"fail"},{"name":"b","status":"cancelled"},{"name":"c","status":"interrupted"},{"name":"d","status":"ok"}]}`
+	got := failuresFromRecord([]byte(rec))
+	if len(got) != 1 || got[0].Name != "a" {
+		t.Errorf("failures = %+v, want only a", got)
+	}
+}
+
 func TestLastLogLinesBoundsHugeLog(t *testing.T) {
 	t.Parallel()
 	p := filepath.Join(t.TempDir(), "big.log")
