@@ -2864,6 +2864,7 @@ func TestLandCancelledContextStopsChildrenAndPolling(t *testing.T) {
 func TestLandBranchPushCleanMainBehindOrigin(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
+	_, _ = featWorktree(t, dir)
 	other := gittest.Clone(t.Context(), t, bare)
 	gittest.Write(t, other, "moved.txt", "moved\n")
 	gitOut(t, other, "add", "moved.txt")

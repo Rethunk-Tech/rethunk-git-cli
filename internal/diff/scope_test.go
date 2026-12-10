@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/cli"
