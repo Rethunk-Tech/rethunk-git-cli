@@ -54,7 +54,7 @@ func TestRun_ParseTimeoutKeepsOtherFiles(t *testing.T) {
 		if strings.Contains(string(src), "timeout_marker") {
 			return nil, fmt.Errorf("parse: %w", os.ErrDeadlineExceeded)
 		}
-		return resolve.Open(lang, src)
+		return original(ctx, lang, src)
 	}
 	defer func() { openForReport = original }()
 
