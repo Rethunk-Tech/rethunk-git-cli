@@ -33,6 +33,7 @@ Notable changes to `rgit`. The format follows
 - Markdown heading slugs keep Unicode letters and digits, so accented and non-Latin headings are addressable and no longer collide on ASCII-only folds.
 - JSON and JSONC keys with escape sequences use the full quoted inner text as the anchor name.
 - YAML block-scalar lines that start with `#` stay in the key's extent instead of being trimmed as comments.
+- A shebang directly above the first declaration stays `@header` instead of being staged with that symbol.
 - SQL statement extents include the terminating `;`.
 - TOML table extents no longer swallow the next table's doc comment.
 - TypeScript class-field extents include the field's trailing `;`.

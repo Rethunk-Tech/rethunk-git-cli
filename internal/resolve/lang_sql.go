@@ -101,8 +101,8 @@ func (l *sqlLanguage) buildTagGated() bool { return true }
 // Every top-level "statement" wraps exactly one inner statement node, and
 // Declarations reports the wrapper as Node -- the same "outermost node is
 // what a caller means" rule TypeScript's export_statement and Python's
-// decorated_definition follow -- so the core resolver's normal machinery
-// handles the ";" or blank line up to the extent boundary.
+// decorated_definition follow. The wrapper's range stops before the
+// terminating ";", so extendThroughSeparator grows the extent over it.
 //
 // Only CREATE TABLE/VIEW/FUNCTION/INDEX/TRIGGER/TYPE are addressable. DROP,
 // ALTER, INSERT, SELECT and CREATE SCHEMA parse but declare no persistent

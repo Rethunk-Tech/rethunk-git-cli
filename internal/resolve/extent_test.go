@@ -406,6 +406,41 @@ func TestResolve_PythonSuggestions(t *testing.T) {
 	}
 }
 
+// TestResolve_ShebangIsHeaderNotFirstDeclDoc pins that a shebang sitting
+// directly above the first declaration stays @header, so a commit of that
+// symbol cannot drop it from the blob.
+func TestResolve_ShebangIsHeaderNotFirstDeclDoc(t *testing.T) {
+	t.Parallel()
+	tests := []struct{ ext, src, symbol string }{
+		{".sh", "#!/bin/bash\nusage() { :; }\n\nmain() { usage; }\n", "usage"},
+		{".py", "#!/usr/bin/env python3\ndef foo():\n    pass\n", "foo"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.ext, func(t *testing.T) {
+			t.Parallel()
+			lang, ok := ForExtension(tt.ext)
+			if !ok {
+				t.Fatalf("no adapter for %s", tt.ext)
+			}
+			src := []byte(tt.src)
+			header, err := Resolve(lang, src, "@header")
+			if err != nil {
+				t.Fatalf("@header: %v", err)
+			}
+			if got := string(srcAt(src, header.Extent)); !strings.HasPrefix(got, "#!") {
+				t.Errorf("@header = %q; want a shebang", got)
+			}
+			sym, err := Resolve(lang, src, tt.symbol)
+			if err != nil {
+				t.Fatalf("%s: %v", tt.symbol, err)
+			}
+			if got := string(srcAt(src, sym.Extent)); strings.Contains(got, "#!") {
+				t.Errorf("%s extent = %q; must not include the shebang", tt.symbol, got)
+			}
+		})
+	}
+}
+
 // TestResolve_TOMLTableDoesNotSwallowNextTableDoc pins that a comment sitting
 // above the next table header is not part of the preceding table's extent.
 func TestResolve_TOMLTableDoesNotSwallowNextTableDoc(t *testing.T) {

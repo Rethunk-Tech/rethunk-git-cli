@@ -35,6 +35,13 @@ func docStart(lang Language, src []byte, node *ts.Node) uint {
 			if !binds(prev) {
 				return start
 			}
+			// A shebang is @header, not a doc comment of the first
+			// declaration. Attaching it here emptied @header (headerExtent
+			// stops at toplevel start) and made a commit of that symbol
+			// drop the shebang from the blob.
+			if prev.StartByte() == 0 && len(src) >= 2 && src[0] == '#' && src[1] == '!' {
+				return start
+			}
 			// A trailing comment on the previous code line documents that
 			// line, not the symbol below.
 			ls := prev.StartByte()
