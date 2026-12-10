@@ -1761,8 +1761,8 @@ func linkIgnoredEnvFiles(repo, wt string, d landDeps) []string {
 		return nil
 	}
 	var made []string
-	for rel := range strings.SplitSeq(out, "\x00") {
-		if rel == "" || !isIgnoredEnvName(filepath.Base(rel)) {
+	for _, rel := range gitx.SplitNUL([]byte(out)) {
+		if !isIgnoredEnvName(filepath.Base(rel)) {
 			continue
 		}
 		dst := filepath.Join(wt, filepath.FromSlash(rel))

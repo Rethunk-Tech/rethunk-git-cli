@@ -302,10 +302,7 @@ func bumpVersionSites(ctx context.Context, repo string, d landDeps, major, ver s
 			}
 		}
 	}
-	for f := range strings.SplitSeq(files, "\x00") {
-		if f == "" {
-			continue
-		}
+	for _, f := range gitx.SplitNUL([]byte(files)) {
 		ok, err := rewriteFile(repo, f, func(s string) string { return reGoVersionVar.ReplaceAllString(s, "${1}"+ver+"${2}") })
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", f, err)
@@ -380,11 +377,7 @@ func bumpGoModuleMajor(repo, major, goFiles string) ([]string, error) {
 	swap := func(s string) string { return re.ReplaceAllLiteralString(s, newPath) }
 	var changed []string
 	files := []string{"go.mod"}
-	for f := range strings.SplitSeq(goFiles, "\x00") {
-		if f != "" {
-			files = append(files, f)
-		}
-	}
+	files = append(files, gitx.SplitNUL([]byte(goFiles))...)
 	n := 0
 	for _, f := range files {
 		ok, err := rewriteFile(repo, f, swap)
