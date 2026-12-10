@@ -2,6 +2,7 @@ package resolve
 
 import (
 	"strings"
+	"unicode"
 
 	ts "github.com/tree-sitter/go-tree-sitter"
 )
@@ -231,23 +232,23 @@ func (m *mdLanguage) toplevelExtent(src []byte, root *ts.Node, idx *index) (Exte
 }
 
 // slugify renders heading text the way rgit always emits an anchor:
-// lowercase ASCII alphanumerics, any run of anything else collapsed to a
-// single hyphen, no leading or trailing hyphen. A heading with no
-// alphanumeric content at all (rare, but a bare "---" horizontal-rule-
+// lowercase letters and digits (Unicode), any run of anything else collapsed
+// to a single hyphen, no leading or trailing hyphen. A heading with no
+// letter or digit content at all (rare, but a bare "---" horizontal-rule-
 // looking line can parse as an empty setext title in some inputs) slugifies
 // to "" and is left unaddressable rather than staged under an empty name.
 //
-// This is deliberately not GitHub's slugger: no Unicode-aware casing, and
-// duplicate headings disambiguate with rgit's existing "#N" ordinal
-// (index.go's assignQualifiedNames), never GitHub's "-1"/"-2" slug-dedupe
-// suffix — two competing disambiguation syntaxes in one tool would be worse
-// than either alone (docs/ANCHORS.md).
+// This is deliberately not GitHub's slugger: ToLower is the only casing
+// step, and duplicate headings disambiguate with rgit's existing "#N"
+// ordinal (index.go's assignQualifiedNames), never GitHub's "-1"/"-2"
+// slug-dedupe suffix — two competing disambiguation syntaxes in one tool
+// would be worse than either alone (docs/ANCHORS.md).
 func slugify(s string) string {
 	var b strings.Builder
 	pendingHyphen := false
 	for _, r := range strings.ToLower(s) {
 		switch {
-		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+		case unicode.IsLetter(r), unicode.IsDigit(r):
 			if pendingHyphen && b.Len() > 0 {
 				b.WriteByte('-')
 			}

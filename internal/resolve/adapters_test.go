@@ -246,6 +246,12 @@ func TestDeclOrder_LanguageAdapters(t *testing.T) {
 			want: "hello-world,a-bold-title",
 		},
 		{
+			name: "markdown unicode heading slugs",
+			ext:  ".md",
+			src:  "# Café\n\n## 日本語\n\n# Café é\n",
+			want: "café,café.日本語,café-é",
+		},
+		{
 			name: "typescript interface enum type namespace and default",
 			ext:  ".ts",
 			src:  "export interface I { n: number }\nexport type T = number;\nexport enum E { A }\nnamespace N { export const z = 1; }\nexport default function d() {}\n",
