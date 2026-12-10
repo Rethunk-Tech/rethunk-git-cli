@@ -65,11 +65,11 @@ var fixtureTemplate = sync.OnceValues(templateIn)
 // the temp directory: every test binary shares it, so nothing accumulates
 // however a run ends. The config is replaced by rename so a concurrent
 // binary never reads a partial file.
-//
-// shortcut: the predictable name trusts $TMPDIR to be private to the user,
-// upgrade to an owner check if fixtures ever run on a shared host.
 func templateIn() (string, error) {
 	dir := filepath.Join(os.TempDir(), fmt.Sprintf("rgit-git-template-%d", os.Getuid()))
+	if err := checkTemplateOwner(dir); err != nil {
+		return "", err
+	}
 	if err := os.MkdirAll(filepath.Join(dir, "hooks"), 0o700); err != nil {
 		return "", err
 	}
