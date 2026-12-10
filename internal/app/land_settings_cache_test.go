@@ -41,6 +41,26 @@ func newSettingsTestCache(t *testing.T, inner gitHub) (*ghSettingsCache, func(ti
 	return c, func(d time.Duration) { now = now.Add(d) }
 }
 
+func TestGHSettingsCacheEvictsLongUnusedRepos(t *testing.T) {
+	inner := &settingsProbeGH{}
+	c, advance := newSettingsTestCache(t, inner)
+	for _, slug := range []string{"o/old", "o/recent"} {
+		if _, err := c.squashMergeAllowed(slug); err != nil {
+			t.Fatal(err)
+		}
+		if slug == "o/old" {
+			advance(settingsEvictAfter + time.Hour)
+		}
+	}
+	if _, err := c.squashMergeAllowed("o/current"); err != nil {
+		t.Fatal(err)
+	}
+	repos := c.load().Repos
+	if repos["o/old"] != nil || repos["o/recent"] == nil || repos["o/current"] == nil {
+		t.Fatalf("repos = %v; want only the old slug evicted", repos)
+	}
+}
+
 func TestGHSettingsCacheSecondCallWithinTTLSkipsInner(t *testing.T) {
 	inner := &settingsProbeGH{}
 	c, advance := newSettingsTestCache(t, inner)

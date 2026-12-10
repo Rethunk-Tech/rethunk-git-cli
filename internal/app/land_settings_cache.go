@@ -46,13 +46,13 @@ func dropSettingsOnHint(gh gitHub, slug, out string) {
 // ghSettingsCache is a gitHub decorator that keeps branch rules and merge-method answers on disk for
 // settingsTTL. Only successful answers are stored. An empty path turns the cache off.
 type ghSettingsCache struct {
-	inner gitHub
-	path  string
-	now   func() time.Time
+	gitHub
+	path string
+	now  func() time.Time
 }
 
 func newGHSettingsCache(inner gitHub, path string) *ghSettingsCache {
-	return &ghSettingsCache{inner: inner, path: path, now: time.Now}
+	return &ghSettingsCache{gitHub: inner, path: path, now: time.Now}
 }
 
 type ghSettingsFile struct {
@@ -110,6 +110,31 @@ func (c *ghSettingsCache) fresh(read time.Time) bool {
 	return age >= 0 && age < settingsTTL
 }
 
+// settingsEvictAfter is how long past its last read a repo's entry survives while other repos are saved:
+// far beyond settingsTTL, so a stale entry still answers a failed lookup for a repo in regular use.
+const settingsEvictAfter = 7 * settingsTTL
+
+func (c *ghSettingsCache) expired(rs *ghRepoSettings) bool {
+	var newest time.Time
+	for _, e := range rs.Rules {
+		newest = laterOf(newest, e.Read)
+	}
+	if rs.SquashMerge != nil {
+		newest = laterOf(newest, rs.SquashMerge.Read)
+	}
+	if rs.MergeCommit != nil {
+		newest = laterOf(newest, rs.MergeCommit.Read)
+	}
+	return c.now().Sub(newest) > settingsEvictAfter
+}
+
+func laterOf(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
+}
+
 // update applies mutate to slug's settings, reading the file fresh so other keys survive.
 func (c *ghSettingsCache) update(slug string, mutate func(*ghRepoSettings)) {
 	f := c.load()
@@ -122,6 +147,11 @@ func (c *ghSettingsCache) update(slug string, mutate func(*ghRepoSettings)) {
 		f.Repos[slug] = rs
 	}
 	mutate(rs)
+	for other, o := range f.Repos {
+		if other != slug && c.expired(o) {
+			delete(f.Repos, other)
+		}
+	}
 	c.save(f)
 }
 
@@ -155,7 +185,7 @@ func (c *ghSettingsCache) branchRuleTypes(slug, branch string) ([]string, error)
 			stale = &e
 		}
 	}
-	types, err := c.inner.branchRuleTypes(slug, branch)
+	types, err := c.gitHub.branchRuleTypes(slug, branch)
 	if err != nil {
 		if stale != nil {
 			return stale.Types, &staleRulesError{Err: err, Age: c.now().Sub(stale.Read)}
@@ -175,7 +205,7 @@ func (c *ghSettingsCache) squashMergeAllowed(slug string) (bool, error) {
 	if rs := c.load().Repos[slug]; rs != nil && rs.SquashMerge != nil && c.fresh(rs.SquashMerge.Read) {
 		return rs.SquashMerge.Allowed, nil
 	}
-	ok, err := c.inner.squashMergeAllowed(slug)
+	ok, err := c.gitHub.squashMergeAllowed(slug)
 	if err != nil {
 		return false, err
 	}
@@ -189,7 +219,7 @@ func (c *ghSettingsCache) mergeCommitAllowed(slug string) (bool, error) {
 	if rs := c.load().Repos[slug]; rs != nil && rs.MergeCommit != nil && c.fresh(rs.MergeCommit.Read) {
 		return rs.MergeCommit.Allowed, nil
 	}
-	ok, err := c.inner.mergeCommitAllowed(slug)
+	ok, err := c.gitHub.mergeCommitAllowed(slug)
 	if err != nil {
 		return false, err
 	}
@@ -197,22 +227,4 @@ func (c *ghSettingsCache) mergeCommitAllowed(slug string) (bool, error) {
 		rs.MergeCommit = &ghFlagEntry{Read: c.now(), Allowed: ok}
 	})
 	return ok, nil
-}
-
-// The rest is live state and passes straight through.
-
-func (c *ghSettingsCache) createPR(dir, head, body string) (string, error) {
-	return c.inner.createPR(dir, head, body)
-}
-
-func (c *ghSettingsCache) mergePR(dir, head string, auto bool, strategy string) error {
-	return c.inner.mergePR(dir, head, auto, strategy)
-}
-
-func (c *ghSettingsCache) prNumber(dir, head string) (int, error) {
-	return c.inner.prNumber(dir, head)
-}
-
-func (c *ghSettingsCache) pullRequest(owner, repo string, number int) (prInfo, error) {
-	return c.inner.pullRequest(owner, repo, number)
 }
