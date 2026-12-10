@@ -481,6 +481,25 @@ func TestFFLandBranchMergesGatedShaNotMovedBranch(t *testing.T) {
 	}
 }
 
+// A hung child is killed at its bound, so the caller holding rgit-land.lock gets control back.
+func TestLandChildTimeoutKillsHungChild(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\nsleep 60\n"), 0o755); err != nil { //nolint:gosec // executable gh stub
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	old := childTimeout
+	childTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { childTimeout = old })
+	start := time.Now()
+	if _, err := runGH(t.Context(), "", "api", "x"); err == nil {
+		t.Fatal("hung gh returned success")
+	}
+	if took := time.Since(start); took > 30*time.Second {
+		t.Fatalf("hung gh held the caller for %v", took)
+	}
+}
+
 func TestLandJobsFlag(t *testing.T) {
 	t.Parallel()
 	for _, args := range [][]string{{"--jobs"}, {"--jobs", "0"}, {"--jobs", "-2"}, {"--jobs", "x"}} {

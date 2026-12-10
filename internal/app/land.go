@@ -224,6 +224,24 @@ func hasPrePushHook(ctx context.Context, dir string) bool {
 	return err == nil
 }
 
+// A stuck child must not hold rgit-land.lock for the whole fleet. These are generous, since a gate on
+// a loaded machine takes minutes; variables so a test can shorten them.
+var (
+	gateTimeout  = 30 * time.Minute
+	childTimeout = 5 * time.Minute
+)
+
+// childWaitDelay bounds the wait for a killed child's pipes, which a grandchild can keep open.
+const childWaitDelay = 5 * time.Second
+
+// boundedCommand is exec.CommandContext with a wall-clock limit; call cancel when the command is done.
+func boundedCommand(ctx context.Context, limit time.Duration, name string, args ...string) (*exec.Cmd, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // argv is constructed by rgit, never a shell string
+	cmd.WaitDelay = childWaitDelay
+	return cmd, cancel
+}
+
 func runGateCmd(ctx context.Context, dir string, pushFollows bool) (string, error) {
 	// --fuzz: a local gate skips the fuzz gate, and a pre-push hook runs it,
 	// so land gates with it for the hook's pass to match.
@@ -235,14 +253,16 @@ func runGateCmd(ctx context.Context, dir string, pushFollows bool) (string, erro
 	if pushFollows && hasPrePushHook(ctx, dir) {
 		args = append(args, "--isolate")
 	}
-	cmd := exec.CommandContext(ctx, "gate", args...) //nolint:gosec // gate argv is constructed by rgit, never a shell string
+	cmd, cancel := boundedCommand(ctx, gateTimeout, "gate", args...)
+	defer cancel()
 	cmd.Stdin = nil
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
 
 func gateRecord(ctx context.Context, dir string) []byte {
-	cmd := exec.CommandContext(ctx, "gate", "-C", dir, "--json", "record") //nolint:gosec // gate argv is constructed by rgit, never a shell string
+	cmd, cancel := boundedCommand(ctx, childTimeout, "gate", "-C", dir, "--json", "record")
+	defer cancel()
 	out, _ := cmd.Output()
 	return out
 }
@@ -323,7 +343,8 @@ func newGHCLI(ctx context.Context, step *string) *ghCLI {
 }
 
 func runGH(ctx context.Context, dir string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "gh", args...) //nolint:gosec // gh argv is constructed by rgit, never a shell string
+	cmd, cancel := boundedCommand(ctx, childTimeout, "gh", args...)
+	defer cancel()
 	if dir != "" {
 		cmd.Dir = dir
 	}
@@ -890,7 +911,8 @@ func makefileName(dir string) string {
 }
 
 func makeHasInstall(ctx context.Context, dir string) bool {
-	cmd := exec.CommandContext(ctx, "make", "-q", "install")
+	cmd, cancel := boundedCommand(ctx, childTimeout, "make", "-q", "install")
+	defer cancel()
 	cmd.Dir = dir
 	cmd.Env = topLevelMakeEnv()
 	cmd.Stdin = nil
@@ -913,7 +935,8 @@ func topLevelMakeEnv() []string {
 }
 
 func runMakeInstall(ctx context.Context, dir string) (string, error) {
-	cmd := exec.CommandContext(ctx, "make", "install")
+	cmd, cancel := boundedCommand(ctx, childTimeout, "make", "install")
+	defer cancel()
 	cmd.Dir = dir
 	cmd.Env = topLevelMakeEnv()
 	cmd.Stdin = nil

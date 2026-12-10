@@ -14,6 +14,7 @@ Notable changes to `rgit`. The format follows
 - `rgit land --branch` unlocks and removes a clean worktree locked by a Claude Code agent (and deletes the branch); a dirty one, or one with another lock reason, is kept with the reason named.
 - `rgit land --jobs N` is listed in `--help`, the shell completions and docs; land's SIGUSR1 drain registration now ends with the run.
 - The cached GitHub settings file drops repos not read for a week when another repo is saved.
+- `rgit land` bounds each gate (30 min), `gh` and `make` (5 min) child with a timeout, so a hung one cannot hold the land lock.
 - `rgit doctor` reports whether `gh` is authenticated.
 - `rgit land` caches GitHub branch rules and allowed merge methods for 24 hours, and drops a repo's entries when a push or PR is refused over changed settings.
 
