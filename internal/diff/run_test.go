@@ -25,6 +25,25 @@ func newDiffTestRepo(t *testing.T) (dir string, repo *gitx.Repo) {
 	return gittest.RepoWithFile(t.Context(), t, "b.py", "def existing():\n    return 1\n", "chore: initial b.py")
 }
 
+func TestRun_WrappedCSSNames(t *testing.T) {
+	for _, ext := range []string{"css", "scss"} {
+		t.Run(ext, func(t *testing.T) {
+			path := "n." + ext
+			before := ".c\n  .d { x: red; }\n@media screen and\n  (min-width: 1px) { .a { x: red; } }\n"
+			dir, repo := gittest.RepoWithFile(t.Context(), t, path, before, "chore: fixture")
+			gittest.Write(t, dir, path, strings.ReplaceAll(before, "red", "blue"))
+			report, err := Run(t.Context(), repo, dir, Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := path + "\t.c .d\tMOD\t1\t1\n" + path + "\t@media screen and (min-width: 1px)\tMOD\t1\t1\n"
+			if got := RenderPorcelain(report); got != want {
+				t.Errorf("porcelain = %q; want %q", got, want)
+			}
+		})
+	}
+}
+
 // assertUnresolvable is the shape every --sym failure in this file shares:
 // a typed *resolve.ResolveError carrying exit 3, never a bare error and
 // never a silently clean report. It returns the error so a caller can go

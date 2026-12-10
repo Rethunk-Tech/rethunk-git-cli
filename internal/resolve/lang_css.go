@@ -174,7 +174,7 @@ func (c *cssLanguage) ruleSetDeclaration(src []byte, node *ts.Node, container st
 		out := make([]Declaration, 0, selectors.NamedChildCount())
 		for _, sel := range namedChildren(&selectors) {
 			one := sel
-			name := strings.TrimSpace(nodeText(src, &one))
+			name := strings.Join(strings.Fields(nodeText(src, &one)), " ")
 			if name == "" {
 				continue
 			}
@@ -206,7 +206,7 @@ func cssAtRuleName(src []byte, node *ts.Node) string {
 	if body := cssBodyChild(node); body != nil {
 		end = body.StartByte()
 	}
-	return strings.TrimRight(string(src[node.StartByte():end]), " \t\n\r;")
+	return strings.Join(strings.Fields(strings.TrimRight(string(src[node.StartByte():end]), " \t\n\r;")), " ")
 }
 
 func cssBodyChild(node *ts.Node) *ts.Node {
