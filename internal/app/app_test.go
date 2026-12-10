@@ -315,7 +315,7 @@ func TestRun_ChdirBeforeCommand(t *testing.T) {
 func TestRun_ChdirRefusals(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(dir, "a.go"), nil, 0o600)))
+	gittest.Write(t, dir, "a.go", "")
 
 	for _, tc := range []struct {
 		name string

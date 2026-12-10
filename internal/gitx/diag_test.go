@@ -2,8 +2,6 @@ package gitx_test
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/go-quicktest/qt"
@@ -19,15 +17,10 @@ func TestHasStash(t *testing.T) {
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.IsFalse(hasStash))
 
-	path := filepath.Join(dir, "tracked.txt")
-	if err := os.WriteFile(path, []byte("before\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	gittest.Write(t, dir, "tracked.txt", "before\n")
 	gittest.Git(t.Context(), t, dir, "add", "tracked.txt")
 	gittest.Git(t.Context(), t, dir, "commit", "-m", "initial")
-	if err := os.WriteFile(path, []byte("after\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	gittest.Write(t, dir, "tracked.txt", "after\n")
 	gittest.Git(t.Context(), t, dir, "stash", "push", "-m", "test")
 
 	hasStash, err = repo.HasStash(ctx)

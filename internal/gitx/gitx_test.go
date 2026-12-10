@@ -1241,12 +1241,8 @@ func commitOnly(t *testing.T, repo *gitx.Repo, paths []string, opts gitx.CommitO
 func TestRepoRunsNoRepoConfiguredPrograms(t *testing.T) {
 	ctx := t.Context()
 	dir, repo := gittest.New(ctx, t)
-	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, ".gitattributes"), []byte("*.txt diff=evil\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	gittest.Write(t, dir, "a.txt", "one\n")
+	gittest.Write(t, dir, ".gitattributes", "*.txt diff=evil\n")
 	gittest.Commit(ctx, t, dir, "init")
 
 	marker := filepath.Join(t.TempDir(), "ran")
@@ -1254,9 +1250,7 @@ func TestRepoRunsNoRepoConfiguredPrograms(t *testing.T) {
 	gittest.Git(ctx, t, dir, "config", "core.fsmonitor", hook)
 	gittest.Git(ctx, t, dir, "config", "diff.evil.command", hook)
 	gittest.Git(ctx, t, dir, "config", "diff.evil.textconv", hook)
-	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("two\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	gittest.Write(t, dir, "a.txt", "two\n")
 
 	if _, err := repo.DiffPatch(ctx); err != nil {
 		t.Fatal(err)
@@ -1274,9 +1268,7 @@ func TestHistoryReadsRunNoRepoConfiguredTextconv(t *testing.T) {
 	dir, repo := gittest.New(ctx, t)
 	write := func(name, body string) {
 		t.Helper()
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		gittest.Write(t, dir, name, body)
 	}
 	write(".gitattributes", "*.txt diff=evil\n")
 	write("a.txt", "one\ntwo\n")

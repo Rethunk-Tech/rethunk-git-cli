@@ -68,9 +68,7 @@ func TestRunSymbolsListsCleanWorktreeDeclarations(t *testing.T) {
 	root := t.TempDir()
 	source := []byte("package demo\n\nconst answer = 42\n\nfunc First() {}\n\ntype Thing struct{}\n\nfunc (Thing) Method() {}\n")
 	gittest.Git(t.Context(), t, root, "init", "--quiet")
-	if err := os.WriteFile(filepath.Join(root, "main.go"), source, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	gittest.Write(t, root, "main.go", string(source))
 	gittest.Git(t.Context(), t, root, "add", "main.go")
 	gittest.Git(t.Context(), t, root, "-c", "user.name=rgit test", "-c", "user.email=rgit@example.invalid", "commit", "--quiet", "-m", "initial")
 
@@ -93,9 +91,7 @@ func TestRunSymbolsLimitAndMatch(t *testing.T) {
 	root := t.TempDir()
 	source := []byte("package demo\n\nconst answer = 42\n\nfunc First() {}\n\ntype Thing struct{}\n\nfunc (Thing) Method() {}\n")
 	gittest.Git(t.Context(), t, root, "init", "--quiet")
-	if err := os.WriteFile(filepath.Join(root, "main.go"), source, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	gittest.Write(t, root, "main.go", string(source))
 	gittest.Git(t.Context(), t, root, "add", "main.go")
 	gittest.Git(t.Context(), t, root, "-c", "user.name=rgit test", "-c", "user.email=rgit@example.invalid", "commit", "--quiet", "-m", "initial")
 
@@ -159,9 +155,7 @@ func TestRunSymbolsHonorsCoreIgnoreCaseForExtensions(t *testing.T) {
 	root := t.TempDir()
 	gittest.Git(t.Context(), t, root, "init", "--quiet")
 	gittest.Git(t.Context(), t, root, "config", "core.ignorecase", "true")
-	if err := os.WriteFile(filepath.Join(root, "Foo.GO"), []byte("package demo\n\nfunc First() {}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	gittest.Write(t, root, "Foo.GO", "package demo\n\nfunc First() {}\n")
 
 	var stdout, stderr strings.Builder
 	code := runSymbols(t.Context(), root, []string{"Foo.GO"}, &stdout, &stderr)
@@ -186,9 +180,7 @@ func TestRun_SymbolsListsHeadDeclarationsWhenWorktreeFileIsGone(t *testing.T) {
 	root := t.TempDir()
 	source := []byte("package demo\n\nfunc Foo() {}\n")
 	gittest.Git(t.Context(), t, root, "init", "--quiet")
-	if err := os.WriteFile(filepath.Join(root, "a.go"), source, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	gittest.Write(t, root, "a.go", string(source))
 	gittest.Git(t.Context(), t, root, "add", "a.go")
 	gittest.Git(t.Context(), t, root, "-c", "user.name=rgit test", "-c", "user.email=rgit@example.invalid", "commit", "--quiet", "-m", "initial")
 	if err := os.Remove(filepath.Join(root, "a.go")); err != nil {
@@ -225,9 +217,7 @@ func TestRunSymbolsStructuredDataCommitMode(t *testing.T) {
 	root := t.TempDir()
 	source := []byte("{\n  \"name\": \"demo\",\n  \"enabled\": true\n}\n")
 	gittest.Git(t.Context(), t, root, "init", "--quiet")
-	if err := os.WriteFile(filepath.Join(root, "config.json"), source, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	gittest.Write(t, root, "config.json", string(source))
 	gittest.Git(t.Context(), t, root, "add", "config.json")
 	gittest.Git(t.Context(), t, root, "-c", "user.name=rgit test", "-c", "user.email=rgit@example.invalid", "commit", "--quiet", "-m", "initial")
 
@@ -262,9 +252,7 @@ func TestRunCommitHonorsCoreIgnoreCaseForExtensions(t *testing.T) {
 	// all ("empty ident name").
 	gittest.Git(t.Context(), t, root, "config", "user.email", "rgit-test@example.com")
 	gittest.Git(t.Context(), t, root, "config", "user.name", "rgit Test")
-	if err := os.WriteFile(filepath.Join(root, "Foo.GO"), []byte("package demo\n\nfunc First() {}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	gittest.Write(t, root, "Foo.GO", "package demo\n\nfunc First() {}\n")
 
 	_, stderr, code := runApp(t, "-C", root, "commit", "-m", "feat(demo): stage First", "Foo.GO:First")
 	if code != exitcode.Success {
@@ -286,9 +274,7 @@ func symbolsFixture(t *testing.T, name, source string) string {
 	t.Helper()
 	root := t.TempDir()
 	gittest.Git(t.Context(), t, root, "init", "--quiet")
-	if err := os.WriteFile(filepath.Join(root, name), []byte(source), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	gittest.Write(t, root, name, source)
 	gittest.Git(t.Context(), t, root, "add", name)
 	gittest.Git(t.Context(), t, root, "-c", "user.name=rgit test", "-c", "user.email=rgit@example.invalid", "commit", "--quiet", "-m", "initial")
 	return root

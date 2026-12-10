@@ -47,9 +47,7 @@ func TestClassifyPath_HeadOnlyBranches(t *testing.T) {
 	t.Run("symlink deleted from the worktree classifies via HEAD's 120000 entry", func(t *testing.T) {
 		t.Parallel()
 		dir, repo := gittest.New(ctx, t)
-		if err := os.WriteFile(filepath.Join(dir, "target.txt"), []byte("x\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		gittest.Write(t, dir, "target.txt", "x\n")
 		if err := os.Symlink("target.txt", filepath.Join(dir, "link.txt")); err != nil {
 			t.Fatal(err)
 		}
@@ -78,9 +76,7 @@ func TestClassifyPath_HeadOnlyBranches(t *testing.T) {
 		gittest.Git(ctx, t, subDir, "init", "-q")
 		gittest.Git(ctx, t, subDir, "config", "user.email", "sub@example.com")
 		gittest.Git(ctx, t, subDir, "config", "user.name", "Sub")
-		if err := os.WriteFile(filepath.Join(subDir, "x.txt"), []byte("x\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		gittest.Write(t, dir, "sub/x.txt", "x\n")
 		gittest.Git(ctx, t, subDir, "add", "x.txt")
 		gittest.Git(ctx, t, subDir, "commit", "-q", "-m", "chore: sub commit")
 
@@ -115,9 +111,7 @@ func TestClassifyPath_HeadOnlyBranches(t *testing.T) {
 		gittest.Git(ctx, t, subDir, "init", "-q")
 		gittest.Git(ctx, t, subDir, "config", "user.email", "sub@example.com")
 		gittest.Git(ctx, t, subDir, "config", "user.name", "Sub")
-		if err := os.WriteFile(filepath.Join(subDir, "x.txt"), []byte("x\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		gittest.Write(t, dir, "sub/x.txt", "x\n")
 		gittest.Git(ctx, t, subDir, "add", "x.txt")
 		gittest.Git(ctx, t, subDir, "commit", "-q", "-m", "chore: sub commit")
 
@@ -143,9 +137,7 @@ func TestClassifyPath_HeadOnlyBranches(t *testing.T) {
 	t.Run("binary file deleted from the worktree classifies via HEAD's content", func(t *testing.T) {
 		t.Parallel()
 		dir, repo := gittest.New(ctx, t)
-		if err := os.WriteFile(filepath.Join(dir, "blob.bin"), []byte("a\x00b\x00c"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		gittest.Write(t, dir, "blob.bin", "a\x00b\x00c")
 		commitSpecial(ctx, t, dir, "blob.bin")
 
 		if err := os.Remove(filepath.Join(dir, "blob.bin")); err != nil {
@@ -164,9 +156,7 @@ func TestClassifyPath_HeadOnlyBranches(t *testing.T) {
 	t.Run("regular file deleted from the worktree classifies as pathRegular via HEAD", func(t *testing.T) {
 		t.Parallel()
 		dir, repo := gittest.New(ctx, t)
-		if err := os.WriteFile(filepath.Join(dir, "plain.go"), []byte("package p\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		gittest.Write(t, dir, "plain.go", "package p\n")
 		commitSpecial(ctx, t, dir, "plain.go")
 
 		if err := os.Remove(filepath.Join(dir, "plain.go")); err != nil {
@@ -201,9 +191,7 @@ func TestClassifyPath_HeadOnlyBranches(t *testing.T) {
 	t.Run("binary file present in the worktree refuses a symbol anchor", func(t *testing.T) {
 		t.Parallel()
 		dir, repo := gittest.New(ctx, t)
-		if err := os.WriteFile(filepath.Join(dir, "blob.bin"), []byte("a\x00b\x00c"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		gittest.Write(t, dir, "blob.bin", "a\x00b\x00c")
 
 		// openFilePlan, not classifyPath directly: this is the branch
 		// TestStage_SubmoduleAndSymlinkPathStaging (index_test.go) leaves
@@ -251,9 +239,7 @@ func TestOpenFilePlan_RefusesWorktreeSymlinkAndGitlink(t *testing.T) {
 	t.Run("symlink", func(t *testing.T) {
 		t.Parallel()
 		dir, repo := gittest.New(ctx, t)
-		if err := os.WriteFile(filepath.Join(dir, "target.txt"), []byte("x\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		gittest.Write(t, dir, "target.txt", "x\n")
 		if err := os.Symlink("target.txt", filepath.Join(dir, "link.txt")); err != nil {
 			t.Fatal(err)
 		}

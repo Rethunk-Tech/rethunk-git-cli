@@ -193,9 +193,7 @@ func findRankRepo(t *testing.T) string {
 		"func abc() {}\n\n" +
 		"func xabc() {}\n\n" +
 		"func ABC() {}\n"
-	if err := os.WriteFile(filepath.Join(dir, "rank.go"), []byte(src), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	gittest.Write(t, dir, "rank.go", src)
 	gittest.Git(t.Context(), t, dir, "add", "rank.go")
 	gittest.Commit(t.Context(), t, dir, "chore: rank")
 	return dir
