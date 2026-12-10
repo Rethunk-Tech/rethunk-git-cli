@@ -82,9 +82,10 @@ func (y *yamlLanguage) trimDeclOnlyEnd(src []byte, node *ts.Node) uint {
 // key begins, and at end of file there is no next key, so a comment block
 // closing the file falls inside the mapping's node without being one of its
 // children -- the spine walk cannot see it. A line's first non-blank byte
-// decides: a "#" inside a value is preceded by the "-" or quote that starts
-// the value, so a real value is never mistaken for a comment.
-func trimTrailingCommentLines(src []byte, start, end uint) uint {
+// decides: a "#" inside a flow/quoted value is preceded by the "-" or quote
+// that starts the value. A block_scalar can start a line with "#", so floor
+// (last non-comment descendant end) stops the trim from eating those lines.
+func trimTrailingCommentLines(src []byte, start, end, floor uint) uint {
 	for end > start {
 		// The last byte inside the extent, and the start of the line holding
 		// it. Working from the last byte rather than from end keeps a final
@@ -103,8 +104,36 @@ func trimTrailingCommentLines(src []byte, start, end uint) uint {
 		if i <= last && src[i] != '#' {
 			return end
 		}
+		if lineStart < floor {
+			return end
+		}
 		end = lineStart
 	}
+	return end
+}
+
+func lastNonCommentDescendantEnd(node *ts.Node) uint {
+	if node == nil {
+		return 0
+	}
+	var end uint
+	var walk func(*ts.Node)
+	walk = func(n *ts.Node) {
+		if n.Kind() == "comment" {
+			return
+		}
+		children := namedChildren(n)
+		if len(children) == 0 {
+			if n.EndByte() > end {
+				end = n.EndByte()
+			}
+			return
+		}
+		for i := range children {
+			walk(&children[i])
+		}
+	}
+	walk(node)
 	return end
 }
 
@@ -112,7 +141,7 @@ func trimTrailingCommentLines(src []byte, start, end uint) uint {
 // staged extent and the declaration-only one, whether they sit on the node's
 // own child spine or close the file behind it.
 func (y *yamlLanguage) trimTrailingComment(src []byte, node *ts.Node) uint {
-	return trimTrailingCommentLines(src, node.StartByte(), y.trimTrailingCommentSpine(src, node))
+	return trimTrailingCommentLines(src, node.StartByte(), y.trimTrailingCommentSpine(src, node), lastNonCommentDescendantEnd(node))
 }
 
 func (y *yamlLanguage) trimTrailingCommentSpine(src []byte, node *ts.Node) uint {

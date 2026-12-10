@@ -489,6 +489,29 @@ func TestDeclOnlyExcludesACommentBlockClosingTheFile(t *testing.T) {
 	}
 }
 
+// TestYAMLBlockScalarKeepsHashLines pins that a '|' body's trailing line
+// whose first non-blank byte is '#' is value, not a comment to trim.
+func TestYAMLBlockScalarKeepsHashLines(t *testing.T) {
+	t.Parallel()
+
+	lang, ok := ForExtension(".yaml")
+	if !ok {
+		t.Skip("yaml grammar not compiled in")
+	}
+	src := []byte("script: |\n  echo hi\n  # not a comment\nnext: 1\n")
+	res, err := Resolve(lang, src, "script")
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	got := string(src[res.Extent.Start:res.Extent.End])
+	if !strings.Contains(got, "# not a comment") {
+		t.Errorf("extent = %q; want the block-scalar '#' line kept", got)
+	}
+	if strings.Contains(got, "next:") {
+		t.Errorf("extent = %q; want to stop before the next key", got)
+	}
+}
+
 // TestTrailingCommentTrimKeepsTheEOFNewline pins the invariant the trim must
 // not break: git tracks whether a file ends with a newline, so an extent
 // ending just past one is that line ending and not an empty line after it.
