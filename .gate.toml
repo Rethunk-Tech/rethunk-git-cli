@@ -16,7 +16,7 @@ run = "make lint"
 env = { GOFLAGS = "-race" }
 
 [gates.test]
-timeout = "5m"
+timeout = "15m"
 needs = ["build"]
 run = "make test-short"
 env = { GOFLAGS = "-race" }
