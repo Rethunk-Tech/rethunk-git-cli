@@ -1159,6 +1159,18 @@ func TestCommit_PorcelainEmitsRecords(t *testing.T) {
 // "rgit <words...>" with the cursor on the final word and prints one
 // candidate per line -- the same shape `complete`'s COMPREPLY protocol
 // uses, without needing an interactive terminal to drive it.
+func runShellDriver(t *testing.T, shell, shellPath string, args []string, repo, driver string) []byte {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), shellPath, append(args, driver)...) //nolint:gosec // completion tests intentionally execute the discovered shell with generated input
+	cmd.Dir = repo
+	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(rgitBin)+string(os.PathListSeparator)+os.Getenv("PATH"), "RGIT_TEST_BASE="+filepath.Dir(repo))
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%s completion driver: %v: %s", shell, err, out)
+	}
+	return out
+}
+
 func runBashCompletion(t *testing.T, repo, bashScript string, words ...string) []string {
 	t.Helper()
 	bashPath, err := exec.LookPath("bash")
@@ -1173,13 +1185,7 @@ func runBashCompletion(t *testing.T, repo, bashScript string, words ...string) [
 		"_rgit_completion\n" +
 		`printf '%s\n' "${COMPREPLY[@]}"` + "\n"
 
-	cmd := exec.CommandContext(t.Context(), bashPath, "-c", driver) //nolint:gosec // completion tests intentionally execute the discovered shell with generated input
-	cmd.Dir = repo
-	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(rgitBin)+string(os.PathListSeparator)+os.Getenv("PATH"), "RGIT_TEST_BASE="+filepath.Dir(repo))
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("bash completion driver: %v: %s", err, out)
-	}
+	out := runShellDriver(t, "bash", bashPath, []string{"-c"}, repo, driver)
 	trimmed := strings.TrimRight(string(out), "\n")
 	if trimmed == "" {
 		return nil
@@ -1282,13 +1288,7 @@ func runZshCompletion(t *testing.T, repo, zshScript string, words ...string) []s
 		"CURRENT=" + fmt.Sprint(len(compWords)) + "\n" +
 		"_rgit\n"
 
-	cmd := exec.CommandContext(t.Context(), zshPath, "-f", "-c", driver) //nolint:gosec // completion tests intentionally execute the discovered shell with generated input
-	cmd.Dir = repo
-	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(rgitBin)+string(os.PathListSeparator)+os.Getenv("PATH"), "RGIT_TEST_BASE="+filepath.Dir(repo))
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("zsh completion driver: %v: %s", err, out)
-	}
+	out := runShellDriver(t, "zsh", zshPath, []string{"-f", "-c"}, repo, driver)
 	trimmed := strings.TrimRight(string(out), "\n")
 	if trimmed == "" {
 		return nil
@@ -1348,13 +1348,7 @@ func runFishCompletion(t *testing.T, repo, fishScript string, words ...string) [
 	driver := fishScript + "\n" +
 		`complete -C"` + strings.ReplaceAll(cmdline, `"`, `\"`) + `"` + "\n"
 
-	cmd := exec.CommandContext(t.Context(), fishPath, "--no-config", "-c", driver) //nolint:gosec // completion tests intentionally execute the discovered shell with generated input
-	cmd.Dir = repo
-	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(rgitBin)+string(os.PathListSeparator)+os.Getenv("PATH"), "RGIT_TEST_BASE="+filepath.Dir(repo))
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("fish completion driver: %v: %s", err, out)
-	}
+	out := runShellDriver(t, "fish", fishPath, []string{"--no-config", "-c"}, repo, driver)
 	trimmed := strings.TrimRight(string(out), "\n")
 	if trimmed == "" {
 		return nil
@@ -1414,13 +1408,7 @@ func runPwshCompletion(t *testing.T, repo, pwshScript string, words ...string) [
 		"$completion = [System.Management.Automation.CommandCompletion]::CompleteInput($line, $line.Length, $null)\n" +
 		"$completion.CompletionMatches | ForEach-Object { $_.CompletionText }\n"
 
-	cmd := exec.CommandContext(t.Context(), pwshPath, "-NoProfile", "-NonInteractive", "-Command", driver) //nolint:gosec // completion tests intentionally execute the discovered shell with generated input
-	cmd.Dir = repo
-	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(rgitBin)+string(os.PathListSeparator)+os.Getenv("PATH"), "RGIT_TEST_BASE="+filepath.Dir(repo))
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("pwsh completion driver: %v: %s", err, out)
-	}
+	out := runShellDriver(t, "pwsh", pwshPath, []string{"-NoProfile", "-NonInteractive", "-Command"}, repo, driver)
 	trimmed := strings.TrimRight(string(out), "\n")
 	if trimmed == "" {
 		return nil
