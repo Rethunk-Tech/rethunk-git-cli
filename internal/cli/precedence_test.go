@@ -273,15 +273,15 @@ func TestRootRelativeAbsPath(t *testing.T) {
 
 func TestRootRelativeSymlinkedRoot(t *testing.T) {
 	t.Parallel()
-	real, repo := gittest.New(t.Context(), t)
-	gittest.Write(t, real, "a.go", "package a\n")
-	gittest.Commit(t.Context(), t, real, "chore: a")
+	root, repo := gittest.New(t.Context(), t)
+	gittest.Write(t, root, "a.go", "package a\n")
+	gittest.Commit(t.Context(), t, root, "chore: a")
 	link := filepath.Join(t.TempDir(), "link")
-	if err := os.Symlink(real, link); err != nil {
+	if err := os.Symlink(root, link); err != nil {
 		t.Fatal(err)
 	}
 	checker := &GitPathChecker{Root: link, Repo: repo}
-	for _, abs := range []string{filepath.Join(link, "a.go"), filepath.Join(real, "a.go")} {
+	for _, abs := range []string{filepath.Join(link, "a.go"), filepath.Join(root, "a.go")} {
 		exists, err := checker.ExistsInWorktreeOrHEAD(t.Context(), abs)
 		qt.Assert(t, qt.IsNil(err), qt.Commentf("%s", abs))
 		qt.Assert(t, qt.IsTrue(exists), qt.Commentf("%s", abs))

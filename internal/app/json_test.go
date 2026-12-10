@@ -131,6 +131,35 @@ func TestRun_DiffJSONAgreesWithPorcelain(t *testing.T) {
 	}
 }
 
+// TestRun_DiffJSONUnquotesTabPath pins that writeDiffJSON reverses QuotePath
+// so a FILE with a tab is C-quoted in --porcelain and raw in --json.
+func TestRun_DiffJSONUnquotesTabPath(t *testing.T) {
+	t.Parallel()
+	dir := tempRepo(t)
+	name := "a\tb.go"
+	gittest.Write(t, dir, name, "package a\n")
+
+	porcelain, stderr, code := runApp(t, "-C", dir, "diff", "--porcelain")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	qt.Assert(t, qt.StringContains(porcelain, strconv.Quote(name)))
+
+	js, stderr, code := runApp(t, "-C", dir, "diff", "--json")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	var top struct {
+		Diffs []struct {
+			File string `json:"file"`
+		} `json:"diffs"`
+	}
+	qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(js), &top)))
+	saw := false
+	for _, row := range top.Diffs {
+		if row.File == name {
+			saw = true
+		}
+	}
+	qt.Assert(t, qt.IsTrue(saw), qt.Commentf("%s", js))
+}
+
 // TestRun_CommitJSONAgreesWithPorcelain pins that --json names the HEAD
 // sha porcelain would print as H, lists the same target rows, omits sha
 // on --dry-run, and still names it with empty targets on --allow-empty.
