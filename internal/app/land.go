@@ -1563,7 +1563,7 @@ func prepareLandBranch(repoArg, branch, chainBase string, noPush bool, d landDep
 	}
 	if !noPush && !dirty {
 		// A clean main that fell behind its remote would make the push look like a remote move forever.
-		_, _ = d.git.run(repo, "merge", "--ff-only", upstreamRemote(repo, def, d)+"/"+def)
+		_, _ = ffOnly(repo, upstreamRemote(repo, def, d), def, d)
 	}
 	if dirty && !noPush {
 		base = upstreamRemote(repo, def, d) + "/" + def
@@ -2574,9 +2574,13 @@ func fastForwardDefaultAfterMerge(repo, def string, d landDeps) {
 		fmt.Fprintf(d.stderr, "rgit land: %s: left %s (dirty tracked files)\n", repo, def)
 		return
 	}
-	if out, err := d.git.run(repo, "merge", "--ff-only", remote+"/"+def); err != nil {
+	if out, err := ffOnly(repo, remote, def, d); err != nil {
 		fmt.Fprintf(d.stderr, "rgit land: %s: left %s (%s)\n", repo, def, gitErrDetail(out, err))
 	}
+}
+
+func ffOnly(repo, remote, def string, d landDeps) (string, error) {
+	return d.git.run(repo, "merge", "--ff-only", remote+"/"+def)
 }
 
 func gitErrDetail(out string, err error) string {
