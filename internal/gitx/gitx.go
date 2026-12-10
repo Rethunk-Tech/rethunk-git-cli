@@ -488,11 +488,21 @@ func (r *Repo) BatchCatFile(ctx context.Context, requests []BatchCatFileRequest)
 		// --batch reports a promisor miss without fetching. Retry through
 		// the singular form so an available promisor remote can satisfy it;
 		// an unreachable remote then returns git's real exit-128 failure.
-		content, _, err := r.CatFile(ctx, req.Rev, req.Path)
+		// Sample one byte past the cap: CatFile itself has no maxBlob, and
+		// an exact-cap blob is still allowed (same inclusive bound as
+		// readCatFileBatchResponses).
+		sample, exists, err := r.CatFileSample(ctx, req.Rev, req.Path, BatchCatFileMaxBlob+1)
 		if err != nil {
 			return nil, err
 		}
-		results[i] = BatchCatFileResult{Content: content, Exists: true}
+		if !exists {
+			continue
+		}
+		if len(sample) > BatchCatFileMaxBlob {
+			results[i] = BatchCatFileResult{Exists: true, TooLarge: true}
+			continue
+		}
+		results[i] = BatchCatFileResult{Content: sample, Exists: true}
 	}
 	return results, nil
 }

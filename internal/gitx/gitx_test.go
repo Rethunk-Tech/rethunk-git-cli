@@ -288,6 +288,28 @@ func TestCatFilePromisorMissingIsAnError(t *testing.T) {
 	assertPromisorMissing(t, "BatchCatFile", false, err)
 }
 
+func TestBatchCatFile_PromisorRetryKeepsTooLarge(t *testing.T) {
+	t.Parallel()
+	origin, _ := gittest.New(t.Context(), t)
+	gittest.Write(t, origin, "big.bin", strings.Repeat("x", gitx.BatchCatFileMaxBlob+1))
+	gittest.Commit(t.Context(), t, origin, "chore: oversize blob")
+	clone := t.TempDir()
+	gittest.Git(t.Context(), t, origin, "clone", "--filter=blob:none", "--no-local", origin, clone)
+	repo := gitx.New(clone)
+	results, err := repo.BatchCatFile(t.Context(), []gitx.BatchCatFileRequest{
+		{Rev: "HEAD", Path: "big.bin"},
+	})
+	if err != nil {
+		t.Fatalf("BatchCatFile: %v", err)
+	}
+	if len(results) != 1 || !results[0].Exists || !results[0].TooLarge {
+		t.Fatalf("result = %+v; want Exists TooLarge", results)
+	}
+	if len(results[0].Content) != 0 {
+		t.Errorf("Content len = %d; want discarded", len(results[0].Content))
+	}
+}
+
 func assertPromisorMissing(t *testing.T, name string, exists bool, err error) {
 	t.Helper()
 	if exists {
