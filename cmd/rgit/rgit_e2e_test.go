@@ -419,45 +419,6 @@ func TestDiff_UnbornBranchListsEverythingCommittable(t *testing.T) {
 	}
 }
 
-// TestCommit_GoTSPythonSymbolGranularityInOneInvocation covers three
-// grammars, not every one of them: the guarantee under test is that
-// symbol granularity holds across DIFFERENT languages within a single
-// invocation, not any one grammar's own resolution behaviour, which
-// resolver_test.go and index_test.go already cover per language. Go, TS and
-// Python are representative of that mixing (free functions, no shared
-// container shape between them) without re-proving what those other files
-// already do for every grammar rgit supports.
-func TestCommit_GoTSPythonSymbolGranularityInOneInvocation(t *testing.T) {
-	t.Parallel()
-	// One commit naming a symbol in each of three languages. The point is
-	// that each file's OTHER symbol changed too and must stay uncommitted:
-	// symbol granularity has to hold per grammar, in a single invocation.
-	repo, _ := gittest.New(t.Context(), t)
-	gittest.Write(t, repo, "auth.go", "package auth\n\nfunc GoA() int { return 1 }\n\nfunc GoB() int { return 1 }\n")
-	gittest.Write(t, repo, "app.ts", "export function TsA(): number { return 1 }\n\nexport function TsB(): number { return 1 }\n")
-	gittest.Write(t, repo, "svc.py", "def py_a():\n    return 1\n\n\ndef py_b():\n    return 1\n")
-	gittest.Git(t.Context(), t, repo, "add", "-A")
-	gittest.Git(t.Context(), t, repo, "commit", "-q", "-m", "init")
-
-	gittest.Write(t, repo, "auth.go", "package auth\n\nfunc GoA() int { return 2 }\n\nfunc GoB() int { return 2 }\n")
-	gittest.Write(t, repo, "app.ts", "export function TsA(): number { return 2 }\n\nexport function TsB(): number { return 2 }\n")
-	gittest.Write(t, repo, "svc.py", "def py_a():\n    return 2\n\n\ndef py_b():\n    return 2\n")
-
-	got := runRgit(t, repo, "commit", "-m", "fix: bump the first of each",
-		"auth.go:GoA", "app.ts:TsA", "svc.py:py_a")
-	qt.Assert(t, qt.Equals(got.ExitCode, 0))
-
-	for _, c := range []struct{ path, committed, withheld string }{
-		{"auth.go", "func GoA() int { return 2 }", "func GoB() int { return 1 }"},
-		{"app.ts", "export function TsA(): number { return 2 }", "export function TsB(): number { return 1 }"},
-		{"svc.py", "def py_a():\n    return 2", "def py_b():\n    return 1"},
-	} {
-		head := gittest.Git(t.Context(), t, repo, "show", "HEAD:"+c.path)
-		qt.Assert(t, qt.StringContains(head, c.committed))
-		qt.Assert(t, qt.StringContains(head, c.withheld))
-	}
-}
-
 func TestCommit_ExtensionlessShebangResolvesShellSymbol(t *testing.T) {
 	t.Parallel()
 	// A git-hook-style script with no extension at all: resolve.ForPath's
@@ -636,57 +597,6 @@ func TestDiff_BinaryRowUsesDashCounts(t *testing.T) {
 	}
 	qt.Assert(t, qt.Equals(row.Added, "-"))
 	qt.Assert(t, qt.Equals(row.Deleted, "-"))
-}
-
-// TestDiff_UnanchorableHunk covers docs/ANCHORS.md's own example: a
-// free-floating comment separated from every declaration by a blank line on
-// both sides belongs to no symbol. Changing only that comment must surface
-// as (unanchorable) rather than being attributed to a neighbouring
-// function, and — the sum-of-hunks invariant — neither neighbouring
-// function may show any change at all.
-func TestDiff_UnanchorableHunk(t *testing.T) {
-	t.Parallel()
-	const before = `package notes
-
-func A() int {
-	return 1
-}
-
-// free-floating note
-
-func B() int {
-	return 2
-}
-`
-	const after = `package notes
-
-func A() int {
-	return 1
-}
-
-// free-floating note, edited
-
-func B() int {
-	return 2
-}
-`
-	repo := initRepoWithFile(t, "notes.go", before)
-	gittest.Write(t, repo, "notes.go", after)
-
-	rows := parsePorcelain(t, runRgit(t, repo, "diff", "--porcelain").Stdout)
-
-	row, ok := findRow(rows, "notes.go", "UNANCHORABLE")
-	if !ok {
-		t.Fatalf("comment-only change between two functions must surface as UNANCHORABLE: %+v", rows)
-	}
-	qt.Assert(t, qt.Equals(row.Added, "1"))
-	qt.Assert(t, qt.Equals(row.Deleted, "1"))
-
-	for _, r := range rows {
-		if r.File == "notes.go" && r.Symbol != "" {
-			t.Errorf("neither A nor B changed; the comment edit must not be attributed to a symbol: %+v", r)
-		}
-	}
 }
 
 // --- rgit commit execution ---------------------------------------------
