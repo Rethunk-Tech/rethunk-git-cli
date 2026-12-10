@@ -152,11 +152,37 @@ func assertSourceRefusals(t *testing.T, cmd string) {
 	qt.Assert(t, qt.StringContains(stderr, "--source requires a value"))
 }
 
+// renameReorderFixture is the three-commit history blame and log share for
+// --follow-rename: old.go Foo/Bar, git mv to new.go with a reorder, then a
+// later Foo bump. Dates are pinned so git's rename detection stays stable.
+func renameReorderFixture(t *testing.T) string {
+	t.Helper()
+	dir := chdirTempRepo(t)
+	t.Setenv("GIT_AUTHOR_DATE", "2020-01-01T00:00:00")
+	t.Setenv("GIT_COMMITTER_DATE", "2020-01-01T00:00:00")
+	writeAppFile(t, dir, "old.go", "package p\n\nfunc Foo() int {\n\treturn 1\n}\n\nfunc Bar() int {\n\treturn 100\n}\n")
+	gitOut(t, dir, "add", "old.go")
+	gitOut(t, dir, "commit", "-m", "feat: add old.go")
+
+	gitOut(t, dir, "mv", "old.go", "new.go")
+	t.Setenv("GIT_AUTHOR_DATE", "2025-01-01T00:00:00")
+	t.Setenv("GIT_COMMITTER_DATE", "2025-01-01T00:00:00")
+	writeAppFile(t, dir, "new.go", "package p\n\nfunc Bar() int {\n\treturn 100\n}\n\nfunc Foo() int {\n\treturn 2\n}\n")
+	gittest.Commit(t.Context(), t, dir, "refactor: rename and reorder")
+
+	t.Setenv("GIT_AUTHOR_DATE", "2030-01-01T00:00:00")
+	t.Setenv("GIT_COMMITTER_DATE", "2030-01-01T00:00:00")
+	writeAppFile(t, dir, "new.go", "package p\n\nfunc Bar() int {\n\treturn 100\n}\n\nfunc Foo() int {\n\treturn 3\n}\n")
+	gittest.Commit(t.Context(), t, dir, "fix: bump Foo")
+	return dir
+}
+
 func TestRun_BlameHelpAndUsage(t *testing.T) {
 	assertAnchorUsageRefusals(t, "blame", true, true)
 }
 
 func TestRun_BlameAnchorResolutionRefusals(t *testing.T) {
+	t.Parallel()
 	assertAnchorResolutionRefusals(t, "blame", blameHelp)
 }
 
@@ -306,26 +332,10 @@ func TestRun_BlameShortPorcelainFlagMatchesGit(t *testing.T) {
 // so --follow-rename reaches the pre-rename path while the default form remains
 // bounded to the current path.
 func TestRun_BlameFollowRenameCrossesARenameThatReordersTheSymbol(t *testing.T) {
-	dir := chdirTempRepo(t)
-	t.Setenv("GIT_AUTHOR_DATE", "2020-01-01T00:00:00")
-	t.Setenv("GIT_COMMITTER_DATE", "2020-01-01T00:00:00")
-	writeAppFile(t, dir, "old.go", "package p\n\nfunc Foo() int {\n\treturn 1\n}\n\nfunc Bar() int {\n\treturn 100\n}\n")
-	gitOut(t, dir, "add", "old.go")
-	gitOut(t, dir, "commit", "-m", "feat: add old.go")
-
-	gitOut(t, dir, "mv", "old.go", "new.go")
-	t.Setenv("GIT_AUTHOR_DATE", "2025-01-01T00:00:00")
-	t.Setenv("GIT_COMMITTER_DATE", "2025-01-01T00:00:00")
-	writeAppFile(t, dir, "new.go", "package p\n\nfunc Bar() int {\n\treturn 100\n}\n\nfunc Foo() int {\n\treturn 2\n}\n")
-	gittest.Commit(t.Context(), t, dir, "refactor: rename and reorder")
-
-	t.Setenv("GIT_AUTHOR_DATE", "2030-01-01T00:00:00")
-	t.Setenv("GIT_COMMITTER_DATE", "2030-01-01T00:00:00")
-	writeAppFile(t, dir, "new.go", "package p\n\nfunc Bar() int {\n\treturn 100\n}\n\nfunc Foo() int {\n\treturn 3\n}\n")
-	gittest.Commit(t.Context(), t, dir, "fix: bump Foo")
+	dir := renameReorderFixture(t)
 
 	t.Run("without the flag, blame stops at the current name", func(t *testing.T) {
-		stdout, stderr, code := runApp(t, "blame", "new.go:Foo")
+		stdout, stderr, code := runApp(t, "-C", dir, "blame", "new.go:Foo")
 		qt.Assert(t, qt.Equals(code, exitcode.Success))
 		qt.Assert(t, qt.Equals(stderr, ""))
 		qt.Assert(t, qt.StringContains(stdout, "return 3"))
@@ -333,7 +343,7 @@ func TestRun_BlameFollowRenameCrossesARenameThatReordersTheSymbol(t *testing.T) 
 	})
 
 	t.Run("--follow-rename reaches the pre-rename path", func(t *testing.T) {
-		stdout, stderr, code := runApp(t, "blame", "new.go:Foo", "--follow-rename")
+		stdout, stderr, code := runApp(t, "-C", dir, "blame", "new.go:Foo", "--follow-rename")
 		qt.Assert(t, qt.Equals(code, exitcode.Success))
 		qt.Assert(t, qt.Equals(stderr, ""))
 		qt.Assert(t, qt.StringContains(stdout, "return 3"))
@@ -341,7 +351,7 @@ func TestRun_BlameFollowRenameCrossesARenameThatReordersTheSymbol(t *testing.T) 
 	})
 
 	t.Run("--source at HEAD with --follow-rename reaches the pre-rename path", func(t *testing.T) {
-		stdout, stderr, code := runApp(t, "blame", "--source", "HEAD", "--follow-rename", "new.go:Foo")
+		stdout, stderr, code := runApp(t, "-C", dir, "blame", "--source", "HEAD", "--follow-rename", "new.go:Foo")
 		qt.Assert(t, qt.Equals(code, exitcode.Success))
 		qt.Assert(t, qt.Equals(stderr, ""))
 		qt.Assert(t, qt.StringContains(stdout, "return 3"))
@@ -349,7 +359,7 @@ func TestRun_BlameFollowRenameCrossesARenameThatReordersTheSymbol(t *testing.T) 
 	})
 
 	t.Run("--source at the rename with --follow-rename still crosses it", func(t *testing.T) {
-		stdout, stderr, code := runApp(t, "blame", "--source", "HEAD~1", "--follow-rename", "new.go:Foo")
+		stdout, stderr, code := runApp(t, "-C", dir, "blame", "--source", "HEAD~1", "--follow-rename", "new.go:Foo")
 		qt.Assert(t, qt.Equals(code, exitcode.Success))
 		qt.Assert(t, qt.Equals(stderr, ""))
 		qt.Assert(t, qt.StringContains(stdout, "return 2"))

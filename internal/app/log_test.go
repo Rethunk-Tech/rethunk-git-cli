@@ -41,6 +41,7 @@ func TestRun_LogHelpAndUsage(t *testing.T) {
 }
 
 func TestRun_LogAnchorResolutionRefusals(t *testing.T) {
+	t.Parallel()
 	assertAnchorResolutionRefusals(t, "log", logHelp)
 }
 
@@ -716,26 +717,10 @@ func TestRun_LogSurvivesWorktreeDeletion(t *testing.T) {
 // tree-sitter at the boundary, reaches the pre-rename commit under the old
 // name.
 func TestRun_LogFollowRenameCrossesARenameThatReordersTheSymbol(t *testing.T) {
-	dir := chdirTempRepo(t)
-	t.Setenv("GIT_AUTHOR_DATE", "2020-01-01T00:00:00")
-	t.Setenv("GIT_COMMITTER_DATE", "2020-01-01T00:00:00")
-	writeAppFile(t, dir, "old.go", "package p\n\nfunc Foo() int {\n\treturn 1\n}\n\nfunc Bar() int {\n\treturn 100\n}\n")
-	gitOut(t, dir, "add", "old.go")
-	gitOut(t, dir, "commit", "-m", "feat: add old.go")
-
-	gitOut(t, dir, "mv", "old.go", "new.go")
-	t.Setenv("GIT_AUTHOR_DATE", "2025-01-01T00:00:00")
-	t.Setenv("GIT_COMMITTER_DATE", "2025-01-01T00:00:00")
-	writeAppFile(t, dir, "new.go", "package p\n\nfunc Bar() int {\n\treturn 100\n}\n\nfunc Foo() int {\n\treturn 2\n}\n")
-	gittest.Commit(t.Context(), t, dir, "refactor: rename and reorder")
-
-	t.Setenv("GIT_AUTHOR_DATE", "2030-01-01T00:00:00")
-	t.Setenv("GIT_COMMITTER_DATE", "2030-01-01T00:00:00")
-	writeAppFile(t, dir, "new.go", "package p\n\nfunc Bar() int {\n\treturn 100\n}\n\nfunc Foo() int {\n\treturn 3\n}\n")
-	gittest.Commit(t.Context(), t, dir, "fix: bump Foo")
+	dir := renameReorderFixture(t)
 
 	t.Run("without the flag, history stops at the rename", func(t *testing.T) {
-		stdout, stderr, code := runApp(t, "log", "new.go:Foo")
+		stdout, stderr, code := runApp(t, "-C", dir, "log", "new.go:Foo")
 		qt.Assert(t, qt.Equals(code, exitcode.Success))
 		qt.Assert(t, qt.Equals(stderr, ""))
 		qt.Assert(t, qt.StringContains(stdout, "fix: bump Foo"))
@@ -744,7 +729,7 @@ func TestRun_LogFollowRenameCrossesARenameThatReordersTheSymbol(t *testing.T) {
 	})
 
 	t.Run("--follow-rename reaches the pre-rename commit", func(t *testing.T) {
-		stdout, stderr, code := runApp(t, "log", "new.go:Foo", "--follow-rename")
+		stdout, stderr, code := runApp(t, "-C", dir, "log", "new.go:Foo", "--follow-rename")
 		qt.Assert(t, qt.Equals(code, exitcode.Success))
 		qt.Assert(t, qt.Equals(stderr, ""))
 		qt.Assert(t, qt.StringContains(stdout, "fix: bump Foo"))
@@ -756,7 +741,7 @@ func TestRun_LogFollowRenameCrossesARenameThatReordersTheSymbol(t *testing.T) {
 	})
 
 	t.Run("--follow-rename --porcelain keeps the two-field record shape across segments", func(t *testing.T) {
-		stdout, _, code := runApp(t, "log", "new.go:Foo", "--follow-rename", "--porcelain")
+		stdout, _, code := runApp(t, "-C", dir, "log", "new.go:Foo", "--follow-rename", "--porcelain")
 		qt.Assert(t, qt.Equals(code, exitcode.Success))
 		lines := strings.Split(strings.TrimRight(stdout, "\n"), "\n")
 		qt.Assert(t, qt.Equals(len(lines), 3))
@@ -766,7 +751,7 @@ func TestRun_LogFollowRenameCrossesARenameThatReordersTheSymbol(t *testing.T) {
 	})
 
 	t.Run("--follow-rename --json is one document holding commits from both sides of the rename", func(t *testing.T) {
-		stdout, stderr, code := runApp(t, "log", "new.go:Foo", "--follow-rename", "--json")
+		stdout, stderr, code := runApp(t, "-C", dir, "log", "new.go:Foo", "--follow-rename", "--json")
 		qt.Assert(t, qt.Equals(code, exitcode.Success))
 		qt.Assert(t, qt.Equals(stderr, ""))
 		var top struct {
@@ -781,7 +766,7 @@ func TestRun_LogFollowRenameCrossesARenameThatReordersTheSymbol(t *testing.T) {
 	})
 
 	t.Run("--follow-rename forwards date bounds across segments", func(t *testing.T) {
-		stdout, stderr, code := runApp(t, "log", "new.go:Foo", "--follow-rename", "--since=2021-01-01")
+		stdout, stderr, code := runApp(t, "-C", dir, "log", "new.go:Foo", "--follow-rename", "--since=2021-01-01")
 		qt.Assert(t, qt.Equals(code, exitcode.Success))
 		qt.Assert(t, qt.Equals(stderr, ""))
 		qt.Assert(t, qt.StringContains(stdout, "fix: bump Foo"))
@@ -790,7 +775,7 @@ func TestRun_LogFollowRenameCrossesARenameThatReordersTheSymbol(t *testing.T) {
 	})
 
 	t.Run("--source at HEAD with --follow-rename reaches the pre-rename commit", func(t *testing.T) {
-		stdout, stderr, code := runApp(t, "log", "--source", "HEAD", "--follow-rename", "new.go:Foo")
+		stdout, stderr, code := runApp(t, "-C", dir, "log", "--source", "HEAD", "--follow-rename", "new.go:Foo")
 		qt.Assert(t, qt.Equals(code, exitcode.Success))
 		qt.Assert(t, qt.Equals(stderr, ""))
 		qt.Assert(t, qt.StringContains(stdout, "fix: bump Foo"))
@@ -799,7 +784,7 @@ func TestRun_LogFollowRenameCrossesARenameThatReordersTheSymbol(t *testing.T) {
 	})
 
 	t.Run("--source at the rename with --follow-rename still crosses it", func(t *testing.T) {
-		stdout, stderr, code := runApp(t, "log", "--source", "HEAD~1", "--follow-rename", "new.go:Foo")
+		stdout, stderr, code := runApp(t, "-C", dir, "log", "--source", "HEAD~1", "--follow-rename", "new.go:Foo")
 		qt.Assert(t, qt.Equals(code, exitcode.Success))
 		qt.Assert(t, qt.Equals(stderr, ""))
 		qt.Assert(t, qt.Not(qt.StringContains(stdout, "fix: bump Foo")))
@@ -808,7 +793,7 @@ func TestRun_LogFollowRenameCrossesARenameThatReordersTheSymbol(t *testing.T) {
 	})
 
 	t.Run("--source without --follow-rename stays on the current name", func(t *testing.T) {
-		stdout, stderr, code := runApp(t, "log", "--source", "HEAD", "new.go:Foo")
+		stdout, stderr, code := runApp(t, "-C", dir, "log", "--source", "HEAD", "new.go:Foo")
 		qt.Assert(t, qt.Equals(code, exitcode.Success))
 		qt.Assert(t, qt.Equals(stderr, ""))
 		qt.Assert(t, qt.StringContains(stdout, "fix: bump Foo"))
