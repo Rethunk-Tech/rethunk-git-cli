@@ -2181,6 +2181,23 @@ func TestLandBranchPushRefusesToRebaseAfterGate(t *testing.T) {
 	}
 }
 
+// A branch that advances between the gate and the push never ships its ungated tip: origin gets the gated SHA.
+func TestLandBranchPushShipsGatedShaWhenBranchMoves(t *testing.T) {
+	t.Parallel()
+	dir, bare := repoWithOrigin(t)
+	wt, tip := featWorktree(t, dir)
+	gated := strings.TrimSpace(tip)
+	d, stdout, stderr := landDepsOut(t)
+	d.git = &moveBeforePush{gitRunner: d.git, hook: func() {
+		gittest.Write(t, wt, "ungated.txt", "x\n")
+		gittest.Commit(t.Context(), t, wt, "ungated")
+	}}
+	runLandWith(t.Context(), dir, []string{"--branch", "feat", "--push"}, d)
+	if got := strings.TrimSpace(gitOut(t, bare, "rev-parse", "main")); got != gated {
+		t.Errorf("origin main = %s, want the gated %s; stdout=%q stderr=%q", got, gated, stdout.String(), stderr.String())
+	}
+}
+
 // moveBeforePush runs hook once, just before the first push, standing in for
 // another client landing on origin after land's last look at it.
 type moveBeforePush struct {
