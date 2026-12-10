@@ -48,6 +48,53 @@ func TestParallelFileReportsCancellationStopsRemaining(t *testing.T) {
 	}
 }
 
+func TestRun_ParseTimeoutKeepsOtherFiles(t *testing.T) {
+	original := openForReport
+	openForReport = func(lang resolve.Language, src []byte) (*resolve.File, error) {
+		if strings.Contains(string(src), "timeout_marker") {
+			return nil, fmt.Errorf("parse: %w", os.ErrDeadlineExceeded)
+		}
+		return resolve.Open(lang, src)
+	}
+	defer func() { openForReport = original }()
+
+	for _, tc := range []struct {
+		name, old, updated string
+		untracked          bool
+	}{
+		{"old side", "def timeout_marker():\n    pass\n", "def changed():\n    pass\n", false},
+		{"new side", "def changed():\n    pass\n", "def timeout_marker():\n    pass\n", false},
+		{"untracked", "", "def timeout_marker():\n    pass\n", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, repo := gittest.RepoWithFile(t.Context(), t, "other.txt", "before\n", "chore: base")
+			if !tc.untracked {
+				gittest.Write(t, dir, "bad.py", tc.old)
+				gittest.Commit(t.Context(), t, dir, "chore: add file")
+			}
+			gittest.Write(t, dir, "bad.py", tc.updated)
+			gittest.Write(t, dir, "other.txt", "after\n")
+			report, err := Run(t.Context(), repo, dir, Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			file, ok := findFile(report.Files, "bad.py")
+			status := StatusNoSymbols
+			added := "1"
+			if tc.untracked {
+				status = StatusUntracked
+				added = "2"
+			}
+			if !ok || len(file.Rows) != 1 || file.Rows[0].Status != status || file.Rows[0].Added != added {
+				t.Fatalf("bad.py report = %+v; want %d and count %s", file, status, added)
+			}
+			if _, ok := findFile(report.Files, "other.txt"); !ok || len(report.Warnings) != 1 || !strings.Contains(report.Warnings[0], "bad.py") {
+				t.Errorf("report = %+v; want other.txt and a warning", report)
+			}
+		})
+	}
+}
+
 // newDiffTestRepo is a temp repo with one committed file, "b.py", holding
 // a real Python symbol so an anchor can resolve against it either at HEAD
 // or in the worktree.

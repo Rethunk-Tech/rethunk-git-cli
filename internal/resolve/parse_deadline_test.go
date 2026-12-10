@@ -19,8 +19,18 @@ func TestParseSource_DeadlineIsABackstop(t *testing.T) {
 	if !ok {
 		t.Fatal(".go is not registered")
 	}
-	if _, err := Open(lang, []byte("package a\n"+strings.Repeat("func f() {}\n", 20000))); err == nil {
-		t.Error("Open succeeded past an expired deadline")
+	_, err := Open(lang, []byte("package a\n"+strings.Repeat("func f() {}\n", 20000)))
+	var timeout interface{ Timeout() bool }
+	if !errors.Is(err, errParseDeadline) || !errors.As(err, &timeout) || !timeout.Timeout() {
+		t.Errorf("Open error = %v; want a deadline timeout", err)
+	}
+}
+
+func TestParseStoppedStallIsTimeout(t *testing.T) {
+	t.Parallel()
+	err := parseStopped{err: errParseStalled}
+	if !err.Timeout() || !errors.Is(err, errParseStalled) {
+		t.Errorf("stopped error = %v; want a stalled timeout", err)
 	}
 }
 

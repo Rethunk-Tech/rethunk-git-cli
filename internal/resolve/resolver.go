@@ -269,6 +269,14 @@ var (
 	errParseDeadline = errors.New("parse exceeded its deadline")
 )
 
+type parseStopped struct {
+	err error
+}
+
+func (e parseStopped) Error() string { return e.err.Error() }
+func (e parseStopped) Unwrap() error { return e.err }
+func (e parseStopped) Timeout() bool { return true }
+
 // maxStalledSteps is how many parser steps may pass without reaching a new
 // byte. tree-sitter's error recovery can cycle at end of input, inserting a
 // zero-width missing token, reducing, and failing again with no progress
@@ -322,7 +330,7 @@ func parseSource(lang Language, src []byte) (*ts.Tree, error) {
 	parserFreeMu.Unlock()
 	if tree == nil {
 		if stopped != nil {
-			return nil, fmt.Errorf("resolve: %s: %w", lang.Name(), stopped)
+			return nil, fmt.Errorf("resolve: %s: %w", lang.Name(), parseStopped{err: stopped})
 		}
 		return nil, fmt.Errorf("resolve: %s: parse produced no tree", lang.Name())
 	}

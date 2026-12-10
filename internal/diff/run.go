@@ -152,6 +152,13 @@ func Run(ctx context.Context, repo *gitx.Repo, root string, opts Options) (*Repo
 // files does not start hundreds of parses at once.
 const maxConcurrentFileReports = 8
 
+var openForReport = resolve.Open
+
+func parseStopped(err error) bool {
+	var timeout interface{ Timeout() bool }
+	return errors.As(err, &timeout) && timeout.Timeout()
+}
+
 // parallelFileReports runs build(0)..build(n-1) with bounded concurrency and
 // merges their results in index order, so the caller's own report ordering
 // never depends on which goroutine happened to finish first --
@@ -299,13 +306,19 @@ func buildFileReport(ctx context.Context, repo *gitx.Repo, root string, scope Sc
 		return &FileReport{Path: newPath, Rows: []Row{{Status: StatusNoSymbols, Added: addedStr, Deleted: deletedStr}}}, nil, nil
 	}
 
-	oldFile, err := resolve.Open(lang, oldSrc)
+	oldFile, err := openForReport(lang, oldSrc)
 	if err != nil {
+		if parseStopped(err) {
+			return noSymbolsReport(newPath, addedStr, deletedStr), []string{newPath + ": " + err.Error()}, nil
+		}
 		return nil, nil, err
 	}
 	defer oldFile.Close()
-	newFile, err := resolve.Open(lang, newSrc)
+	newFile, err := openForReport(lang, newSrc)
 	if err != nil {
+		if parseStopped(err) {
+			return noSymbolsReport(newPath, addedStr, deletedStr), []string{newPath + ": " + err.Error()}, nil
+		}
 		return nil, nil, err
 	}
 	defer newFile.Close()
@@ -379,13 +392,19 @@ func buildUntrackedReport(ctx context.Context, repo *gitx.Repo, root, path strin
 		return &FileReport{Path: path, Rows: []Row{{Status: StatusUntracked, Added: strconv.Itoa(countLines(content)), Deleted: "0"}}}, nil, nil
 	}
 
-	newFile, err := resolve.Open(lang, content)
+	newFile, err := openForReport(lang, content)
 	if err != nil {
+		if parseStopped(err) {
+			return &FileReport{Path: path, Rows: []Row{{Status: StatusUntracked, Added: strconv.Itoa(countLines(content)), Deleted: "0"}}}, []string{path + ": " + err.Error()}, nil
+		}
 		return nil, nil, err
 	}
 	defer newFile.Close()
-	oldFile, err := resolve.Open(lang, nil)
+	oldFile, err := openForReport(lang, nil)
 	if err != nil {
+		if parseStopped(err) {
+			return &FileReport{Path: path, Rows: []Row{{Status: StatusUntracked, Added: strconv.Itoa(countLines(content)), Deleted: "0"}}}, []string{path + ": " + err.Error()}, nil
+		}
 		return nil, nil, err
 	}
 	defer oldFile.Close()

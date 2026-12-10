@@ -113,16 +113,17 @@ logo.png<TAB><TAB>BINARY<TAB>-<TAB>-
 
 | Token | Means |
 | --- | --- |
-| `MOD` | Changed symbol, or a changed file with no grammar |
+| `MOD` | Changed symbol, or a changed file with no grammar answer |
 | `DELETED` | In `HEAD`, gone from the worktree |
 | `UNANCHORABLE` | Hunks no symbol owns |
-| `UNTRACKED` | Untracked and unattributable (binary, or no grammar) |
+| `UNTRACKED` | Untracked and unattributable (binary, or no grammar answer) |
 | `UNMERGED` | Conflicted in the index; one row per path, counts `0`/`0`, no symbols (the worktree copy is conflict markers) |
 | `MODE` | Permission change, no content edit |
 | `BINARY` | Both counts `-` |
 
 An untracked file with a grammar attributes per symbol as `MOD`.
-`UNTRACKED` is the collapsed fallback.
+`UNTRACKED` is the collapsed fallback. When parsing exceeds its deadline or
+stalls, the file falls back to a path-only row and emits a warning.
 
 ### `rgit diff --json`
 
