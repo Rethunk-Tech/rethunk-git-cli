@@ -802,6 +802,30 @@ func TestLandBranchUnresolvableHeadIsGitFailure(t *testing.T) {
 	}
 }
 
+func TestExecGitParsedOutputIgnoresStderrWarning(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads any file")
+	}
+	ctx := t.Context()
+	dir, _ := gittest.New(ctx, t)
+	locked := filepath.Join(t.TempDir(), "locked")
+	if err := os.Mkdir(locked, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Git(ctx, t, dir, "config", "core.excludesFile", filepath.Join(locked, "ignore"))
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+	d := landDeps{git: execGit{}}
+	if got := untrackedNames(dir, d); got != "" {
+		t.Errorf("untrackedNames = %q, want none", got)
+	}
+	if dirtyTracked(dir, d) {
+		t.Error("dirtyTracked = true for a clean tree")
+	}
+}
+
 func TestLandBranchRedGateExit3(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
