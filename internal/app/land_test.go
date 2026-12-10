@@ -4009,6 +4009,40 @@ func TestReleaseTagPushAndInstallFailures(t *testing.T) {
 	})
 }
 
+func TestReleaseSecurityRow(t *testing.T) {
+	t.Parallel()
+	const start = "| Version | Supported |\n| --- | --- |\n| 1.2.x (current) | Yes |\n| 1.1.x | No |\n"
+	for _, tc := range []struct {
+		name, major, ver, want, not string
+	}{
+		{"new series", "1", "1.3.0", "| 1.3.x (current) | Yes |\n| 1.2.x | Yes |", "1.2.x (current)"},
+		{"same series", "1", "1.2.4", "| 1.2.x (current) | Yes |", "| 1.3.x"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir, _ := gittest.RepoWithFile(t.Context(), t, "SECURITY.md", start, "security")
+			d := testLandDeps(t)
+			if _, err := bumpVersionSites(t.Context(), dir, d, tc.major, tc.ver); err != nil {
+				t.Fatal(err)
+			}
+			got, err := os.ReadFile(filepath.Join(dir, "SECURITY.md")) //nolint:gosec // fixture path
+			if err != nil {
+				t.Fatal(err)
+			}
+			body := string(got)
+			if !strings.Contains(body, tc.want) {
+				t.Errorf("SECURITY.md = %q; want %q", body, tc.want)
+			}
+			if tc.not != "" && strings.Contains(body, tc.not) {
+				t.Errorf("SECURITY.md = %q; must not contain %q", body, tc.not)
+			}
+			if strings.Count(body, "(current)") != 1 {
+				t.Errorf("SECURITY.md = %q; want one (current) row", body)
+			}
+		})
+	}
+}
+
 func TestReleaseRefusesWhenNothingToBump(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
