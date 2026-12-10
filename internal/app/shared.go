@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/cli"
+	diffpkg "github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/diff"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/exitcode"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve"
@@ -204,6 +205,9 @@ func readPathspecFile(dir, path string, nul bool) ([]string, error) {
 			target = strings.TrimSuffix(target, "\r")
 		}
 		if target != "" {
+			if !nul && strings.HasPrefix(target, `"`) {
+				target = diffpkg.UnquotePath(target)
+			}
 			targets = append(targets, target)
 		}
 	}

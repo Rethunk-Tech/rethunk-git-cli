@@ -29,6 +29,19 @@ func TestReadPathspecFileSkipsEmptyLines(t *testing.T) {
 // `cannot classify "a.go\r"` where git's own pathspec file reader accepts the
 // same bytes. --pathspec-file-nul is untouched: a NUL-terminated record is
 // bytes chosen by the caller, CR included.
+func TestReadPathspecFileUnquotesCQuotedRecord(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "targets")
+	if err := os.WriteFile(path, []byte("\"\\303\\251.txt\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := readPathspecFile("", path, false)
+
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.DeepEquals(got, []string{"é.txt"}))
+}
+
 func TestReadPathspecFileStripsCR(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "targets")
