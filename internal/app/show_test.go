@@ -239,6 +239,25 @@ func TestShow_HeaderStillStripsControlBytesInAPath(t *testing.T) {
 	qt.Assert(t, qt.StringContains(stdout, "PWNED"))
 }
 
+// TestShow_PorcelainHeaderCQuotesFile pins docs/CODES.md: a FILE with a
+// newline or a leading quote is C-quoted in the porcelain frame.
+func TestShow_PorcelainHeaderCQuotesFile(t *testing.T) {
+	t.Parallel()
+	cwd := tempRepo(t)
+	nl := "n\nl.go"
+	writeAppFile(t, cwd, nl, "package a\n\nfunc B() int {\n\treturn 1\n}\n")
+	quoted := `"q".go`
+	writeAppFile(t, cwd, quoted, "package a\n\nfunc Header() {}\n")
+
+	stdout, stderr, code := runApp(t, "-C", cwd, "show", "--porcelain", nl+":B")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	qt.Assert(t, qt.StringContains(stdout, strconv.Quote(nl)+":B\t"))
+
+	stdout, stderr, code = runApp(t, "-C", cwd, "show", "--porcelain", quoted+":Header")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	qt.Assert(t, qt.StringContains(stdout, strconv.Quote(quoted)+":Header\t"))
+}
+
 // TestShow_FollowRenamePrintsPreRenameBytes pins the rename walk: the same
 // anchor on the new path prints the pre-rename extent, and without the flag
 // show still reads the path as it stands.

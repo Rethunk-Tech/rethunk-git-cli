@@ -25,6 +25,7 @@ Notable changes to `rgit`. The format follows
 ### Fixed
 
 - Test fixtures refuse a git template directory owned by another uid before `git init --template`.
+- `rgit show --porcelain` C-quotes FILE in the length-framed header.
 - `rgit commit`, `diff`, and `log` accept an absolute path inside the worktree, matching git.
 - `--pathspec-from-file` unquotes C-quoted records the way git does, unless `--pathspec-file-nul`.
 - `rgit blame --porcelain`, `rgit log -p`, and `rgit find --json` pass control bytes through; porcelain FILE C-quotes them instead of dropping them.

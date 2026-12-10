@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 
+	diffpkg "github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/diff"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/exitcode"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve"
@@ -80,6 +81,8 @@ func runShow(ctx context.Context, dir string, args []string, stdout, stderr io.W
 		fetch = showHeadSource()
 	}
 	extents := make([][]byte, 0, len(positionals))
+	files := make([]string, 0, len(positionals))
+	names := make([]string, 0, len(positionals))
 	for _, positional := range positionals {
 		repo, file, src, res, anchorName, code := resolveAnchorExtent(ctx, dir, stderr, nil, positional, source, "show", showHelp, fetch)
 		if code != exitcode.Success {
@@ -98,6 +101,8 @@ func runShow(ctx context.Context, dir string, args []string, stdout, stderr io.W
 			}
 		}
 		extents = append(extents, ext)
+		files = append(files, file)
+		names = append(names, anchorName)
 	}
 
 	framed := porcelain || len(extents) > 1
@@ -107,9 +112,10 @@ func runShow(ctx context.Context, dir string, args []string, stdout, stderr io.W
 		// terminal as an escape sequence. The extent does not -- NBYTES
 		// frames bytes rgit promised to write verbatim, so stripping one
 		// would leave the count describing output that was never emitted and
-		// push every later record out of frame.
+		// push every later record out of frame. FILE is C-quoted so a
+		// newline or leading quote cannot split the frame.
 		if framed {
-			fmt.Fprintf(stdout, "%s\t%d\n", positionals[i], len(ext))
+			fmt.Fprintf(stdout, "%s:%s\t%d\n", diffpkg.QuotePath(files[i]), names[i], len(ext))
 		}
 		if err := writeVerbatim(stdout, ext); err != nil {
 			fmt.Fprintf(stderr, "rgit: cannot write: %v\n", err)
