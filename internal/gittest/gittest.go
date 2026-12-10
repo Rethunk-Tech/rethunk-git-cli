@@ -246,6 +246,17 @@ func Unmerged(ctx context.Context, t testing.TB, dir, blob, path string) {
 	), "update-index", "--index-info")
 }
 
+// ConflictedFile creates a repository with an unmerged worktree file.
+func ConflictedFile(t *testing.T, rel string) (string, *gitx.Repo) {
+	t.Helper()
+	ctx := t.Context()
+	dir, repo := RepoWithFile(ctx, t, rel, "base\n", "chore: add conflict fixture")
+	Write(t, dir, rel, "<<<<<<< ours\nworktree\n>>>>>>> theirs\n")
+	blob := strings.TrimSpace(Git(ctx, t, dir, "rev-parse", "HEAD:"+rel))
+	Unmerged(ctx, t, dir, blob, rel)
+	return dir, repo
+}
+
 // InstallHook writes an executable git hook into dir's real .git/hooks --
 // e.g. a pre-commit hook that exits non-zero, to exercise docs/USAGE.md's
 // "a rejected commit rolls staging back to its pre-commit state, index-only

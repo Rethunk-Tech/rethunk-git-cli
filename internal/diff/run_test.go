@@ -197,11 +197,7 @@ func TestRun_PatchPopulatesReportPatch(t *testing.T) {
 
 func TestRun_UnmergedPathUsesWorktreeConflictContent(t *testing.T) {
 	t.Parallel()
-	dir, repo := gittest.RepoWithFile(t.Context(), t, "conflict.txt", "base\n", "chore: add conflict fixture")
-	gittest.Write(t, dir, "conflict.txt", "<<<<<<< ours\nworktree\n>>>>>>> theirs\n")
-
-	blob := strings.TrimSpace(gittest.Git(t.Context(), t, dir, "rev-parse", "HEAD:conflict.txt"))
-	gittest.Unmerged(t.Context(), t, dir, blob, "conflict.txt")
+	dir, repo := gittest.ConflictedFile(t, "conflict.txt")
 
 	report, err := Run(t.Context(), repo, dir, Options{
 		Files: []string{"conflict.txt"},

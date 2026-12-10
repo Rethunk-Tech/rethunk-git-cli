@@ -246,11 +246,7 @@ func TestCommittableBase_UnbornBranchFallsBackToEmptyTree(t *testing.T) {
 
 func TestContentSideRead_UnmergedFallsBackToWorktree(t *testing.T) {
 	t.Parallel()
-	dir, repo := gittest.RepoWithFile(t.Context(), t, "conflict.txt", "base\n", "chore: add conflict fixture")
-	gittest.Write(t, dir, "conflict.txt", "<<<<<<< ours\nworktree\n>>>>>>> theirs\n")
-
-	blob := strings.TrimSpace(gittest.Git(t.Context(), t, dir, "rev-parse", "HEAD:conflict.txt"))
-	gittest.Unmerged(t.Context(), t, dir, blob, "conflict.txt")
+	dir, repo := gittest.ConflictedFile(t, "conflict.txt")
 
 	content, exists, err := indexSide().read(t.Context(), repo, dir, "conflict.txt", nil)
 	if err != nil {
@@ -391,10 +387,7 @@ func TestPrefetchBlobs_IndexSideListsUnmergedOnce(t *testing.T) {
 
 func TestPrefetchBlobs_UnmergedPathReadsWorktree(t *testing.T) {
 	t.Parallel()
-	dir, repo := gittest.RepoWithFile(t.Context(), t, "conflict.txt", "base\n", "chore: add conflict fixture")
-	gittest.Write(t, dir, "conflict.txt", "<<<<<<<\n")
-	blob := strings.TrimSpace(gittest.Git(t.Context(), t, dir, "rev-parse", "HEAD:conflict.txt"))
-	gittest.Unmerged(t.Context(), t, dir, blob, "conflict.txt")
+	dir, repo := gittest.ConflictedFile(t, "conflict.txt")
 
 	scope := Scope{Old: revSide("HEAD"), New: indexSide()}
 	cache, err := prefetchBlobs(t.Context(), repo, scope, []string{"conflict.txt"}, []string{"conflict.txt"})
@@ -402,7 +395,7 @@ func TestPrefetchBlobs_UnmergedPathReadsWorktree(t *testing.T) {
 		t.Fatalf("prefetchBlobs: %v", err)
 	}
 	content, exists, err := indexSide().read(t.Context(), repo, dir, "conflict.txt", cache)
-	if err != nil || !exists || string(content) != "<<<<<<<\n" {
+	if err != nil || !exists || string(content) != "<<<<<<< ours\nworktree\n>>>>>>> theirs\n" {
 		t.Fatalf("indexSide.read = %q, %v, %v; want worktree content", content, exists, err)
 	}
 }
