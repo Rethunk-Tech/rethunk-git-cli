@@ -436,8 +436,7 @@ func TestLandPRViaRules(t *testing.T) {
 func TestLandPRViaRules_FailedPushRemovesBranch(t *testing.T) {
 	t.Parallel()
 	dir, _ := repoWithOrigin(t)
-	gitOut(t, dir, "remote", "set-url", "origin", "git@github.com:acme/demo.git")
-	gitOut(t, dir, "remote", "set-url", "--push", "origin", filepath.Join(t.TempDir(), "missing.git"))
+	fakeGitHubOrigin(t, dir, filepath.Join(t.TempDir(), "missing.git"))
 	gittest.Write(t, dir, "ahead.txt", "x\n")
 	gittest.Commit(t.Context(), t, dir, "ahead")
 	d := testLandDeps(t)
@@ -474,8 +473,8 @@ func TestLandBranchCleanMainFFPush(t *testing.T) {
 	dir, bare := repoWithOrigin(t)
 	wt, tip := featWorktree(t, dir)
 
-	d, stdout, _ := landDepsOut(t)
-	runLandOK(t, d, dir, "--branch", "feat", "--push")
+	d, _, _ := landDepsOut(t)
+	out := runLandOK(t, d, dir, "--branch", "feat", "--push")
 	if got := strings.TrimSpace(gitOut(t, bare, "log", "-1", "--pretty=%s")); got != "feat" {
 		t.Errorf("origin subject = %q", got)
 	}
@@ -485,7 +484,6 @@ func TestLandBranchCleanMainFFPush(t *testing.T) {
 	if _, err := os.Stat(wt); !os.IsNotExist(err) {
 		t.Errorf("clean-main left worktree: %v", err)
 	}
-	out := stdout.String()
 	if !strings.Contains(out, "removed worktree "+wt+"\n") {
 		t.Errorf("missing worktree removal: %q", out)
 	}
@@ -1244,8 +1242,7 @@ func TestLandOneSkipReasons(t *testing.T) {
 func TestLandOneNotesUnqueuedPR(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
-	gitOut(t, dir, "remote", "set-url", "origin", "git@github.com:acme/demo.git")
-	gitOut(t, dir, "remote", "set-url", "--push", "origin", bare)
+	fakeGitHubOrigin(t, dir, bare)
 	gittest.Write(t, dir, "ahead.txt", "x\n")
 	gittest.Commit(t.Context(), t, dir, "ahead")
 
@@ -1271,6 +1268,12 @@ func TestLandOneNotesUnqueuedPR(t *testing.T) {
 	}
 }
 
+func fakeGitHubOrigin(t *testing.T, dir, push string) {
+	t.Helper()
+	gitOut(t, dir, "remote", "set-url", "origin", "git@github.com:acme/demo.git")
+	gitOut(t, dir, "remote", "set-url", "--push", "origin", push)
+}
+
 func prRouteDeps(t *testing.T, dir, bare string) (landDeps, *fakeGH) {
 	t.Helper()
 	return prDepsWithGH(t, dir, bare, &fakeGH{
@@ -1282,8 +1285,7 @@ func prRouteDeps(t *testing.T, dir, bare string) (landDeps, *fakeGH) {
 
 func prDepsWithGH(t *testing.T, dir, bare string, gh *fakeGH) (landDeps, *fakeGH) {
 	t.Helper()
-	gitOut(t, dir, "remote", "set-url", "origin", "git@github.com:acme/demo.git")
-	gitOut(t, dir, "remote", "set-url", "--push", "origin", bare)
+	fakeGitHubOrigin(t, dir, bare)
 	d, _, _ := landDepsOut(t)
 	d.gh = gh
 	return d, gh
@@ -1341,8 +1343,7 @@ func TestLandOnePushesGatedCommit(t *testing.T) {
 		gittest.Commit(t.Context(), t, dir, "ungated")
 	}}
 	d.gh = f
-	gitOut(t, dir, "remote", "set-url", "origin", "git@github.com:acme/demo.git")
-	gitOut(t, dir, "remote", "set-url", "--push", "origin", bare)
+	fakeGitHubOrigin(t, dir, bare)
 	res := landOne(dir, d)
 	if res.Kind != landPushed || res.SHA != gated {
 		t.Fatalf("kind = %v sha = %q want %q lines=%v", res.Kind, res.SHA, gated, res.Lines)
@@ -2792,8 +2793,7 @@ func TestLandBranchPushCleanMainBehindOrigin(t *testing.T) {
 func TestLandUnqueuedPRExitsNotEnqueued(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
-	gitOut(t, dir, "remote", "set-url", "origin", "git@github.com:acme/demo.git")
-	gitOut(t, dir, "remote", "set-url", "--push", "origin", bare)
+	fakeGitHubOrigin(t, dir, bare)
 	gittest.Write(t, dir, "ahead.txt", "x\n")
 	gittest.Commit(t.Context(), t, dir, "ahead")
 	d, stdout, stderr := landDepsOut(t)
@@ -3340,8 +3340,7 @@ func TestLandBranchMergeFailureIsNotLanded(t *testing.T) {
 func TestLandBranchJSONKeepsTheGateLogWhenNotEnqueued(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
-	gitOut(t, dir, "remote", "set-url", "origin", "git@github.com:acme/demo.git")
-	gitOut(t, dir, "remote", "set-url", "--push", "origin", bare)
+	fakeGitHubOrigin(t, dir, bare)
 	_, _ = featWorktree(t, dir)
 	d, stdout, stderr := landDepsOut(t)
 	d.gh = &fakeGH{
