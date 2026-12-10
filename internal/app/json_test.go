@@ -182,7 +182,7 @@ func TestRun_CommitJSONAgreesWithPorcelain(t *testing.T) {
 
 	stdout, stderr, code := runApp(t, "-C", dir, "commit", "--json", "-m", "fix(a): bump A", "a.go:A")
 	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
-	sha := strings.TrimSpace(gittest.Git(t.Context(), t, dir, "rev-parse", "HEAD"))
+	sha := gittest.Head(t.Context(), t, dir)
 
 	var top map[string]json.RawMessage
 	qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(stdout), &top)))
@@ -192,7 +192,7 @@ func TestRun_CommitJSONAgreesWithPorcelain(t *testing.T) {
 
 	emptyJSON, stderr, code := runApp(t, "-C", dir, "commit", "--allow-empty", "--json", "-m", "chore: empty", "a.go:A")
 	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
-	emptySHA := strings.TrimSpace(gittest.Git(t.Context(), t, dir, "rev-parse", "HEAD"))
+	emptySHA := gittest.Head(t.Context(), t, dir)
 	var emptyTop map[string]json.RawMessage
 	qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(emptyJSON), &emptyTop)))
 	qt.Assert(t, qt.DeepEquals(mapKeys(emptyTop), []string{"left", "schema", "sha", "targets"}))

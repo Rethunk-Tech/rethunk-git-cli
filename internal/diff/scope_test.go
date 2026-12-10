@@ -24,7 +24,7 @@ func newDivergentRepo(t *testing.T) (repo *gitx.Repo, baseSHA string) {
 
 	gittest.Write(t, dir, "f.txt", "base\n")
 	gittest.Commit(t.Context(), t, dir, "chore: base")
-	baseSHA = strings.TrimSpace(gittest.Git(t.Context(), t, dir, "rev-parse", "HEAD"))
+	baseSHA = gittest.Head(t.Context(), t, dir)
 
 	gittest.Git(t.Context(), t, dir, "checkout", "-q", "-b", "feature")
 	gittest.Write(t, dir, "f.txt", "base\nfeature\n")

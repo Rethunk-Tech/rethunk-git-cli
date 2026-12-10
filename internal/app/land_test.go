@@ -130,7 +130,7 @@ func TestLandAlreadyUpstream(t *testing.T) {
 	dir, bare := repoWithOrigin(t)
 	gittest.Write(t, dir, "ahead.txt", "local\n")
 	gittest.Commit(t.Context(), t, dir, "local patch")
-	sha := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	sha := gittest.Head(t.Context(), t, dir)
 
 	other := t.TempDir()
 	gitOut(t, other, "clone", bare, ".")
@@ -162,7 +162,7 @@ func TestLandPushedLocalBare(t *testing.T) {
 	if code != exitcode.Success {
 		t.Fatalf("code = %v stdout=%q", code, stdout.String())
 	}
-	want := dir + ": pushed " + strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")) + "\n"
+	want := dir + ": pushed " + gittest.Head(t.Context(), t, dir) + "\n"
 	if stdout.String() != want {
 		t.Errorf("stdout = %q; want %q", stdout.String(), want)
 	}
@@ -199,14 +199,14 @@ func TestLandPlainGate(t *testing.T) {
 			dir, bare := repoWithOrigin(t)
 			gittest.Write(t, dir, "ahead.txt", "x\n")
 			gittest.Commit(t.Context(), t, dir, "ahead")
-			before := strings.TrimSpace(gitOut(t, bare, "rev-parse", "HEAD"))
+			before := gittest.Head(t.Context(), t, bare)
 			d, stdout, _ := landDepsOut(t)
 			d.gate = func(dir string, _ bool) (string, error) { return c.gate(dir) }
 			code := landRepos(t.Context(), []string{dir}, false, false, d)
 			if code != c.wantCode || !strings.Contains(stdout.String(), c.line) {
 				t.Fatalf("code = %v stdout=%q; want %v with %q", code, stdout.String(), c.wantCode, c.line)
 			}
-			if after := strings.TrimSpace(gitOut(t, bare, "rev-parse", "HEAD")); (after != before) != c.pushed {
+			if after := gittest.Head(t.Context(), t, bare); (after != before) != c.pushed {
 				t.Errorf("origin moved = %v; want %v", after != before, c.pushed)
 			}
 		})
@@ -223,7 +223,7 @@ func TestLandSkipsUmbrellaWhenSubmoduleRepoRed(t *testing.T) {
 	gittest.Commit(t.Context(), t, umb, "umbrella")
 	gittest.Write(t, sub, "ahead.txt", "x\n")
 	gittest.Commit(t.Context(), t, sub, "ahead")
-	before := strings.TrimSpace(gitOut(t, umbBare, "rev-parse", "HEAD"))
+	before := gittest.Head(t.Context(), t, umbBare)
 
 	d, stdout, _ := landDepsOut(t)
 	d.gate = func(dir string, _ bool) (string, error) {
@@ -238,7 +238,7 @@ func TestLandSkipsUmbrellaWhenSubmoduleRepoRed(t *testing.T) {
 	if !strings.Contains(stdout.String(), umb+": skipped (a submodule repo is red)") {
 		t.Errorf("stdout = %q", stdout.String())
 	}
-	if after := strings.TrimSpace(gitOut(t, umbBare, "rev-parse", "HEAD")); after != before {
+	if after := gittest.Head(t.Context(), t, umbBare); after != before {
 		t.Errorf("umbrella origin moved to %s", after)
 	}
 }
@@ -356,14 +356,14 @@ func TestFastForwardDefaultFastForwardsCleanDefault(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
 	originTip := pushToOrigin(t, bare, "merged.txt", "from-pr\n", "merged via pr")
-	localBefore := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	localBefore := gittest.Head(t.Context(), t, dir)
 	if localBefore == originTip {
 		t.Fatal("origin did not advance past the local default")
 	}
 
 	d := testLandDeps(t)
 	fastForwardDefaultAfterMerge(dir, "main", d)
-	got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	got := gittest.Head(t.Context(), t, dir)
 	if got != originTip {
 		t.Errorf("local HEAD = %s; want origin tip %s", got, originTip)
 	}
@@ -373,12 +373,12 @@ func TestFastForwardDefaultLeavesDirtyDefault(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
 	pushToOrigin(t, bare, "merged.txt", "from-pr\n", "merged via pr")
-	before := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	before := gittest.Head(t.Context(), t, dir)
 	gittest.Write(t, dir, "base.txt", "dirty\n")
 
 	d, _, stderr := landDepsOut(t)
 	fastForwardDefaultAfterMerge(dir, "main", d)
-	got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	got := gittest.Head(t.Context(), t, dir)
 	if got != before {
 		t.Errorf("dirty HEAD moved %s -> %s", before, got)
 	}
@@ -477,7 +477,7 @@ func TestFFLandBranchMergesGatedShaNotMovedBranch(t *testing.T) {
 	if code := ffLandBranch(prep, true, d); code != exitcode.Success {
 		t.Fatalf("code = %v", code)
 	}
-	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != prep.gated {
+	if got := gittest.Head(t.Context(), t, dir); got != prep.gated {
 		t.Errorf("main = %s; want the gated %s", got, prep.gated)
 	}
 }
@@ -644,14 +644,14 @@ func TestLandBranchLocalLeavesOrigin(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
 	wt, tip := featWorktree(t, dir)
-	originBefore := strings.TrimSpace(gitOut(t, bare, "rev-parse", "HEAD"))
+	originBefore := gittest.Head(t.Context(), t, bare)
 
 	d, stdout, _ := landDepsOut(t)
 	runLandOK(t, d, dir, "--branch", "feat")
-	if got := strings.TrimSpace(gitOut(t, bare, "rev-parse", "HEAD")); got != originBefore {
+	if got := gittest.Head(t.Context(), t, bare); got != originBefore {
 		t.Errorf("origin HEAD = %s; want %s", got, originBefore)
 	}
-	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != tip {
+	if got := gittest.Head(t.Context(), t, dir); got != tip {
 		t.Errorf("local default = %s; want %s", got, tip)
 	}
 	last := lastNonEmptyLine(stdout.String())
@@ -674,12 +674,12 @@ func TestLandBranchDirtyMainLeavesMain(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
 	wt, _ := featWorktree(t, dir)
-	before := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	before := gittest.Head(t.Context(), t, dir)
 	gittest.Write(t, dir, "base.txt", "base\ndirty\n")
 
 	d, stdout, _ := landDepsOut(t)
 	runLandOK(t, d, dir, "--branch", "feat", "--push")
-	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != before {
+	if got := gittest.Head(t.Context(), t, dir); got != before {
 		t.Errorf("dirty main moved HEAD %s -> %s", before, got)
 	}
 	body, err := os.ReadFile(filepath.Join(dir, "base.txt")) //nolint:gosec // test fixture path
@@ -746,7 +746,7 @@ func TestLandBranchesConflictLeavesDefault(t *testing.T) {
 	for _, n := range []string{"a", "b"} {
 		_, _ = branchWorktree(t, dir, n, "same.txt", n+"\n")
 	}
-	before := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	before := gittest.Head(t.Context(), t, dir)
 	d, _, stderr := landDepsOut(t)
 	gates := 0
 	d.gate = func(string, bool) (string, error) { gates++; return "", nil }
@@ -757,7 +757,7 @@ func TestLandBranchesConflictLeavesDefault(t *testing.T) {
 	if !strings.Contains(stderr.String(), "b did not land") || gates != 0 {
 		t.Errorf("stderr=%q gates=%d", stderr.String(), gates)
 	}
-	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != before {
+	if got := gittest.Head(t.Context(), t, dir); got != before {
 		t.Error("conflict moved the default branch")
 	}
 }
@@ -768,7 +768,7 @@ func TestLandBranchConflictExit2(t *testing.T) {
 	wt, _ := branchWorktree(t, dir, "feat", "base.txt", "branch\n")
 	gittest.Write(t, dir, "base.txt", "mainline\n")
 	gittest.Commit(t.Context(), t, dir, "mainline")
-	before := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	before := gittest.Head(t.Context(), t, dir)
 
 	d, stdout, stderr := landDepsOut(t)
 	code := runLandWith(t.Context(), dir, []string{"--branch", "feat", "--push"}, d)
@@ -778,7 +778,7 @@ func TestLandBranchConflictExit2(t *testing.T) {
 	if !strings.Contains(stderr.String(), "conflict: hand to solver") {
 		t.Errorf("stderr = %q", stderr.String())
 	}
-	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != before {
+	if got := gittest.Head(t.Context(), t, dir); got != before {
 		t.Errorf("conflict moved main")
 	}
 	if _, err := d.git.run(dir, "show-ref", "--verify", "--quiet", "refs/heads/feat"); err != nil {
@@ -893,7 +893,7 @@ func TestLandBranchRedGateExit3(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
 	wt, _ := featWorktree(t, dir)
-	before := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	before := gittest.Head(t.Context(), t, dir)
 	originBefore := strings.TrimSpace(gitOut(t, bare, "rev-parse", "main"))
 
 	n := 0
@@ -912,7 +912,7 @@ func TestLandBranchRedGateExit3(t *testing.T) {
 	if !strings.Contains(stderr.String(), filepath.Join(d.cacheHome(), "land-branch")) {
 		t.Errorf("stderr missing log path: %q", stderr.String())
 	}
-	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != before {
+	if got := gittest.Head(t.Context(), t, dir); got != before {
 		t.Error("red gate moved main")
 	}
 	if n != 1 {
@@ -1423,7 +1423,7 @@ func TestLandOnePushesGatedCommit(t *testing.T) {
 	dir, bare := repoWithOrigin(t)
 	gittest.Write(t, dir, "ahead.txt", "x\n")
 	gittest.Commit(t.Context(), t, dir, "ahead")
-	gated := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	gated := gittest.Head(t.Context(), t, dir)
 	d := testLandDeps(t)
 	f := &fakeGH{onRules: func() {
 		gittest.Write(t, dir, "bad.txt", "b\n")
@@ -1859,7 +1859,7 @@ func branchWorktree(t *testing.T, dir, branch, file, content string) (wt, tip st
 	gitOut(t, dir, "worktree", "add", "-b", branch, wt)
 	gittest.Write(t, wt, file, content)
 	gittest.Commit(t.Context(), t, wt, branch)
-	tip = strings.TrimSpace(gitOut(t, wt, "rev-parse", "HEAD"))
+	tip = gittest.Head(t.Context(), t, wt)
 	return wt, tip
 }
 
@@ -1892,15 +1892,15 @@ func TestLandBranchLocalDirtyUnrelatedFileLands(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
 	wt, tip := featWorktree(t, dir)
-	originBefore := strings.TrimSpace(gitOut(t, bare, "rev-parse", "HEAD"))
+	originBefore := gittest.Head(t.Context(), t, bare)
 	gittest.Write(t, dir, "base.txt", "base\ndirty\n")
 
 	d, _, _ := landDepsOut(t)
 	runLandOK(t, d, dir, "--branch", "feat")
-	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != tip {
+	if got := gittest.Head(t.Context(), t, dir); got != tip {
 		t.Errorf("local default = %s; want %s", got, tip)
 	}
-	if got := strings.TrimSpace(gitOut(t, bare, "rev-parse", "HEAD")); got != originBefore {
+	if got := gittest.Head(t.Context(), t, bare); got != originBefore {
 		t.Errorf("origin moved %s -> %s", originBefore, got)
 	}
 	body, err := os.ReadFile(filepath.Join(dir, "base.txt")) //nolint:gosec // test fixture path
@@ -1926,8 +1926,8 @@ func TestLandBranchLocalDirtyOverlapExitsDirtyOverlap(t *testing.T) {
 	gittest.Write(t, wt, "base.txt", "branch\n")
 	gitOut(t, wt, "add", "base.txt")
 	gitOut(t, wt, "commit", "-q", "-m", "feat touches base")
-	before := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
-	originBefore := strings.TrimSpace(gitOut(t, bare, "rev-parse", "HEAD"))
+	before := gittest.Head(t.Context(), t, dir)
+	originBefore := gittest.Head(t.Context(), t, bare)
 	gittest.Write(t, dir, "base.txt", "base\ndirty\n")
 
 	d, stdout, stderr := landDepsOut(t)
@@ -1938,10 +1938,10 @@ func TestLandBranchLocalDirtyOverlapExitsDirtyOverlap(t *testing.T) {
 	if !strings.Contains(stderr.String(), "base.txt") {
 		t.Errorf("stderr does not name the overlapping file: %q", stderr.String())
 	}
-	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != before {
+	if got := gittest.Head(t.Context(), t, dir); got != before {
 		t.Errorf("HEAD moved %s -> %s", before, got)
 	}
-	if got := strings.TrimSpace(gitOut(t, bare, "rev-parse", "HEAD")); got != originBefore {
+	if got := gittest.Head(t.Context(), t, bare); got != originBefore {
 		t.Errorf("origin moved %s -> %s", originBefore, got)
 	}
 	body, err := os.ReadFile(filepath.Join(dir, "base.txt")) //nolint:gosec // test fixture path
@@ -1965,8 +1965,8 @@ func TestLandBranchLocalRebasesOntoLocalDefault(t *testing.T) {
 	_, _ = featWorktree(t, dir)
 	gittest.Write(t, dir, "local.txt", "unpushed\n")
 	gittest.Commit(t.Context(), t, dir, "unpushed local work")
-	localTip := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
-	originTip := strings.TrimSpace(gitOut(t, bare, "rev-parse", "HEAD"))
+	localTip := gittest.Head(t.Context(), t, dir)
+	originTip := gittest.Head(t.Context(), t, bare)
 	if localTip == originTip {
 		t.Fatal("the local default has no unpushed commit to rebase onto")
 	}
@@ -1990,16 +1990,16 @@ func TestLandShaRefusesUngatableCommit(t *testing.T) {
 	dir, bare := repoWithOrigin(t)
 	gittest.Write(t, dir, "one.txt", "1\n")
 	gittest.Commit(t.Context(), t, dir, "one")
-	sha := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	sha := gittest.Head(t.Context(), t, dir)
 	gittest.Write(t, dir, "two.txt", "2\n")
 	gittest.Commit(t.Context(), t, dir, "two")
-	before := strings.TrimSpace(gitOut(t, bare, "rev-parse", "HEAD"))
+	before := gittest.Head(t.Context(), t, bare)
 	d, stdout, _ := landDepsOut(t)
 	d.sha = sha
 	if code := landRepos(t.Context(), []string{dir}, false, false, d); code != 1 || !strings.Contains(stdout.String(), "gated only as HEAD") {
 		t.Fatalf("code = %v stdout=%q", code, stdout.String())
 	}
-	if got := strings.TrimSpace(gitOut(t, bare, "rev-parse", "HEAD")); got != before {
+	if got := gittest.Head(t.Context(), t, bare); got != before {
 		t.Error("refused --sha pushed")
 	}
 }
@@ -2009,10 +2009,10 @@ func TestLandShaDirectPushesOnlyThatCommit(t *testing.T) {
 	dir, bare := repoWithOrigin(t)
 	gittest.Write(t, dir, "one.txt", "1\n")
 	gittest.Commit(t.Context(), t, dir, "one")
-	sha := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	sha := gittest.Head(t.Context(), t, dir)
 	gittest.Write(t, dir, "two.txt", "2\n")
 	gittest.Commit(t.Context(), t, dir, "two")
-	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	head := gittest.Head(t.Context(), t, dir)
 	gittest.Write(t, dir, "base.txt", "dirty\n")
 
 	d, stdout, _ := landDepsOut(t)
@@ -2024,7 +2024,7 @@ func TestLandShaDirectPushesOnlyThatCommit(t *testing.T) {
 	if got := strings.TrimSpace(gitOut(t, bare, "rev-parse", "main")); got != sha {
 		t.Errorf("remote main = %s; want %s", got, sha)
 	}
-	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != head {
+	if got := gittest.Head(t.Context(), t, dir); got != head {
 		t.Errorf("HEAD moved to %s; want %s", got, head)
 	}
 }
@@ -2034,10 +2034,10 @@ func TestLandShaPRKeepsLocalMain(t *testing.T) {
 	dir, bare := repoWithOrigin(t)
 	gittest.Write(t, dir, "one.txt", "1\n")
 	gittest.Commit(t.Context(), t, dir, "one")
-	sha := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	sha := gittest.Head(t.Context(), t, dir)
 	gittest.Write(t, dir, "two.txt", "2\n")
 	gittest.Commit(t.Context(), t, dir, "two")
-	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	head := gittest.Head(t.Context(), t, dir)
 
 	d, _ := prDepsWithGH(t, dir, bare, &fakeGH{
 		rules:  []string{"pull_request"},
@@ -2057,7 +2057,7 @@ func TestLandShaPRKeepsLocalMain(t *testing.T) {
 	if got := strings.TrimSpace(gitOut(t, bare, "rev-parse", "land/20260102-030405")); got != sha {
 		t.Errorf("land branch = %s; want %s", got, sha)
 	}
-	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != head {
+	if got := gittest.Head(t.Context(), t, dir); got != head {
 		t.Errorf("HEAD = %s; want %s (no reset)", got, head)
 	}
 	if !strings.Contains(stdout.String(), "pull/5") {
@@ -2193,7 +2193,7 @@ func TestLandPushedDespiteLockedTrackingRef(t *testing.T) {
 	if code := runLandWith(t.Context(), dir, nil, d); code != 0 {
 		t.Fatalf("code = %v stdout=%q stderr=%q; want 0", code, stdout.String(), stderr.String())
 	}
-	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	head := gittest.Head(t.Context(), t, dir)
 	if got := strings.TrimSpace(gitOut(t, bare, "rev-parse", "main")); got != head {
 		t.Errorf("origin main = %s; want %s", got, head)
 	}
@@ -2286,7 +2286,7 @@ func TestLandPushedWhenPushErrsAfterReachingRemote(t *testing.T) {
 	if code := landRepos(t.Context(), []string{dir}, false, false, d); code != 0 || !strings.Contains(stdout.String(), ": pushed ") {
 		t.Fatalf("code = %v stdout=%q; want pushed", code, stdout.String())
 	}
-	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	head := gittest.Head(t.Context(), t, dir)
 	if got := strings.TrimSpace(gitOut(t, bare, "rev-parse", "main")); got != head {
 		t.Errorf("origin main = %s; want %s", got, head)
 	}
@@ -2310,7 +2310,7 @@ func TestLandPushesToUpstreamRemote(t *testing.T) {
 	if code := landRepos(t.Context(), []string{dir}, false, false, d); code != 0 {
 		t.Fatalf("code = %v stdout=%q", code, stdout.String())
 	}
-	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	head := gittest.Head(t.Context(), t, dir)
 	if got := strings.TrimSpace(gitOut(t, up, "rev-parse", "main")); got != head {
 		t.Errorf("upstream main = %s; want %s", got, head)
 	}
@@ -2392,7 +2392,7 @@ func pushToOrigin(t *testing.T, bare, file, content, subject string) (tip string
 	gittest.Write(t, other, file, content)
 	gittest.Commit(t.Context(), t, other, subject)
 	gitOut(t, other, "push", "origin", "HEAD")
-	return strings.TrimSpace(gitOut(t, other, "rev-parse", "HEAD"))
+	return gittest.Head(t.Context(), t, other)
 }
 
 const installMakefile = ".PHONY: install\ninstall:\n\t@echo caught > installed.marker\n\t@echo caught\n"
@@ -2405,7 +2405,7 @@ func TestCatchUpFastForwardsAndInstalls(t *testing.T) {
 	if failed, _ := catchUp(t.Context(), dir, d); failed {
 		t.Fatalf("install failed: %q", stdout.String())
 	}
-	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != tip {
+	if got := gittest.Head(t.Context(), t, dir); got != tip {
 		t.Errorf("HEAD = %s; want %s", got, tip)
 	}
 	out := stdout.String()
@@ -2423,10 +2423,10 @@ func TestCatchUpLeavesDivergedAndUnrelated(t *testing.T) {
 	pushToOrigin(t, bare, "Makefile", installMakefile, "feat: thing (#52)")
 	gittest.Write(t, dir, "local.txt", "x\n")
 	gittest.Commit(t.Context(), t, dir, "local work")
-	before := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	before := gittest.Head(t.Context(), t, dir)
 	d, stdout, stderr := landDepsOut(t)
 	_, _ = catchUp(t.Context(), dir, d)
-	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != before {
+	if got := gittest.Head(t.Context(), t, dir); got != before {
 		t.Errorf("diverged HEAD moved to %s", got)
 	}
 	if stdout.Len() != 0 || stderr.Len() != 0 {
@@ -2443,7 +2443,7 @@ func TestCatchUpDropsSquashMergedLocalCommit(t *testing.T) {
 	tip := pushToOrigin(t, bare, "feat.txt", "x\n", "feat: thing (#54)")
 	d, stdout, _ := landDepsOut(t)
 	_, _ = catchUp(t.Context(), dir, d)
-	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != tip {
+	if got := gittest.Head(t.Context(), t, dir); got != tip {
 		t.Errorf("HEAD = %s; want %s", got, tip)
 	}
 	if !strings.Contains(stdout.String(), "(merged PR #54)") {
@@ -2457,7 +2457,7 @@ func TestCatchUpRebaseMergeWithoutPRNumber(t *testing.T) {
 	tip := pushToOrigin(t, bare, "Makefile", installMakefile, "chore: direct push")
 	d, stdout, _ := landDepsOut(t)
 	_, _ = catchUp(t.Context(), dir, d)
-	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != tip {
+	if got := gittest.Head(t.Context(), t, dir); got != tip {
 		t.Errorf("HEAD = %s; want %s", got, tip)
 	}
 	if want := dir + ": caught up to " + tip[:7] + "\n"; !strings.Contains(stdout.String(), want) {
@@ -2471,12 +2471,12 @@ func TestCatchUpStaysQuietWhenFastForwardIsRefused(t *testing.T) {
 	dir, bare := repoWithOrigin(t)
 	pushToOrigin(t, bare, "x.txt", "remote\n", "feat: add x (#53)")
 	gittest.Write(t, dir, "x.txt", "local\n")
-	before := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	before := gittest.Head(t.Context(), t, dir)
 	d, stdout, _ := landDepsOut(t)
 	if failed, _ := catchUp(t.Context(), dir, d); failed {
 		t.Error("catchUp reported an install failure")
 	}
-	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != before || stdout.Len() != 0 {
+	if got := gittest.Head(t.Context(), t, dir); got != before || stdout.Len() != 0 {
 		t.Errorf("refused fast-forward: HEAD %s out %q", got, stdout.String())
 	}
 }
@@ -2486,10 +2486,10 @@ func TestCatchUpLeavesDirtyClone(t *testing.T) {
 	dir, bare := repoWithOrigin(t)
 	pushToOrigin(t, bare, "Makefile", installMakefile, "chore: direct push")
 	gittest.Write(t, dir, "base.txt", "dirty\n")
-	before := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	before := gittest.Head(t.Context(), t, dir)
 	d, stdout, _ := landDepsOut(t)
 	_, _ = catchUp(t.Context(), dir, d)
-	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != before || stdout.Len() != 0 {
+	if got := gittest.Head(t.Context(), t, dir); got != before || stdout.Len() != 0 {
 		t.Errorf("dirty clone caught up: HEAD %s out %q", got, stdout.String())
 	}
 }
@@ -2513,7 +2513,7 @@ func TestLandJSONOneObject(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout.String()), &got); err != nil {
 		t.Fatalf("stdout is not one JSON object: %v\n%q", err, stdout.String())
 	}
-	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	head := gittest.Head(t.Context(), t, dir)
 	if len(got.Repos) != 2 || got.Repos[0].SHA != head || got.Repos[1].Detail != "not a git repo" {
 		t.Errorf("repos = %+v; want sha %s and a skip reason", got.Repos, head)
 	}
@@ -2634,7 +2634,7 @@ func TestLandBranchGateEditRefused(t *testing.T) {
 	t.Parallel()
 	dir, _ := repoWithOrigin(t)
 	_, _ = featWorktree(t, dir)
-	before := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	before := gittest.Head(t.Context(), t, dir)
 
 	d, _, stderr := landDepsOut(t)
 	d.gate = func(dir string, _ bool) (string, error) {
@@ -2645,7 +2645,7 @@ func TestLandBranchGateEditRefused(t *testing.T) {
 	if code != exitcode.LandSkipped || !strings.Contains(stderr.String(), "gate modified tracked files (feat.txt)") {
 		t.Fatalf("code = %v stderr=%q; want LandSkipped with gate-modified refusal", code, stderr.String())
 	}
-	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != before {
+	if got := gittest.Head(t.Context(), t, dir); got != before {
 		t.Error("ungated branch landed on main")
 	}
 }
@@ -2665,7 +2665,7 @@ func TestLandShaSkips(t *testing.T) {
 			dir, bare := repoWithOrigin(t)
 			gittest.Write(t, dir, "one.txt", "1\n")
 			gittest.Commit(t.Context(), t, dir, "one")
-			sha := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+			sha := gittest.Head(t.Context(), t, dir)
 			switch c.name {
 			case "no upstream":
 				gitOut(t, dir, "branch", "--unset-upstream")
@@ -2678,14 +2678,14 @@ func TestLandShaSkips(t *testing.T) {
 				gitOut(t, dir, "checkout", "-q", "main")
 				gitOut(t, dir, "reset", "-q", "--hard", "HEAD~1")
 			}
-			before := strings.TrimSpace(gitOut(t, bare, "rev-parse", "HEAD"))
+			before := gittest.Head(t.Context(), t, bare)
 			d, stdout, _ := landDepsOut(t)
 			d.sha = sha
 			code := landRepos(t.Context(), []string{dir}, false, false, d)
 			if code != exitcode.LandSkipped || !strings.Contains(stdout.String(), c.line) {
 				t.Fatalf("code = %v stdout=%q; want 14 with %q", code, stdout.String(), c.line)
 			}
-			if got := strings.TrimSpace(gitOut(t, bare, "rev-parse", "HEAD")); got != before {
+			if got := gittest.Head(t.Context(), t, bare); got != before {
 				t.Error("skipped --sha pushed")
 			}
 		})
@@ -2695,7 +2695,7 @@ func TestLandShaSkips(t *testing.T) {
 func TestInstallSkipsWhenHeadIsNotPushedSha(t *testing.T) {
 	t.Parallel()
 	dir, _ := repoWithOrigin(t)
-	pushed := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	pushed := gittest.Head(t.Context(), t, dir)
 	gittest.Write(t, dir, "two.txt", "2\n")
 	gittest.Commit(t.Context(), t, dir, "unpushed")
 	d, stdout, _ := landDepsOut(t)
@@ -3001,7 +3001,7 @@ func TestLandFastForwardUsesUpstreamRemote(t *testing.T) {
 	tip := pushToOrigin(t, bare, "merged.txt", "from-pr\n", "merged via pr")
 	d, _, stderr := landDepsOut(t)
 	fastForwardDefaultAfterMerge(dir, "main", d)
-	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != tip {
+	if got := gittest.Head(t.Context(), t, dir); got != tip {
 		t.Errorf("HEAD = %s, want %s; stderr=%q", got, tip, stderr.String())
 	}
 }
@@ -3024,14 +3024,14 @@ func TestLandBranchResetUsesUpstreamRemote(t *testing.T) {
 	t.Parallel()
 	dir, _ := repoWithOrigin(t)
 	gitOut(t, dir, "remote", "rename", "origin", "up")
-	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	head := gittest.Head(t.Context(), t, dir)
 	gittest.Write(t, dir, "ahead.txt", "x\n")
 	gittest.Commit(t.Context(), t, dir, "ahead")
 	d := testLandDeps(t)
-	prep := landBranchPrep{repo: dir, def: "main", gated: strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")), wt: dir}
+	prep := landBranchPrep{repo: dir, def: "main", gated: gittest.Head(t.Context(), t, dir), wt: dir}
 	res := landResult{Kind: landPR, PRState: "queued", Route: "pr"}
 	cleanupLandBranch(prep, &res, false, d)
-	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != head || len(res.Lines) != 0 {
+	if got := gittest.Head(t.Context(), t, dir); got != head || len(res.Lines) != 0 {
 		t.Errorf("HEAD = %s want %s; lines=%q", got, head, res.Lines)
 	}
 }
@@ -3122,7 +3122,7 @@ func TestLandPushRefusedWhenGateEditsTree(t *testing.T) {
 func TestGateHeadReusesRecordedPass(t *testing.T) {
 	t.Parallel()
 	dir, _ := repoWithOrigin(t)
-	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	head := gittest.Head(t.Context(), t, dir)
 	d, stdout, _ := landDepsOut(t)
 	gated := 0
 	d.gate = func(string, bool) (string, error) {
@@ -3150,7 +3150,7 @@ func pinnedPair(t *testing.T) (app, lib string) {
 	lib, _ = repoWithOrigin(t)
 	gittest.Write(t, lib, "lib.txt", "x\n")
 	gittest.Commit(t.Context(), t, lib, "lib change")
-	sha := strings.TrimSpace(gitOut(t, lib, "rev-parse", "HEAD"))
+	sha := gittest.Head(t.Context(), t, lib)
 	app, _ = repoWithOrigin(t)
 	gittest.Write(t, app, "package.json", `{"dependencies":{"lib":"git+ssh://git@github.com/acme/lib.git#`+sha+`"}}`+"\n")
 	gittest.Commit(t.Context(), t, app, "pin lib")
@@ -3246,18 +3246,18 @@ func TestLandNoGateBehindSkipsInsteadOfRebasing(t *testing.T) {
 	pushToOrigin(t, bare, "theirs.txt", "theirs\n", "theirs")
 	gittest.Write(t, dir, "ours.txt", "ours\n")
 	gittest.Commit(t.Context(), t, dir, "ours")
-	originBefore := strings.TrimSpace(gitOut(t, bare, "rev-parse", "HEAD"))
-	headBefore := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	originBefore := gittest.Head(t.Context(), t, bare)
+	headBefore := gittest.Head(t.Context(), t, dir)
 
 	d, stdout, _ := landDepsOut(t)
 	d.noGate = true
 	if code := landRepos(t.Context(), []string{dir}, false, false, d); code != exitcode.LandSkipped || !strings.Contains(stdout.String(), "skipped (behind 1; --no-gate") {
 		t.Fatalf("code = %v stdout=%q; want 14 with the no-gate skip", code, stdout.String())
 	}
-	if got := strings.TrimSpace(gitOut(t, bare, "rev-parse", "HEAD")); got != originBefore {
+	if got := gittest.Head(t.Context(), t, bare); got != originBefore {
 		t.Errorf("origin moved to %s", got)
 	}
-	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != headBefore {
+	if got := gittest.Head(t.Context(), t, dir); got != headBefore {
 		t.Errorf("HEAD rebased to %s", got)
 	}
 }
@@ -3268,7 +3268,7 @@ func TestLandBehindWithConflictingRebaseIsAborted(t *testing.T) {
 	pushToOrigin(t, bare, "base.txt", "theirs\n", "theirs")
 	gittest.Write(t, dir, "base.txt", "ours\n")
 	gittest.Commit(t.Context(), t, dir, "ours")
-	originBefore := strings.TrimSpace(gitOut(t, bare, "rev-parse", "HEAD"))
+	originBefore := gittest.Head(t.Context(), t, bare)
 
 	d, stdout, _ := landDepsOut(t)
 	if code := landRepos(t.Context(), []string{dir}, false, false, d); code != exitcode.LandSkipped || !strings.Contains(stdout.String(), ": skipped (behind 1, rebase not clean)") {
@@ -3277,7 +3277,7 @@ func TestLandBehindWithConflictingRebaseIsAborted(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, ".git", "rebase-merge")); err == nil {
 		t.Error("checkout left mid-rebase")
 	}
-	if got := strings.TrimSpace(gitOut(t, bare, "rev-parse", "HEAD")); got != originBefore {
+	if got := gittest.Head(t.Context(), t, bare); got != originBefore {
 		t.Error("skipped land pushed")
 	}
 }
@@ -3308,11 +3308,11 @@ func TestFastForwardDefaultAfterMergeLeavesOtherBranch(t *testing.T) {
 	dir, bare := repoWithOrigin(t)
 	pushToOrigin(t, bare, "merged.txt", "from-pr\n", "merged via pr")
 	gitOut(t, dir, "checkout", "-q", "-b", "feat")
-	before := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	before := gittest.Head(t.Context(), t, dir)
 
 	d, _, stderr := landDepsOut(t)
 	fastForwardDefaultAfterMerge(dir, "main", d)
-	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != before {
+	if got := gittest.Head(t.Context(), t, dir); got != before {
 		t.Errorf("feat moved %s -> %s", before, got)
 	}
 	if !strings.Contains(stderr.String(), "(on feat, not main)") {
@@ -3453,7 +3453,7 @@ func TestLandBranchMergeFailureIsNotLanded(t *testing.T) {
 			dir, _ := repoWithOrigin(t)
 			wt, _ := branchWorktree(t, dir, "feat", "feat.txt", "branch\n")
 			gittest.Write(t, dir, "feat.txt", "untracked on main\n")
-			before := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+			before := gittest.Head(t.Context(), t, dir)
 
 			d, stdout, stderr := landDepsOut(t)
 			code := runLandWith(t.Context(), dir, args, d)
@@ -3463,7 +3463,7 @@ func TestLandBranchMergeFailureIsNotLanded(t *testing.T) {
 			if strings.Contains(stderr.String(), "error: error:") {
 				t.Errorf("stderr = %q; want one error prefix", stderr.String())
 			}
-			if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != before {
+			if got := gittest.Head(t.Context(), t, dir); got != before {
 				t.Errorf("main moved to %s", got)
 			}
 			if _, err := d.git.run(dir, "show-ref", "--verify", "--quiet", "refs/heads/feat"); err != nil {
@@ -3581,7 +3581,7 @@ func TestLandDrainSkipsReposNotStarted(t *testing.T) {
 		gittest.Write(t, dir, "ahead.txt", "x\n")
 		gittest.Commit(t.Context(), t, dir, "ahead")
 	}
-	before := strings.TrimSpace(gitOut(t, secondBare, "rev-parse", "HEAD"))
+	before := gittest.Head(t.Context(), t, secondBare)
 
 	d, stdout, _ := landDepsOut(t)
 	d.draining = new(atomic.Bool)
@@ -3596,7 +3596,7 @@ func TestLandDrainSkipsReposNotStarted(t *testing.T) {
 	if gated != 1 || !strings.Contains(out, ": pushed ") || !strings.Contains(out, ": skipped (draining)") {
 		t.Fatalf("gated=%d stdout=%q", gated, out)
 	}
-	if after := strings.TrimSpace(gitOut(t, secondBare, "rev-parse", "HEAD")); after != before && strings.Contains(out, second+": skipped") {
+	if after := gittest.Head(t.Context(), t, secondBare); after != before && strings.Contains(out, second+": skipped") {
 		t.Errorf("skipped repo's origin moved to %s", after)
 	}
 }
@@ -3972,7 +3972,7 @@ func TestReleaseBumpsPackageJSONAndPyproject(t *testing.T) {
 	if got := strings.TrimSpace(gitOut(t, bare, "log", "-1", "--format=%s", "main")); got != "chore(release): v1.3.0" {
 		t.Errorf("remote subject = %q", got)
 	}
-	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	head := gittest.Head(t.Context(), t, dir)
 	if got := strings.TrimSpace(gitOut(t, bare, "rev-parse", "v1.3.0^{commit}")); got != head {
 		t.Errorf("remote tag at %s; want %s", got, head)
 	}
@@ -4117,7 +4117,7 @@ func TestReleaseRefusesDirtyWrongBranchBehindAndNoUpstream(t *testing.T) {
 			dir, bare := repoWithOrigin(t)
 			seedReleasable(t, dir)
 			tc.setup(t, dir, bare)
-			head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+			head := gittest.Head(t.Context(), t, dir)
 			index := strings.TrimSpace(gitOut(t, dir, "write-tree"))
 			tags := gitOut(t, dir, "tag", "-l")
 			d, stdout, stderr := releaseDeps(t)
@@ -4127,7 +4127,7 @@ func TestReleaseRefusesDirtyWrongBranchBehindAndNoUpstream(t *testing.T) {
 			if !strings.Contains(stderr.String(), "refused:") || !strings.Contains(stderr.String(), tc.reason) {
 				t.Errorf("stderr = %q; want refused %q", stderr, tc.reason)
 			}
-			if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != head {
+			if got := gittest.Head(t.Context(), t, dir); got != head {
 				t.Errorf("HEAD moved %s -> %s", head, got)
 			}
 			if got := strings.TrimSpace(gitOut(t, dir, "write-tree")); got != index {
@@ -4366,7 +4366,7 @@ func TestReleaseUVLockFailure(t *testing.T) {
 	gittest.Write(t, dir, "uv.lock", "# lock\n")
 	gittest.Commit(t.Context(), t, dir, "uv")
 	gitOut(t, dir, "push", "origin", "HEAD")
-	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	head := gittest.Head(t.Context(), t, dir)
 	logf := filepath.Join(t.TempDir(), "uv.log")
 	bin := t.TempDir()
 	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + strconv.Quote(logf) + "\nexit 1\n"
@@ -4382,7 +4382,7 @@ func TestReleaseUVLockFailure(t *testing.T) {
 	if err != nil || !strings.Contains(string(args), "lock") {
 		t.Errorf("uv args = %q err=%v", args, err)
 	}
-	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != head {
+	if got := gittest.Head(t.Context(), t, dir); got != head {
 		t.Errorf("HEAD moved %s -> %s", head, got)
 	}
 	if got := strings.TrimSpace(gitOut(t, dir, "tag", "-l", "v1.3.0")); got != "" {
@@ -4505,7 +4505,7 @@ func TestLandSubmodulePinOnTagOnly(t *testing.T) {
 			}
 			gitOut(t, umb, "add", "sub")
 			gittest.Commit(t.Context(), t, umb, "bump sub")
-			head := strings.TrimSpace(gitOut(t, umb, "rev-parse", "HEAD"))
+			head := gittest.Head(t.Context(), t, umb)
 
 			res := landOne(umb, testLandDeps(t))
 			if res.Kind != tc.wantKind {

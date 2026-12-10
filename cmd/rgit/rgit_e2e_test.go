@@ -975,7 +975,7 @@ func TestCommit_FixupWithMessageAppendsRatherThanConflicts(t *testing.T) {
 	// of conflict: git appends -m's text as an extra body paragraph below
 	// the generated "fixup! ..." subject.
 	repo := initRepoWithFile(t, "g.go", "package main\n\nfunc G() int { return 1 }\n")
-	target := strings.TrimSpace(gittest.Git(t.Context(), t, repo, "rev-parse", "HEAD"))
+	target := gittest.Head(t.Context(), t, repo)
 
 	gittest.Write(t, repo, "g.go", "package main\n\nfunc G() int { return 2 }\n")
 	got := runRgit(t, repo, "commit", "--fixup="+target, "-m", "UNIQUE_BODY_MARKER", "g.go")
@@ -1049,7 +1049,7 @@ func TestCommit_PorcelainEmitsRecords(t *testing.T) {
 		"-m", "feat(g): add G", "g.go:G", "notes.txt")
 	qt.Assert(t, qt.Equals(commitResult.ExitCode, 0))
 
-	sha := strings.TrimSpace(gittest.Git(t.Context(), t, repo, "rev-parse", "HEAD"))
+	sha := gittest.Head(t.Context(), t, repo)
 	qt.Assert(t, qt.Equals(commitResult.Stdout, "H\t"+sha+"\n"+dry.Stdout))
 	qt.Assert(t, qt.Equals(strings.Contains(commitResult.Stdout, "file changed"), false))
 }

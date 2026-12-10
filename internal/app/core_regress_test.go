@@ -116,11 +116,11 @@ func TestRun_OrdinalRefusedWhenSameNameCountChanged(t *testing.T) {
 	gitOut(t, dir, "add", "a.go")
 	gitOut(t, dir, "commit", "-q", "-m", "chore: init")
 	writeAppFile(t, dir, "a.go", "package a\n\nvar x, y int\n\nfunc init() {\n\tprintln(\"new\")\n}\n\nfunc init() {\n\tx = 1\n}\n\nfunc init() {\n\ty = 20\n}\n")
-	before := gitOut(t, dir, "rev-parse", "HEAD")
+	before := gittest.Head(t.Context(), t, dir)
 	_, stderr, code := runApp(t, "-C", dir, "commit", "-m", "fix: y", "a.go:init#2")
 	qt.Assert(t, qt.Equals(code, exitcode.AnchorAmbiguous))
 	qt.Assert(t, qt.StringContains(stderr, "ordinal moved; commit the whole file"))
-	qt.Assert(t, qt.Equals(gitOut(t, dir, "rev-parse", "HEAD"), before))
+	qt.Assert(t, qt.Equals(gittest.Head(t.Context(), t, dir), before))
 }
 
 // An HTML tag#id anchor ending in a number is the element's own name, not a moved ordinal.
@@ -178,12 +178,12 @@ func TestRun_CommitMultiNameVarSpecRefused(t *testing.T) {
 	gitOut(t, dir, "add", "a.go")
 	gitOut(t, dir, "commit", "-q", "-m", "chore: init")
 	writeAppFile(t, dir, "a.go", "package a\n\nvar p, q = 10, 2\n")
-	before := gitOut(t, dir, "rev-parse", "HEAD")
+	before := gittest.Head(t.Context(), t, dir)
 	_, stderr, code := runApp(t, "-C", dir, "commit", "-m", "fix: q", "a.go:q")
 	qt.Assert(t, qt.Equals(code, exitcode.AnchorAmbiguous))
 	qt.Assert(t, qt.StringContains(stderr, "shares one declaration with p; commit the whole file"))
 	qt.Assert(t, qt.Not(qt.StringContains(stderr, "qualify with one of")))
-	qt.Assert(t, qt.Equals(gitOut(t, dir, "rev-parse", "HEAD"), before))
+	qt.Assert(t, qt.Equals(gittest.Head(t.Context(), t, dir), before))
 }
 
 // A staged rename shows its source path in rgit diff.

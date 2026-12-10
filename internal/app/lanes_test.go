@@ -129,7 +129,7 @@ func TestRun_IncludeRefusesOnlyAndEmptyPathspec(t *testing.T) {
 	t.Parallel()
 	dir := tempRepo(t)
 	writeAppFile(t, dir, "a.go", "package a\n\nfunc A() int {\n\treturn 111\n}\n")
-	before := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	before := gittest.Head(t.Context(), t, dir)
 
 	_, stderr, code := runApp(t, "-C", dir, "commit", "-i", "--only", "-m", "fix(a): both", "a.go")
 	qt.Assert(t, qt.Equals(code, exitcode.InvalidUsage))
@@ -146,7 +146,7 @@ func TestRun_IncludeRefusesOnlyAndEmptyPathspec(t *testing.T) {
 	_, _, code = runApp(t, "-C", dir, "commit", "--stage-only", "--include", "a.go")
 	qt.Assert(t, qt.Equals(code, exitcode.InvalidUsage))
 
-	qt.Assert(t, qt.Equals(strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")), before))
+	qt.Assert(t, qt.Equals(gittest.Head(t.Context(), t, dir), before))
 }
 
 func TestRun_OnlyLeavesOtherStagedWorkUncommitted(t *testing.T) {
@@ -236,7 +236,7 @@ func TestRun_OnlyDirectoryTargetSurvivesFailedPreviewCounts(t *testing.T) {
 func TestRun_OnlyWithNoTargetsRefusesWithoutAmend(t *testing.T) {
 	t.Parallel()
 	dir := tempRepo(t)
-	before := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	before := gittest.Head(t.Context(), t, dir)
 	writeAppFile(t, dir, "a.go", "package a\n\n// A returns one.\nfunc A() int {\n\treturn 111\n}\n\nfunc B() int {\n\treturn 2\n}\n")
 	writeAppFile(t, dir, "sibling.txt", "staged separately\n")
 	gitOut(t, dir, "add", "--", "a.go", "sibling.txt")
@@ -245,7 +245,7 @@ func TestRun_OnlyWithNoTargetsRefusesWithoutAmend(t *testing.T) {
 
 	qt.Assert(t, qt.Equals(code, exitcode.InvalidUsage))
 	qt.Assert(t, qt.StringContains(stderr, "--only requires at least one target"))
-	qt.Assert(t, qt.Equals(strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")), before))
+	qt.Assert(t, qt.Equals(gittest.Head(t.Context(), t, dir), before))
 	status := gitOut(t, dir, "status", "--porcelain")
 	qt.Assert(t, qt.StringContains(status, "M  a.go"))
 	qt.Assert(t, qt.StringContains(status, "A  sibling.txt"))
@@ -397,7 +397,7 @@ func TestRun_CherryPickWithNoMessageUsesCherryPickMessage(t *testing.T) {
 	writeAppFile(t, dir, "a.go", "package a\n\nfunc A() int { return 2 }\n")
 	gitOut(t, dir, "add", "--", "a.go")
 	gitOut(t, dir, "commit", "-q", "-m", "feat: cherry-pick source")
-	source := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	source := gittest.Head(t.Context(), t, dir)
 	gitOut(t, dir, "checkout", "-q", "main")
 	writeAppFile(t, dir, "a.go", "package a\n\nfunc A() int { return 3 }\n")
 	gitOut(t, dir, "commit", "-qam", "feat: main divergence")
@@ -477,14 +477,14 @@ func TestRun_OnlyRefusedDuringMerge(t *testing.T) {
 	writeAppFile(t, dir, "f.txt", "main\n")
 	gitOut(t, dir, "commit", "-qam", "feat: main f")
 	gitOut(t, dir, "merge", "--no-ff", "--no-commit", "side")
-	head := gitOut(t, dir, "rev-parse", "HEAD")
+	head := gittest.Head(t.Context(), t, dir)
 	writeAppFile(t, dir, "f.txt", "more\n")
 
 	_, stderr, code := runApp(t, "-C", dir, "commit", "--only", "-m", "fix: f", "f.txt")
 
 	qt.Assert(t, qt.Equals(code, exitcode.InvalidUsage))
 	qt.Assert(t, qt.StringContains(stderr, "cannot do a partial commit during a merge"))
-	qt.Assert(t, qt.Equals(gitOut(t, dir, "rev-parse", "HEAD"), head))
+	qt.Assert(t, qt.Equals(gittest.Head(t.Context(), t, dir), head))
 	gitOut(t, dir, "rev-parse", "-q", "--verify", "MERGE_HEAD")
 }
 
@@ -528,18 +528,18 @@ func TestRun_OnlyRefusedDuringConflictedCherryPick(t *testing.T) {
 	gitOut(t, dir, "checkout", "-q", "-b", "src")
 	writeAppFile(t, dir, "a.go", "package a\n\nfunc A() int { return 2 }\n")
 	gitOut(t, dir, "commit", "-qam", "feat: src")
-	source := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	source := gittest.Head(t.Context(), t, dir)
 	gitOut(t, dir, "checkout", "-q", "main")
 	writeAppFile(t, dir, "a.go", "package a\n\nfunc A() int { return 3 }\n")
 	gitOut(t, dir, "commit", "-qam", "feat: main")
 	expectGitFailure(t, dir, "cherry-pick", source)
-	head := gitOut(t, dir, "rev-parse", "HEAD")
+	head := gittest.Head(t.Context(), t, dir)
 
 	_, stderr, code := runApp(t, "-C", dir, "commit", "--only", "-m", "fix: a", "a.go")
 
 	qt.Assert(t, qt.Equals(code, exitcode.InvalidUsage))
 	qt.Assert(t, qt.StringContains(stderr, "cannot do a partial commit during a cherry-pick"))
-	qt.Assert(t, qt.Equals(gitOut(t, dir, "rev-parse", "HEAD"), head))
+	qt.Assert(t, qt.Equals(gittest.Head(t.Context(), t, dir), head))
 }
 
 func expectGitFailure(t *testing.T, dir string, args ...string) {
@@ -557,7 +557,7 @@ func expectGitFailure(t *testing.T, dir string, args ...string) {
 func TestRun_FixupAndSquashGenerateAutosquashMessages(t *testing.T) {
 	t.Parallel()
 	dir := tempRepo(t)
-	target := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	target := gittest.Head(t.Context(), t, dir)
 
 	for i, tc := range []struct{ flag, wantPrefix string }{
 		{"--fixup", "fixup! "},
@@ -573,7 +573,7 @@ func TestRun_FixupAndSquashGenerateAutosquashMessages(t *testing.T) {
 func TestRun_FixupAmendAndRewordPrefixes(t *testing.T) {
 	t.Parallel()
 	dir := tempRepo(t)
-	target := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	target := gittest.Head(t.Context(), t, dir)
 
 	for i, tc := range []struct {
 		flag, wantPrefix string
@@ -604,7 +604,7 @@ func TestRun_FixupAmendAndRewordPrefixes(t *testing.T) {
 func TestRun_FixupWithMessageAppendsRatherThanConflicts(t *testing.T) {
 	t.Parallel()
 	dir := tempRepo(t)
-	target := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	target := gittest.Head(t.Context(), t, dir)
 
 	writeAppFile(t, dir, "a.go", "package a\n\n// A returns one.\nfunc A() int {\n\treturn 111\n}\n\nfunc B() int {\n\treturn 2\n}\n")
 	_, _, code := runApp(t, "-C", dir, "commit", "--fixup="+target, "-m", "UNIQUE_BODY_MARKER", "a.go:A")
@@ -854,13 +854,13 @@ func TestRun_AmendWithNoTargetsReusesHead(t *testing.T) {
 func TestRun_AllowEmptyWithNoTargets(t *testing.T) {
 	t.Parallel()
 	dir := tempRepo(t)
-	before := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	before := gittest.Head(t.Context(), t, dir)
 
 	_, stderr, code := runApp(t, "-C", dir, "commit", "--allow-empty", "-m", "chore: ping")
 
 	qt.Assert(t, qt.Equals(code, exitcode.Success))
 	qt.Assert(t, qt.Equals(stderr, ""))
-	after := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	after := gittest.Head(t.Context(), t, dir)
 	qt.Assert(t, qt.Not(qt.Equals(after, before)))
 	qt.Assert(t, qt.Equals(gitOut(t, dir, "log", "-1", "--format=%s"), "chore: ping\n"))
 }
@@ -868,7 +868,7 @@ func TestRun_AllowEmptyWithNoTargets(t *testing.T) {
 func TestRun_FixupAndSquashWithNoTargetsUseIndex(t *testing.T) {
 	t.Parallel()
 	dir := tempRepo(t)
-	target := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	target := gittest.Head(t.Context(), t, dir)
 
 	writeAppFile(t, dir, "a.go", "package a\n\nfunc A() int { return 2 }\n")
 	gitOut(t, dir, "add", "--", "a.go")

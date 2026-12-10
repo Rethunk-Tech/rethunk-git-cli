@@ -357,7 +357,7 @@ func TestRun_ContextFailsWhenRevListCannotCountUpstream(t *testing.T) {
 func TestRun_ContextDetachedHeadEmitsHashRecord(t *testing.T) {
 	t.Parallel()
 	dir := tempRepo(t)
-	sha := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	sha := gittest.Head(t.Context(), t, dir)
 	gitOut(t, dir, "checkout", "-q", "--detach", "HEAD")
 
 	stdout, _, code := runApp(t, "-C", dir, "context")
@@ -376,7 +376,7 @@ func TestRun_ContextDetachedHeadEmitsHashRecord(t *testing.T) {
 func TestRun_ContextSequencerRecordSortsAfterBranch(t *testing.T) {
 	t.Parallel()
 	dir := tempRepo(t)
-	sha := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	sha := gittest.Head(t.Context(), t, dir)
 	if err := os.WriteFile(filepath.Join(dir, ".git", "MERGE_HEAD"), []byte(sha+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -522,7 +522,7 @@ func TestRun_ContextReportsStagedAndUnstagedSeparately(t *testing.T) {
 func TestRun_ContextBriefDetachedHeadKeepsHash(t *testing.T) {
 	t.Parallel()
 	dir := tempRepo(t)
-	sha := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	sha := gittest.Head(t.Context(), t, dir)
 	gitOut(t, dir, "checkout", "-q", "--detach", "HEAD")
 	writeAppFile(t, dir, "new.txt", "untracked content\n")
 

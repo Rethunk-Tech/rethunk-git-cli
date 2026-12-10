@@ -155,6 +155,12 @@ func Git(ctx context.Context, t testing.TB, dir string, args ...string) string {
 	return string(out)
 }
 
+// Head is the trimmed SHA at dir's HEAD.
+func Head(ctx context.Context, t testing.TB, dir string) string {
+	t.Helper()
+	return strings.TrimSpace(Git(ctx, t, dir, "rev-parse", "HEAD"))
+}
+
 // withFixtureTemplate returns args with --template=<fixtureTemplate> inserted
 // directly after "init". A caller that set its own --template keeps it: the
 // template under test is then the point of that call.

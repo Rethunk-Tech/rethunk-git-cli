@@ -47,7 +47,7 @@ func TestShow_PrintsExtentVerbatim(t *testing.T) {
 func TestShow_SourceRevisionReadsThatBlob(t *testing.T) {
 	t.Parallel()
 	dir := tempRepo(t)
-	head := strings.TrimSpace(gittest.Git(t.Context(), t, dir, "rev-parse", "HEAD"))
+	head := gittest.Head(t.Context(), t, dir)
 
 	writeAppFile(t, dir, "a.go", "package a\n\n// A returns two.\nfunc A() int {\n\treturn 2\n}\n\nfunc B() int {\n\treturn 2\n}\n")
 	gittest.Commit(t.Context(), t, dir, "feat: A returns two")

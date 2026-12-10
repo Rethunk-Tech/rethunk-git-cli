@@ -32,7 +32,7 @@ func TestRunCommit_PorcelainEmitsCommitSHA(t *testing.T) {
 		t.Fatalf("porcelain commit = %v; stdout: %s; stderr: %s", code, stdout.String(), stderr.String())
 	}
 
-	sha := strings.TrimSpace(gittest.Git(t.Context(), t, dir, "rev-parse", "HEAD"))
+	sha := gittest.Head(t.Context(), t, dir)
 	lines := strings.Split(strings.TrimRight(stdout.String(), "\n"), "\n")
 	if len(lines) != 2 {
 		t.Fatalf("porcelain output = %q; want SHA plus one target row", stdout.String())

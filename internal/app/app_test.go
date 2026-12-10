@@ -381,7 +381,7 @@ func TestRun_CommitStagesOneSymbol(t *testing.T) {
 func TestRun_CommitDryRunAndPorcelain(t *testing.T) {
 	t.Parallel()
 	dir := tempRepo(t)
-	before := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	before := gittest.Head(t.Context(), t, dir)
 	writeAppFile(t, dir, "a.go", "package a\n\n// A returns one.\nfunc A() int {\n\treturn 111\n}\n\nfunc B() int {\n\treturn 2\n}\n")
 
 	plain, _, code := runApp(t, "-C", dir, "commit", "--dry-run", "-m", "fix(a): bump", "a.go:A")
@@ -397,7 +397,7 @@ func TestRun_CommitDryRunAndPorcelain(t *testing.T) {
 	}
 
 	// Neither wrote anything: HEAD is where it was.
-	qt.Assert(t, qt.Equals(strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")), before))
+	qt.Assert(t, qt.Equals(gittest.Head(t.Context(), t, dir), before))
 }
 
 // TestRun_CommitQuietSuppressesStdoutOnly separates output from
@@ -1504,7 +1504,7 @@ func TestRun_HelpIsPlainText(t *testing.T) {
 func TestRun_CommitStageOnlyStagesASymbolWithoutCommitting(t *testing.T) {
 	t.Parallel()
 	dir := tempRepo(t)
-	before := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	before := gittest.Head(t.Context(), t, dir)
 	writeAppFile(t, dir, "a.go", "package a\n\n// A returns one.\nfunc A() int {\n\treturn 111\n}\n\nfunc B() int {\n\treturn 222\n}\n")
 
 	stdout, _, code := runApp(t, "-C", dir, "commit", "--stage-only", "a.go:A")
@@ -1512,7 +1512,7 @@ func TestRun_CommitStageOnlyStagesASymbolWithoutCommitting(t *testing.T) {
 	qt.Assert(t, qt.StringContains(stdout, "staged, not committed"))
 	qt.Assert(t, qt.StringContains(stdout, "a.go"))
 
-	qt.Assert(t, qt.Equals(strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")), before))
+	qt.Assert(t, qt.Equals(gittest.Head(t.Context(), t, dir), before))
 	staged := gitOut(t, dir, "show", ":a.go")
 	qt.Assert(t, qt.StringContains(staged, "return 111"))
 	qt.Assert(t, qt.Not(qt.StringContains(staged, "return 222")))
