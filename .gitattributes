@@ -1,0 +1,2 @@
+# Unreleased entries from parallel branches are independent lines: keep both sides.
+CHANGELOG.md merge=union
