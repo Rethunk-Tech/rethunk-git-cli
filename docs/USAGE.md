@@ -357,7 +357,7 @@ with no output.
 that, to the combined listing.
 
 No file argument: usage on stderr, 129. Unreadable: 128. Unsupported
-language: 9.
+language: 9. Binary: 10.
 
 When `core.ignorecase` is true, extension lookup is case-insensitive for
 `symbols`, `find`, `commit`, `diff`, `show`, `blame`, `log`, and `languages`; the path is

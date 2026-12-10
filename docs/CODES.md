@@ -16,7 +16,7 @@ Authoritative exit codes and machine-readable output. Flags:
 | 6 | Normalized LSP ↔ tree-sitter extent mismatch (`commit` only) |
 | 7 | Gitignored and untracked |
 | 9 | Unsupported language for a symbol anchor |
-| 10 | Symbol anchor refused on a special path (`commit`, `symbols`, `show`, `blame`, `log`) |
+| 10 | Symbol anchor refused on a special path (`commit`, `symbols`, `show`, `blame`, `log`); `symbols` on a binary file |
 | 11 | All named targets resolve but have no uncommitted changes |
 | 12 | Symbol anchor on JSON/JSONC/JSON5/YAML/TOML (`commit` only) |
 | 13 | `land --branch` (without `--push`) could not fast-forward: the checkout's own uncommitted edits touch files the branch changes. Retry later |
