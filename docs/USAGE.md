@@ -239,17 +239,6 @@ Neither path, date, nor `--follow`: 129.
 
 ## Context
 
-```text
-B<TAB>main<TAB>origin/main<TAB>0<TAB>2
-S<TAB>merge
-W<TAB>stash
-F<TAB>auth.go<TAB>ValidateToken<TAB>MOD<TAB>12<TAB>3
-F<TAB>config.ini<TAB><TAB>UNTRACKED<TAB>4<TAB>0
-T<TAB>auth.go<TAB>both
-T<TAB>config.ini<TAB>untracked
-C<TAB>a1b2c3d4e5f6<TAB>fix(auth): reject expired tokens
-```
-
 One-call orientation. It never dials a language server, so it emits no
 `W ts-only` record and no extent-disagreement warnings (`rgit commit` still
 cross-checks); it costs milliseconds on a dirty tree
