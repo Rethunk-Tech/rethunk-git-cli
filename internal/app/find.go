@@ -296,71 +296,81 @@ type findHit struct {
 	rank               findRank
 }
 
+type findHitBag struct {
+	mu         sync.Mutex
+	hits       []findHit
+	exactCount int
+}
+
+func (b *findHitBag) add(fileHits []findHit, limit int) {
+	if len(fileHits) == 0 {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.hits = append(b.hits, fileHits...)
+	for _, h := range fileHits {
+		if h.rank == findRankExact {
+			b.exactCount++
+		}
+	}
+	// Only the best limit hits are ever printed, so the rest are
+	// dropped as the walk goes rather than held to the end.
+	if limit >= 0 && len(b.hits) >= max(2*limit, 1024) {
+		b.hits = trimFindHits(b.hits, limit)
+	}
+}
+
+func (b *findHitBag) exactFilled(limit int) bool {
+	if limit < 0 {
+		return false
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.exactCount >= limit
+}
+
 func collectFindHits(ctx context.Context, root string, repo *gitx.Repo, ignoreCase bool, files []string, query string, limit int) []findHit {
 	n := max(1, runtime.GOMAXPROCS(0))
 	jobs := make(chan string)
-	var mu sync.Mutex
-	hits := make([]findHit, 0, 64)
-	var exactCount int
+	bag := findHitBag{hits: make([]findHit, 0, 64)}
 	var inFlight sync.WaitGroup
 	var wg sync.WaitGroup
 	for range n {
 		wg.Go(func() {
 			for path := range jobs {
-				fileHits := findHitsInFile(ctx, root, repo, ignoreCase, path, query)
-				mu.Lock()
-				if len(fileHits) > 0 {
-					hits = append(hits, fileHits...)
-					for _, h := range fileHits {
-						if h.rank == findRankExact {
-							exactCount++
-						}
-					}
-					// Only the best limit hits are ever printed, so the rest are
-					// dropped as the walk goes rather than held to the end.
-					if limit >= 0 && len(hits) >= max(2*limit, 1024) {
-						hits = trimFindHits(hits, limit)
-					}
-				}
-				mu.Unlock()
+				bag.add(findHitsInFile(ctx, root, repo, ignoreCase, path, query), limit)
 				inFlight.Done()
 			}
 		})
 	}
-	parsed := 0
-	send := func(paths []string) {
-		for _, path := range paths {
-			if parsed >= findParseCap {
-				return
-			}
-			if limit >= 0 {
-				mu.Lock()
-				enough := exactCount >= limit
-				mu.Unlock()
-				if enough {
-					return
-				}
-			}
-			if !findHasGrammar(ctx, root, repo, path, ignoreCase) {
-				continue
-			}
-			inFlight.Add(1)
-			select {
-			case <-ctx.Done():
-				inFlight.Done()
-				return
-			case jobs <- path:
-				parsed++
-			}
-		}
-	}
 	prefer, rest := partitionFindPaths(files, query)
-	send(prefer)
+	parsed := sendFindPaths(ctx, root, repo, ignoreCase, prefer, jobs, &inFlight, &bag, limit, 0)
 	inFlight.Wait()
-	send(rest)
+	sendFindPaths(ctx, root, repo, ignoreCase, rest, jobs, &inFlight, &bag, limit, parsed)
 	close(jobs)
 	wg.Wait()
-	return hits
+	return bag.hits
+}
+
+func sendFindPaths(ctx context.Context, root string, repo *gitx.Repo, ignoreCase bool, paths []string, jobs chan<- string, inFlight *sync.WaitGroup, bag *findHitBag, limit, parsed int) int {
+	for _, path := range paths {
+		if parsed >= findParseCap || bag.exactFilled(limit) {
+			return parsed
+		}
+		if !findHasGrammar(ctx, root, repo, path, ignoreCase) {
+			continue
+		}
+		inFlight.Add(1)
+		select {
+		case <-ctx.Done():
+			inFlight.Done()
+			return parsed
+		case jobs <- path:
+			parsed++
+		}
+	}
+	return parsed
 }
 
 // partitionFindPaths puts files whose basename or stem ranks against query
