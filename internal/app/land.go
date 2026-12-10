@@ -850,7 +850,7 @@ func installPushedRepos(ctx context.Context, results []landResult, d landDeps) b
 		if res.Kind != landPushed {
 			continue
 		}
-		if head := headSHA(res.Repo, d); d.sha == "" && head != res.SHA {
+		if head := headSHA(res.Repo, d); head != res.SHA {
 			fmt.Fprintf(d.info(), "%s: skipped install (HEAD %s is not the pushed %s)\n", res.Repo, head, res.SHA)
 			failed = true
 			continue

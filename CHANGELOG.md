@@ -29,6 +29,8 @@ Notable changes to `rgit`. The format follows
 - Cancelling an LSP handshake no longer stops or unlinks the shared daemon.
 - `rgit land` no longer mistakes a git stderr warning (an unreadable excludes file) for dirty or untracked files.
 - `rgit land --branch` exits 3 with the reason when the gate cannot run, and 128 (not 2) when the rebase fails without a conflict.
+- `rgit land --sha --install` installs only when HEAD is the pushed commit.
+- `rgit land` holds the commit lock while it catches the default branch up to its remote.
 - `rgit land` no longer lists gates gate cancelled or interrupted after a fail-fast as failed.
 - `rgit land` reports a red gate whose log cannot be written with the gate output instead of a log path that does not exist.
 - Test fixtures refuse a git template directory owned by another uid before `git init --template`.

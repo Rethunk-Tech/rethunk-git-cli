@@ -2657,6 +2657,20 @@ func TestLandShaSkips(t *testing.T) {
 	}
 }
 
+func TestInstallSkipsWhenHeadIsNotPushedSha(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	pushed := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	gittest.Write(t, dir, "two.txt", "2\n")
+	gittest.Commit(t.Context(), t, dir, "unpushed")
+	d, stdout, _ := landDepsOut(t)
+	d.sha = pushed
+	failed := installPushedRepos(t.Context(), []landResult{{Repo: dir, Kind: landPushed, SHA: pushed}}, d)
+	if !failed || !strings.Contains(stdout.String(), "skipped install (HEAD ") {
+		t.Errorf("failed=%v stdout=%q", failed, stdout.String())
+	}
+}
+
 func TestHasPrePushHook(t *testing.T) {
 	dir, _ := gittest.New(t.Context(), t)
 	if hasPrePushHook(t.Context(), dir) {
