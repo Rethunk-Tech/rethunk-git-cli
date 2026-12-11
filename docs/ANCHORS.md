@@ -22,6 +22,11 @@ func B() {}                <- B's
 A hunk owned by no symbol is `(unanchorable)` in `rgit diff`; name the
 path. Overlapping or nested anchors in one file merge before staging.
 
+A symbol that changed position among its siblings owns both hunks of the
+move: `commit` removes it from its `HEAD` position and inserts it at its
+worktree one, members included. When siblings swap, the one with fewer lines
+is the one that moved; the others stay unchanged targets.
+
 A symbol whose new text names top-level declarations the same file adds
 stages those too, and any new declarations they name — same file, only
 declarations `HEAD` lacks. A sibling already in `HEAD` stays excluded.

@@ -86,6 +86,22 @@ type editOp struct {
 	// double-count bytes that extent already claimed.
 	leadGap  []byte
 	trailGap []byte
+
+	// moved marks an editInsert whose symbol HEAD has elsewhere in the file:
+	// [vacStart,vacEnd) is the HEAD extent the move vacates.
+	moved            bool
+	vacStart, vacEnd uint
+}
+
+// withVacated adds, for every moved symbol, the deletion of the extent it left.
+func withVacated(ops []editOp) []editOp {
+	out := slices.Clip(ops)
+	for _, op := range ops {
+		if op.moved {
+			out = append(out, editOp{kind: editDelete, start: op.vacStart, end: op.vacEnd})
+		}
+	}
+	return out
 }
 
 // applyEdits synthesizes the final blob for one file: head with every op
@@ -96,7 +112,7 @@ type editOp struct {
 // strictly by descending start -- can apply the whole batch without one
 // edit's offset invalidating another's.
 func applyEdits(head []byte, ops []editOp) []byte {
-	sorted := mergeInsertTies(coalesceOverlaps(ops))
+	sorted := mergeInsertTies(coalesceOverlaps(withVacated(ops)))
 	slices.SortStableFunc(sorted, func(a, b editOp) int { return cmp.Compare(b.start, a.start) })
 
 	// The blob so far is pre followed by tail. Descending order means an op

@@ -106,6 +106,9 @@ type filePlan struct {
 	workOrder      []string // qualified anchor names in worktree declaration order
 	ops            []editOp
 
+	moves     map[string]diff.Move
+	movesRead bool
+
 	// headFile and workFile are the two sources parsed once and held open;
 	// every anchor in this file resolves against them rather than re-parsing.
 	// Either is nil when that side has no such file. close() releases both.
@@ -1458,6 +1461,10 @@ func opLineCounts(fp *filePlan, op editOp) (added, deleted int) {
 		deleted += diff.SeparatorLines(fp.headSrc, op.start, op.end)
 	case editInsert:
 		added += insertSeparatorLines(fp.headSrc, op)
+		if op.moved {
+			_, vacated := diff.LineCounts(fp.headSrc[op.vacStart:op.vacEnd], nil)
+			deleted += vacated + diff.SeparatorLines(fp.headSrc, op.vacStart, op.vacEnd)
+		}
 	case editReplace:
 	}
 	return added, deleted

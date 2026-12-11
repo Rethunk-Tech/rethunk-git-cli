@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/diff"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/exitcode"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/lsp"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve"
@@ -82,18 +83,8 @@ func (fp *filePlan) classify(anchor string) (op editOp, unchanged bool, err erro
 				Detail: "the count of " + bare + " differs between HEAD and the worktree, so the ordinal moved; commit the whole file",
 			}
 		}
-		workBytes := fp.workSrc[workRes.Extent.Start:workRes.Extent.End]
-		headBytes := fp.headSrc[headRes.Extent.Start:headRes.Extent.End]
 		fp.deferCrossCheck(workRes)
-		op = editOp{
-			kind:   editReplace,
-			start:  headRes.Extent.Start,
-			end:    headRes.Extent.End,
-			text:   append([]byte(nil), workBytes...),
-			wstart: workRes.Extent.Start,
-			wend:   workRes.Extent.End,
-		}
-		return op, bytes.Equal(workBytes, headBytes), nil
+		return fp.classifyPresent(workRes, headRes)
 
 	case workRes != nil && headRes == nil:
 		workRes, isNestedMember, escErr := fp.escalateToContainer(workRes)
@@ -165,6 +156,88 @@ func (fp *filePlan) classify(anchor string) (op editOp, unchanged bool, err erro
 		}
 		return editOp{}, false, &resolve.ResolveError{Code: exitcode.AnchorUnresolvable, Anchor: anchor}
 	}
+}
+
+// movedSymbols is diff.Moves for this file, read once.
+func (fp *filePlan) movedSymbols() (map[string]diff.Move, error) {
+	if !fp.movesRead {
+		moves, err := diff.Moves(fp.lang, fp.headSrc, fp.workSrc, fp.headFile, fp.workFile)
+		if err != nil {
+			return nil, err
+		}
+		fp.moves, fp.movesRead = moves, true
+	}
+	return fp.moves, nil
+}
+
+// classifyPresent is classify for a symbol both sides have: a replace of its
+// HEAD extent, unless it moved.
+func (fp *filePlan) classifyPresent(workRes, headRes *resolve.Resolution) (op editOp, unchanged bool, err error) {
+	if op, moved, err := fp.classifyMoved(workRes, headRes); moved || err != nil {
+		return op, false, err
+	}
+	workBytes := fp.workSrc[workRes.Extent.Start:workRes.Extent.End]
+	headBytes := fp.headSrc[headRes.Extent.Start:headRes.Extent.End]
+	op = editOp{
+		kind:   editReplace,
+		start:  headRes.Extent.Start,
+		end:    headRes.Extent.End,
+		text:   append([]byte(nil), workBytes...),
+		wstart: workRes.Extent.Start,
+		wend:   workRes.Extent.End,
+	}
+	return op, bytes.Equal(workBytes, headBytes), nil
+}
+
+// classifyMoved stages a symbol that changed position among its siblings as
+// an insertion at its worktree position that also vacates its HEAD extent. An
+// in-place replace would commit its new text where HEAD has it and leave the
+// move itself to no anchor.
+func (fp *filePlan) classifyMoved(workRes, headRes *resolve.Resolution) (op editOp, moved bool, err error) {
+	moves, err := fp.movedSymbols()
+	if err != nil {
+		return editOp{}, false, err
+	}
+	mv, ok := moves[workRes.Anchor]
+	if !ok {
+		return editOp{}, false, nil
+	}
+	pos, ok := fp.movedTo(mv)
+	if !ok {
+		return editOp{}, false, nil
+	}
+	return editOp{
+		kind:     editInsert,
+		start:    pos,
+		seq:      int(workRes.Extent.Start),
+		text:     insertionText(fp.workSrc, workRes.Extent),
+		leadGap:  leadingGap(fp.workSrc, lineStart(fp.workSrc, workRes.Extent.Start)),
+		trailGap: trailingGap(fp.workSrc, workRes.Extent.End),
+		wstart:   workRes.Extent.Start,
+		wend:     workRes.Extent.End,
+		nl:       newlineOf(fp.workSrc),
+		member:   mv.Parent != "" && fp.lang.MembersSitFlush(),
+		moved:    true,
+		vacStart: lineStart(fp.headSrc, headRes.Extent.Start),
+		vacEnd:   headRes.Extent.End,
+	}, true, nil
+}
+
+// movedTo is the HEAD offset a moved symbol is spliced in at: after the
+// sibling that precedes it in the worktree, else ahead of the one that
+// follows. Both kept their order, so HEAD has them on the same sides.
+func (fp *filePlan) movedTo(mv diff.Move) (pos uint, ok bool) {
+	if mv.Prev != "" {
+		if sib, err := fp.headFile.Resolve(mv.Prev); err == nil {
+			return sib.Extent.End, true
+		}
+	}
+	if mv.Next != "" {
+		if sib, err := fp.headFile.Resolve(mv.Next); err == nil {
+			return lineStartOf(fp.headSrc, sib.Extent.Start), true
+		}
+	}
+	return 0, false
 }
 
 // sharedExtentNames lists the other declarations whose extent is res's own: a

@@ -22,6 +22,8 @@ import (
 type region struct {
 	name string
 	ext  resolve.Extent
+	// narrowed marks one declarator of a statement that declares several.
+	narrowed bool
 }
 
 // declResolver is the subset of *resolve.File that resolveRegions needs --
@@ -99,6 +101,7 @@ func resolveRegions(lang resolve.Language, src []byte, f declResolver) ([]region
 		for i, r := range regions {
 			if shared[r.ext] > 1 {
 				regions[i].ext = narrowMultiDeclarator(src, r.ext)
+				regions[i].narrowed = true
 			}
 		}
 	}
@@ -431,6 +434,175 @@ func wholeLines(src []byte, h resolve.Extent) resolve.Extent {
 	return resolve.Extent{Start: start, End: end}
 }
 
+// Move says where a declaration that changed position among its siblings now
+// sits: between Prev and Next, the nearest siblings that kept their order (""
+// when there is none on that side), inside Parent ("" at top level).
+type Move struct {
+	Prev, Next, Parent string
+}
+
+// Moves names the declarations that changed position among their siblings
+// between the two sides. `rgit commit` stages one as a deletion at its old
+// extent plus an insertion at its new position, and `rgit diff` gives it both
+// hunks; they share this so the two agree on which symbol moved.
+func Moves(lang resolve.Language, oldSrc, newSrc []byte, oldFile, newFile declResolver) (map[string]Move, error) {
+	oldRegions, err := resolveRegions(lang, oldSrc, oldFile)
+	if err != nil {
+		return nil, err
+	}
+	newRegions, err := resolveRegions(lang, newSrc, newFile)
+	if err != nil {
+		return nil, err
+	}
+	return movedRegions(oldFile, newFile, oldRegions, newRegions, newSrc), nil
+}
+
+// movedRegions compares the order of each container's direct children (and of
+// the top level) on the two sides. Reordering leaves a choice of which
+// siblings count as moved: the ones kept in place are the heaviest set, by
+// lines, that is in the same order on both sides, so the shortest text moves,
+// which is also the hunk git's own diff shows.
+func movedRegions(oldFile, newFile declResolver, oldRegions, newRegions []region, newSrc []byte) map[string]Move {
+	// Error recovery reorders and drops declarations after a syntax error.
+	if oldFile.ParseErrorLine() > 0 || newFile.ParseErrorLine() > 0 {
+		return nil
+	}
+	oldOrder, oldParent := regionParents(oldRegions)
+	newOrder, newParent := regionParents(newRegions)
+
+	oldRank := make(map[string]int, len(oldOrder))
+	for i, r := range oldOrder {
+		oldRank[r.name] = i
+	}
+	groups := map[string][]region{}
+	var parents []string
+	for _, r := range newOrder {
+		parent, inNew := newParent[r.name]
+		if was, inOld := oldParent[r.name]; !inNew || !inOld || was != parent {
+			continue
+		}
+		if _, seen := groups[parent]; !seen {
+			parents = append(parents, parent)
+		}
+		groups[parent] = append(groups[parent], r)
+	}
+
+	var moves map[string]Move
+	for _, parent := range parents {
+		group := groups[parent]
+		ranks := make([]int, len(group))
+		weights := make([]int, len(group))
+		for i, r := range group {
+			ranks[i] = oldRank[r.name]
+			weights[i] = max(countLines(newSrc[r.ext.Start:r.ext.End]), 1)
+		}
+		if slices.IsSorted(ranks) {
+			continue
+		}
+		kept := heaviestIncreasing(ranks, weights)
+		prev := ""
+		for i, r := range group {
+			if kept[i] {
+				prev = r.name
+				continue
+			}
+			next := ""
+			for j := i + 1; j < len(group); j++ {
+				if kept[j] {
+					next = group[j].name
+					break
+				}
+			}
+			if moves == nil {
+				moves = map[string]Move{}
+			}
+			moves[r.name] = Move{Prev: prev, Next: next, Parent: parent}
+		}
+	}
+	return moves
+}
+
+// markWithin marks every region inside ext, ext's own included.
+func markWithin(seen map[string]bool, regions []region, ext resolve.Extent) {
+	for _, r := range regions {
+		if containsExtent(ext, r.ext) {
+			seen[r.name] = true
+		}
+	}
+}
+
+// regionParents returns the real declarations in source order and each one's
+// innermost enclosing declaration ("" at top level). A name that is not one
+// whole declaration of its own (declared twice, or one declarator of several)
+// has no entry: its position says nothing about a move.
+func regionParents(regions []region) ([]region, map[string]string) {
+	ordered := make([]region, 0, len(regions))
+	count := make(map[string]int, len(regions))
+	for _, r := range regions {
+		if strings.HasPrefix(r.name, "@") {
+			continue
+		}
+		count[r.name]++
+		ordered = append(ordered, r)
+	}
+	slices.SortStableFunc(ordered, func(a, b region) int {
+		return cmp.Or(cmp.Compare(a.ext.Start, b.ext.Start), cmp.Compare(b.ext.End, a.ext.End))
+	})
+
+	parent := make(map[string]string, len(ordered))
+	var open []region
+	for _, r := range ordered {
+		for len(open) > 0 && (open[len(open)-1].ext == r.ext || !containsExtent(open[len(open)-1].ext, r.ext)) {
+			open = open[:len(open)-1]
+		}
+		if count[r.name] == 1 && !r.narrowed {
+			parent[r.name] = ""
+			if len(open) > 0 {
+				parent[r.name] = open[len(open)-1].name
+			}
+		}
+		open = append(open, r)
+	}
+	return ordered, parent
+}
+
+// heaviestIncreasing marks the elements of the heaviest strictly increasing
+// subsequence of ranks, which are distinct. A prefix-maximum tree over the
+// ranks keeps it O(n log n): generated files reorder thousands of siblings.
+func heaviestIncreasing(ranks, weights []int) []bool {
+	n := len(ranks)
+	sorted := slices.Sorted(slices.Values(ranks))
+	type best struct{ weight, at int } // at is 1 + the element index; 0 is none
+	tree := make([]best, n+1)
+	total := make([]int, n)
+	before := make([]int, n)
+	end := 0
+	for i, rank := range ranks {
+		pos, _ := slices.BinarySearch(sorted, rank)
+		var b best
+		for p := pos; p > 0; p -= p & -p {
+			if tree[p].weight > b.weight {
+				b = tree[p]
+			}
+		}
+		total[i] = b.weight + weights[i]
+		before[i] = b.at - 1
+		for p := pos + 1; p <= n; p += p & -p {
+			if total[i] > tree[p].weight {
+				tree[p] = best{total[i], i + 1}
+			}
+		}
+		if total[i] > total[end] {
+			end = i
+		}
+	}
+	kept := make([]bool, n)
+	for i := end; i >= 0; i = before[i] {
+		kept[i] = true
+	}
+	return kept
+}
+
 // indexRegions maps each region's name to its extent for O(1) lookup.
 func indexRegions(regions []region) map[string]resolve.Extent {
 	out := make(map[string]resolve.Extent, len(regions))
@@ -479,6 +651,7 @@ func attributeSymbolsOpen(lang resolve.Language, oldSrc, newSrc []byte, oldFile,
 	// Error recovery can swallow the declarations after a syntax error, so a
 	// name missing from a new side that does not parse is not a deletion.
 	newUnparsed := newFile.ParseErrorLine() > 0
+	moves := movedRegions(oldFile, newFile, oldRegions, newRegions, newSrc)
 
 	handle := func(name string) {
 		if seen[name] {
@@ -488,7 +661,18 @@ func attributeSymbolsOpen(lang resolve.Language, oldSrc, newSrc []byte, oldFile,
 
 		oldExt, inOld := oldByName[name]
 		newExt, inNew := newByName[name]
+		_, moved := moves[name]
 		switch {
+		case inOld && inNew && moved:
+			// The whole extent leaves one place and arrives at another, its
+			// members with it, so they get no rows of their own.
+			deleted := countLines(oldSrc[oldExt.Start:oldExt.End]) + regionSeparator(name, oldSrc, oldExt)
+			added := countLines(newSrc[newExt.Start:newExt.End]) + insertedSeparator(name, newSrc, newExt)
+			accAdded += added
+			accDeleted += deleted
+			rows = append(rows, Row{Symbol: name, Status: StatusMod, Added: strconv.Itoa(added), Deleted: strconv.Itoa(deleted), pos: newExt.Start})
+			markWithin(seen, oldRegions, oldExt)
+			markWithin(seen, newRegions, newExt)
 		case inOld && inNew:
 			oldText := oldTree.exclusiveText(oldSrc, name, oldExt)
 			newText := newTree.exclusiveText(newSrc, name, newExt)
