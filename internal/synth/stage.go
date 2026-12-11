@@ -341,26 +341,13 @@ func (p *Plan) planPathspec(ctx context.Context, repo *gitx.Repo, root string, t
 	// change down this way, and the two are supposed to agree.
 	files, warnings := pathspecFileCounts(ctx, repo, root, gitSpec, literal)
 	p.CountingWarnings = append(p.CountingWarnings, warnings...)
-	plain := !strings.HasPrefix(t.Pathspec, ":") && (gitSpec != t.Pathspec || !strings.ContainsAny(t.Pathspec, "*?[\\"))
-	if len(files) == 0 && len(warnings) == 0 && !plain {
-		// A glob or magic pathspec whose every match is an ordinary cached
-		// entry (tag H: not skip-worktree, assume-unchanged or unmerged) has
-		// nothing to stage. No match at all stays git add's error to raise.
-		tagged, err := repo.LsFilesTracked(ctx, "-v", "--", gitSpec)
-		if err != nil {
+	switch quiet := len(files) == 0 && len(warnings) == 0; {
+	case !quiet:
+	case isPatternSpec(t.Pathspec, gitSpec):
+		if done, err := p.skipUnchangedPattern(ctx, repo, t, gitSpec); done || err != nil {
 			return err
 		}
-		ordinary := len(tagged) > 0
-		for _, entry := range tagged {
-			ordinary = ordinary && strings.HasPrefix(entry, "H ")
-		}
-		if ordinary {
-			p.trackedSpecs = p.trackedSpecs[:len(p.trackedSpecs)-1]
-			p.Results = append(p.Results, TargetResult{Target: t, Outcome: Unchanged, Path: t.Pathspec})
-			return nil
-		}
-	}
-	if len(files) == 0 && len(warnings) == 0 && plain {
+	default:
 		// Skip-worktree and assume-unchanged entries hide edits from the counts; git add answers for them.
 		skip, assume, _, berr := repo.IndexWorktreeBits(ctx, t.Pathspec)
 		if berr != nil {
@@ -411,6 +398,32 @@ func (p *Plan) planPathspec(ctx context.Context, repo *gitx.Repo, root string, t
 		})
 	}
 	return nil
+}
+
+// isPatternSpec reports whether spec is a magic pathspec or a glob git reads
+// as a pattern (gitSpec is spec after LiteralPathspec, which marks a glob-looking
+// name of a real path literal).
+func isPatternSpec(spec, gitSpec string) bool {
+	return strings.HasPrefix(spec, ":") || gitSpec == spec && strings.ContainsAny(spec, "*?[\\")
+}
+
+// skipUnchangedPattern records t, the glob or magic pathspec just queued as
+// gitSpec, as Unchanged when it has no diff and every tracked file it matches
+// is an ordinary cached entry (tag H: not skip-worktree, assume-unchanged or
+// unmerged). No match at all stays git add's error to raise.
+func (p *Plan) skipUnchangedPattern(ctx context.Context, repo *gitx.Repo, t Target, gitSpec string) (bool, error) {
+	tagged, err := repo.LsFilesTracked(ctx, "-v", "--", gitSpec)
+	if err != nil || len(tagged) == 0 {
+		return false, err
+	}
+	for _, entry := range tagged {
+		if !strings.HasPrefix(entry, "H ") {
+			return false, nil
+		}
+	}
+	p.trackedSpecs = p.trackedSpecs[:len(p.trackedSpecs)-1]
+	p.Results = append(p.Results, TargetResult{Target: t, Outcome: Unchanged, Path: t.Pathspec})
+	return true, nil
 }
 
 // symbolFile returns the shared filePlan for path, opening it on first use.
