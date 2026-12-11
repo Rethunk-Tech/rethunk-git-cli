@@ -103,7 +103,7 @@ func templateIn() (string, error) {
 	if err := checkTemplateOwner(dir); err != nil {
 		return "", err
 	}
-	got, err := os.ReadFile(filepath.Join(dir, "config"))
+	got, err := os.ReadFile(filepath.Join(dir, "config")) //nolint:gosec // dir is the per-user template under os.TempDir, owner-checked above
 	if err != nil {
 		return "", err
 	}
