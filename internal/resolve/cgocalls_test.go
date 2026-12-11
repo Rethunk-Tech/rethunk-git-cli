@@ -24,12 +24,12 @@ func cgoCalls(f func()) int64 {
 // goFuncs is a Go file of documented functions whose bodies hold nearly every
 // node, so a walk of the whole tree costs far more than a walk of its
 // declarations.
-func goFuncs(funcs, stmts int) []byte {
+func goFuncs() []byte {
 	var b strings.Builder
 	b.WriteString("// Package p is a fixture.\npackage p\n\nimport \"fmt\"\n")
-	for i := range funcs {
+	for i := range cgoFuncs {
 		fmt.Fprintf(&b, "\n// F%d prints.\nfunc F%d() {\n", i, i)
-		for j := range stmts {
+		for j := range cgoStmts {
 			fmt.Fprintf(&b, "\tfmt.Println(%d, \"x\")\n", j)
 		}
 		b.WriteString("}\n")
@@ -57,8 +57,27 @@ func parseAndDeclare(t *testing.T, lang Language, src []byte) int64 {
 	return calls
 }
 
+func TestParse_AllocatesWithoutGoTrampolines(t *testing.T) {
+	lang, src := goLang(t), goFuncs()
+	var calls int64
+	// The second run is the measurement: the first also grows a fresh parser.
+	for range 2 {
+		calls = cgoCalls(func() {
+			tree, err := parseSource(lang, src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tree.Close()
+		})
+	}
+	t.Logf("%d cgo calls", calls)
+	if calls > 100 {
+		t.Fatalf("a parse made %d cgo calls, want a handful: tree-sitter's allocator is calling back into Go", calls)
+	}
+}
+
 func TestOpen_SiblingIndexCostFollowsDeclarations(t *testing.T) {
-	lang, src := goLang(t), goFuncs(cgoFuncs, cgoStmts)
+	lang, src := goLang(t), goFuncs()
 	base := parseAndDeclare(t, lang, src)
 	calls := cgoCalls(func() {
 		f, err := Open(lang, src)
@@ -74,7 +93,7 @@ func TestOpen_SiblingIndexCostFollowsDeclarations(t *testing.T) {
 }
 
 func TestResolve_PseudoAnchorsReuseSiblingIndex(t *testing.T) {
-	lang, src := goLang(t), goFuncs(cgoFuncs, cgoStmts)
+	lang, src := goLang(t), goFuncs()
 	f, err := Open(lang, src)
 	if err != nil {
 		t.Fatal(err)
@@ -94,7 +113,7 @@ func TestResolve_PseudoAnchorsReuseSiblingIndex(t *testing.T) {
 }
 
 func TestDeclExtentsWhere_RejectAllStopsAtDeclarations(t *testing.T) {
-	lang, src := goLang(t), goFuncs(cgoFuncs, cgoStmts)
+	lang, src := goLang(t), goFuncs()
 	base := parseAndDeclare(t, lang, src)
 	calls := cgoCalls(func() {
 		got, err := DeclExtentsWhere(lang, src, func(Declared) bool { return false })

@@ -62,6 +62,13 @@ func SetAllocator(
 	newRealloc func(ptr unsafe.Pointer, size uint) unsafe.Pointer,
 	newFree func(ptr unsafe.Pointer),
 ) {
+	// Local patch (see VENDORED.md): with nothing to override, tree-sitter
+	// uses libc itself instead of reaching it through a Go callback per call.
+	if newMalloc == nil && newCalloc == nil && newRealloc == nil && newFree == nil {
+		C.ts_set_allocator(nil, nil, nil, nil)
+		return
+	}
+
 	if newMalloc != nil {
 		malloc_fn.Store(func(size C.size_t) unsafe.Pointer {
 			return newMalloc(uint(size))
