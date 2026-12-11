@@ -1134,10 +1134,15 @@ type CommitOptions struct {
 	StdinMessage []byte
 	ReuseMessage string // --reuse-message=<commit>
 	Signoff      bool
-	Trailers     []string // TOKEN:VALUE, forwarded as --trailer
-	Amend        bool
-	AllowEmpty   bool
-	NoVerify     bool
+	// NoSignoff forwards --no-signoff, which wins over Signoff and commit.signoff.
+	NoSignoff bool
+	// Cleanup and AllowEmptyMessage forward --cleanup=<Cleanup> and --allow-empty-message.
+	Cleanup           string
+	AllowEmptyMessage bool
+	Trailers          []string // TOKEN:VALUE, forwarded as --trailer
+	Amend             bool
+	AllowEmpty        bool
+	NoVerify          bool
 	// NoEdit forwards --no-edit: reuse HEAD's message unchanged. rgit sets
 	// this itself when --amend is given with neither -m nor -F, since rgit
 	// never opens an editor and reusing HEAD's message is the only
@@ -1511,6 +1516,15 @@ func (opts CommitOptions) args() []string {
 	}
 	if opts.Signoff {
 		args = append(args, "--signoff")
+	}
+	if opts.NoSignoff {
+		args = append(args, "--no-signoff")
+	}
+	if opts.Cleanup != "" {
+		args = append(args, "--cleanup="+opts.Cleanup)
+	}
+	if opts.AllowEmptyMessage {
+		args = append(args, "--allow-empty-message")
 	}
 	for _, t := range opts.Trailers {
 		args = append(args, "--trailer", t)

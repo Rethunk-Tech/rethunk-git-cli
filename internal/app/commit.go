@@ -27,34 +27,38 @@ import (
 // commitFlags mirrors the `rgit commit` flag surface in docs/USAGE.md §
 // Flags.
 type commitFlags struct {
-	messages     []string
-	msgFile      string
-	signoff      bool
-	trailers     []string
-	amend        bool
-	allowEmpty   bool
-	push         bool
-	dryRun       bool
-	noVerify     bool
-	fixup        string
-	squash       string
-	reuseMessage string
-	author       string
-	date         string
-	resetAuthor  bool
-	gpgSignKey   string // "" = not given; gpgSignBare = bare --gpg-sign; else the key id
-	noGPGSign    bool
-	porcelain    bool
-	asJSON       bool
-	quiet        bool
-	verbose      bool
-	include      bool
-	only         bool
-	stageOnly    bool
-	pathspecFile string
-	pathspecNUL  bool
-	syms         []string
-	files        []string
+	messages      []string
+	msgFile       string
+	signoff       bool
+	noSignoff     bool
+	cleanup       string
+	allowEmptyMsg bool
+	noEdit        bool
+	trailers      []string
+	amend         bool
+	allowEmpty    bool
+	push          bool
+	dryRun        bool
+	noVerify      bool
+	fixup         string
+	squash        string
+	reuseMessage  string
+	author        string
+	date          string
+	resetAuthor   bool
+	gpgSignKey    string // "" = not given; gpgSignBare = bare --gpg-sign; else the key id
+	noGPGSign     bool
+	porcelain     bool
+	asJSON        bool
+	quiet         bool
+	verbose       bool
+	include       bool
+	only          bool
+	stageOnly     bool
+	pathspecFile  string
+	pathspecNUL   bool
+	syms          []string
+	files         []string
 }
 
 // expandGPGSignShorthand rewrites git's own -S spelling into the long form
@@ -402,16 +406,20 @@ func registerCommitFlags(fs *pflag.FlagSet, f *commitFlags) {
 	fs.StringArrayVarP(&f.messages, "message", "m", nil, "commit message (repeatable)")
 	fs.StringVarP(&f.msgFile, "message-file", "F", "", "read the message from a file, or - for stdin")
 	fs.BoolVarP(&f.signoff, "signoff", "s", false, "append Signed-off-by")
+	fs.BoolVar(&f.noSignoff, "no-signoff", false, "do not append Signed-off-by, overriding commit.signoff")
+	fs.StringVar(&f.cleanup, "cleanup", "", "message cleanup mode: strip, whitespace, verbatim, scissors, default")
+	fs.BoolVar(&f.allowEmptyMsg, "allow-empty-message", false, "permit a commit with an empty message")
+	fs.BoolVar(&f.noEdit, "no-edit", false, "accepted no-op: rgit never opens an editor")
 	fs.StringArrayVar(&f.trailers, "trailer", nil, "append a trailer TOKEN:VALUE (repeatable)")
 	fs.BoolVar(&f.amend, "amend", false, "amend the previous commit")
 	fs.BoolVar(&f.allowEmpty, "allow-empty", false, "permit a commit with no changes")
 	fs.BoolVar(&f.push, "push", false, "removed: run `rgit land` after committing")
 	_ = fs.MarkHidden("push")
 	fs.BoolVar(&f.dryRun, "dry-run", false, "preview only; writes and stages nothing")
-	fs.BoolVar(&f.noVerify, "no-verify", false, "skip git hooks")
+	fs.BoolVarP(&f.noVerify, "no-verify", "n", false, "skip git hooks")
 	fs.StringVar(&f.fixup, "fixup", "", "autosquash fixup for <commit> (or amend:<commit>/reword:<commit>)")
 	fs.StringVar(&f.squash, "squash", "", "autosquash squash for <commit>")
-	fs.StringVar(&f.reuseMessage, "reuse-message", "", "reuse the message and authorship from <commit>")
+	fs.StringVarP(&f.reuseMessage, "reuse-message", "C", "", "reuse the message and authorship from <commit>")
 	// git's form is --reedit-message=<commit>; any use is refused in runCommit.
 	fs.String("reedit-message", "", "unsupported; use --reuse-message")
 	fs.Lookup("reedit-message").NoOptDefVal = "true"
@@ -548,23 +556,26 @@ func (r *commitRun) acquireOnlyIndex(ctx context.Context, repo *gitx.Repo) (only
 func (r *commitRun) commitOptions(noEdit bool, only *gitx.OnlyIndex) (gitx.CommitOptions, exitcode.Code) {
 	f := r.f
 	opts := gitx.CommitOptions{
-		Messages:     f.messages,
-		Signoff:      f.signoff,
-		Trailers:     f.trailers,
-		ReuseMessage: f.reuseMessage,
-		Amend:        f.amend,
-		AllowEmpty:   f.allowEmpty,
-		NoVerify:     f.noVerify,
-		NoEdit:       noEdit,
-		Fixup:        f.fixup,
-		Squash:       f.squash,
-		Author:       f.author,
-		Date:         f.date,
-		ResetAuthor:  f.resetAuthor,
-		GPGSign:      f.gpgSignKey != "",
-		GPGSignKeyID: gpgSignKeyID(f.gpgSignKey),
-		NoGPGSign:    f.noGPGSign,
-		Only:         only,
+		Messages:          f.messages,
+		Signoff:           f.signoff,
+		NoSignoff:         f.noSignoff,
+		Cleanup:           f.cleanup,
+		AllowEmptyMessage: f.allowEmptyMsg,
+		Trailers:          f.trailers,
+		ReuseMessage:      f.reuseMessage,
+		Amend:             f.amend,
+		AllowEmpty:        f.allowEmpty,
+		NoVerify:          f.noVerify,
+		NoEdit:            noEdit,
+		Fixup:             f.fixup,
+		Squash:            f.squash,
+		Author:            f.author,
+		Date:              f.date,
+		ResetAuthor:       f.resetAuthor,
+		GPGSign:           f.gpgSignKey != "",
+		GPGSignKeyID:      gpgSignKeyID(f.gpgSignKey),
+		NoGPGSign:         f.noGPGSign,
+		Only:              only,
 	}
 	if f.msgFile == "-" {
 		data, rerr := io.ReadAll(os.Stdin)

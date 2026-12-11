@@ -107,8 +107,8 @@ const rgitSubcommands = "diff commit show blame log context languages doctor com
 // what diff.go or commit.go actually registers.
 const rgitDiffFlags = "--unstaged --staged --cached --range --porcelain --json --exit-code --quiet -p --patch --stat --name-only --name-status --pathspec-from-file --pathspec-file-nul --sym --file -h --help"
 
-const rgitCommitFlags = "-m --message -F --message-file -s --signoff --trailer --amend --allow-empty " +
-	"--dry-run --no-verify --fixup --squash --reuse-message --reedit-message --author --date --reset-author --porcelain --json -q --quiet --verbose " +
+const rgitCommitFlags = "-m --message -F --message-file -s --signoff --no-signoff --cleanup --allow-empty-message --no-edit --trailer --amend --allow-empty " +
+	"--dry-run -n --no-verify --fixup --squash -C --reuse-message --reedit-message --author --date --reset-author --porcelain --json -q --quiet --verbose " +
 	"-S --gpg-sign --no-gpg-sign -i --include -o --only --stage-only --pathspec-from-file --pathspec-file-nul --sym --file -h --help"
 
 // rgitLanguagesFlags, rgitDoctorFlags, rgitCompletionFlags, rgitShowFlags,

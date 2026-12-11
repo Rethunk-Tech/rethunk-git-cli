@@ -599,17 +599,22 @@ symbols FILE` (or `--for-commit` for `commit`). Failure (no repo, not on
 | `-m MSG`, `--message MSG` | Repeatable; values join as blank-line paragraphs. A value may span lines, as in git. |
 | `-F FILE`, `--message-file FILE` | Message from file or stdin. Exclusive with `-m`. |
 | `-s`, `--signoff` | `Signed-off-by:`. Forwarded. |
+| `--no-signoff` | Forwarded; wins over `--signoff` and `commit.signoff`. |
+| `--cleanup=MODE` | Forwarded (`strip`, `whitespace`, `verbatim`, `scissors`, `default`). |
+| `--allow-empty-message` | Forwarded. |
+| `--no-edit` | Accepted no-op: rgit never opens an editor. |
 | `--trailer TOKEN:VALUE` | Repeatable, forwarded. |
 | `--amend` | Amend previous. No `-m`/`-F`: reuse HEAD (`--no-edit`). No targets: amend the index as it stands. |
 | `--allow-empty` | Permit no changes; suppresses exit 11. No targets: commit the index; still needs a message unless another auto-message flag is set. |
 | `-i`, `--include` | Stage named targets into the index, then commit it (git's `--include`). Needs a target. Exclusive with `--only` and `--stage-only`. The way to take already-staged work along when naming targets. |
 | `-o`, `--only` | Commit only the named targets; other staged paths stay. Default when any target is given. Needs a target unless `--amend`. Private index + `rgit-commit.lock`. Another writer moving HEAD mid-commit: 128, nothing committed. |
-| `--reuse-message=<commit>` | Git's `--reuse-message`. Long form only. Exclusive with `-m`. |
-| `--reedit-message` | Refused (129). |
+| `-C <commit>`, `--reuse-message=<commit>` | Git's `--reuse-message`. Exclusive with `-m`. |
+| `--reedit-message`, `-c` | Refused (129): they need an editor. |
+| `-a`, `--all` | Not supported; name `.` for the tracked-only whole-repo target. |
 | `--push` | Removed (129): run `rgit land` after committing. |
 | `--stage-only` | Stage into the real index and stop: no message, no hooks. Needs a target. Exclusive with `--include`, `--only`, `--amend`, `--allow-empty`, `-m`/`-F`, `--fixup`, `--squash`, `--reuse-message`. No unstage of one symbol — `git restore --staged FILE` takes the whole file. |
 | `--dry-run` | Preview; needs no message. No objects, no staging, no hooks. Same `+N/-M` as `diff`. |
-| `--no-verify` | Skip hooks. |
+| `-n`, `--no-verify` | Skip hooks. |
 | `--fixup <commit>` | Autosquash (`amend:`/`reword:` forwarded). Generates its subject; `-m`/`-F` append. |
 | `--squash <commit>` | Same message rule as `--fixup`. |
 | `--author <author>` | Forwarded. |

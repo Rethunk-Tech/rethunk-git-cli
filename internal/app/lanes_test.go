@@ -930,6 +930,19 @@ func TestRun_PackedGPGSignRefusedByName(t *testing.T) {
 	qt.Assert(t, qt.Not(qt.StringContains(stderr, "packs -S")))
 }
 
+func TestRun_CommitAcceptsGitSpellings(t *testing.T) {
+	t.Parallel()
+	dir := tempRepo(t)
+	writeAppFile(t, dir, "a.go", "package a\n\n// A returns one.\nfunc A() int {\n\treturn 111\n}\n\nfunc B() int {\n\treturn 2\n}\n")
+
+	_, stderr, code := runApp(t, "-C", dir, "commit", "--no-edit", "-n", "--no-signoff", "--cleanup=verbatim", "--allow-empty-message", "-m", "fix(a): spellings", "a.go:A")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr: %s", stderr))
+	qt.Assert(t, qt.Equals(gitOut(t, dir, "log", "-1", "--format=%s"), "fix(a): spellings\n"))
+
+	_, stderr, code = runApp(t, "-C", dir, "commit", "-C", "HEAD", "--allow-empty")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr: %s", stderr))
+}
+
 func TestRun_ReeditMessageRefused(t *testing.T) {
 	t.Parallel()
 	cwd := tempRepo(t)
