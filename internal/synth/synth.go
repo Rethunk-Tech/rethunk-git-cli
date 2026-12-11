@@ -331,6 +331,27 @@ func spliceInsert(out []byte, op editOp) []byte {
 	return joinWithSeparator(mid, after, widerGap(op.member, op.trailGap, op.nl))
 }
 
+// insertSeparatorLines is how many blank lines spliceInsert adds around
+// op.text: the breaks it writes on each side, less the ones already at the
+// insertion point and the one that ends the inserted text's own last line.
+func insertSeparatorLines(head []byte, op editOp) int {
+	start := min(op.start, uint(len(head)))
+	before := trimTrailingLineBreaks(head[:start])
+	after := trimLeadingLineBreaks(head[start:])
+	had := bytes.Count(head[len(before):len(head)-len(after)], []byte{'\n'})
+	written := 0
+	if len(before) > 0 {
+		written += bytes.Count(widerGap(op.member, op.leadGap, op.nl), []byte{'\n'})
+	}
+	switch {
+	case len(after) > 0:
+		written += bytes.Count(widerGap(op.member, op.trailGap, op.nl), []byte{'\n'})
+	case bytes.HasSuffix(head, []byte("\n")):
+		written++
+	}
+	return max(written-had-1, 0)
+}
+
 // newlineOf reports the line terminator src uses: "\r\n" when its first line
 // break is a CRLF pair, "\n" otherwise (an empty source included).
 func newlineOf(src []byte) []byte {

@@ -364,6 +364,25 @@ func TestPlanStageCountsEolCRLFAgainstFilteredBlob(t *testing.T) {
 	}
 }
 
+// The count includes every blank line the splice writes or drops, so it matches git's own summary
+// where PEP 8 puts two between top-level definitions.
+func TestPlanStageCountsPythonSeparatorLines(t *testing.T) {
+	t.Parallel()
+	dir, repo := gittest.RepoWithFile(t.Context(), t, "s.py",
+		"import os\n\n\ndef one():\n    return 1\n\n\ndef two():\n    return 2\n\n\ndef three():\n    return 3\n", "chore: initial")
+	gittest.Write(t, dir, "s.py", "import os\n\n\ndef one():\n    return 1\n\n\ndef zero():\n    return 0\n\n\ndef two():\n    return 2\n")
+	plan, err := PlanStage(t.Context(), repo, dir, []Target{AnchorTarget("s.py", "zero"), AnchorTarget("s.py", "three")})
+	if err != nil {
+		t.Fatalf("PlanStage: %v", err)
+	}
+	if r := plan.Results[0]; r.Added != 4 || r.Deleted != 0 {
+		t.Errorf("zero = +%d/-%d; want +4/-0", r.Added, r.Deleted)
+	}
+	if r := plan.Results[1]; r.Added != 0 || r.Deleted != 4 {
+		t.Errorf("three = +%d/-%d; want +0/-4", r.Added, r.Deleted)
+	}
+}
+
 // A sibling `git add` between SnapshotIndex and ApplyWithSnapshot's index lock
 // is part of the before-state, so a hook rejection's Restore keeps it staged.
 func TestRestoreKeepsSiblingStagedBeforeIndexLock(t *testing.T) {

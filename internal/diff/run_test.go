@@ -867,10 +867,8 @@ func describeRows(rows []Row) string {
 // carrying "-> use --file X", advising a whole-path stage that is already
 // unnecessary.
 //
-// Python is the case that proves the rule is "one separator", not "all
-// adjacent blank lines": PEP 8 writes two, synth still inserts one, and the
-// second genuinely does remain unowned -- so exactly one (unanchorable)
-// line must survive there.
+// Python proves the rule is the whole blank run: PEP 8 writes two, synth
+// inserts and removes both, so nothing is left for (unanchorable).
 func TestAttribute_TopLevelSymbolOwnsOneSeparator(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -896,11 +894,17 @@ func TestAttribute_TopLevelSymbolOwnsOneSeparator(t *testing.T) {
 		work:     "export function g(): number {\n  return 1;\n}\n\nexport function h(): number {\n  return 2;\n}\n",
 		wantRows: "[h MOD +4/-0]",
 	}, {
-		name:     "python insertion leaves the second blank line unowned",
+		name:     "python insertion owns both blank lines",
 		path:     "c.py",
 		head:     "def g():\n    return 1\n",
 		work:     "def g():\n    return 1\n\n\ndef h():\n    return 2\n",
-		wantRows: "[h MOD +3/-0][ UNANCHORABLE +1/-0]",
+		wantRows: "[h MOD +4/-0]",
+	}, {
+		name:     "python deletion owns both blank lines",
+		path:     "c.py",
+		head:     "def g():\n    return 1\n\n\ndef h():\n    return 2\n\n\ndef i():\n    return 3\n",
+		work:     "def g():\n    return 1\n\n\ndef i():\n    return 3\n",
+		wantRows: "[h DELETED +0/-4]",
 	}, {
 		name: "a container member owns no blank line",
 		path: "d.go",

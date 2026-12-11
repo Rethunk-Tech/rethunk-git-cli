@@ -309,17 +309,40 @@ func regionSeparator(name string, src []byte, ext resolve.Extent) int {
 	return SeparatorLines(src, ext.Start, ext.End)
 }
 
+// insertedSeparator is how many blank lines a region new in src brought with
+// it: the wider of the gaps on its two sides, since the narrower one is taken
+// to be the gap its neighbours already had. That is what synth's spliceInsert
+// writes, so a field added after a blank line owns that line.
+func insertedSeparator(name string, src []byte, ext resolve.Extent) int {
+	if strings.HasPrefix(name, "@") {
+		return 0
+	}
+	trailing := 0
+	for pos := ext.End; pos < uint(len(src)) && (src[pos] == '\n' || src[pos] == '\r'); pos++ {
+		if src[pos] == '\n' {
+			trailing++
+		}
+	}
+	s := ext.Start
+	for s > 0 && (src[s-1] == ' ' || src[s-1] == '\t') {
+		s--
+	}
+	leading := 0
+	for ; s > 0 && (src[s-1] == '\n' || src[s-1] == '\r'); s-- {
+		if src[s-1] == '\n' {
+			leading++
+		}
+	}
+	return max(leading, trailing, 1) - 1
+}
+
 // SeparatorLines reports how many blank lines a region that exists on only
 // one side takes with it, so attribution counts what internal/synth will
 // actually move rather than the declaration's extent alone.
 //
-// The answer is at most one, because that is precisely what synth moves:
-// joinWithSeparator writes exactly one blank line between two top-level
-// declarations when splicing an insert, and spliceExcise collapses exactly
-// that gap on a delete. Attributing every adjacent blank line instead would
-// be wrong wherever a formatter writes more than one -- PEP 8 writes two
-// between top-level defs, synth still moves one, and the second genuinely
-// stays unowned. That leftover is what (unanchorable) is for.
+// It is the whole blank run, because that is what synth moves: spliceInsert
+// reproduces the gap the worktree has (PEP 8 writes two blank lines between
+// top-level defs) and spliceExcise drops every break a deletion leaves.
 //
 // A nested region is treated exactly like a top-level one: how many blank
 // lines a removal actually takes is a property of the bytes around it, not
@@ -338,10 +361,7 @@ func regionSeparator(name string, src []byte, ext resolve.Extent) int {
 // Exported for the same reason LineCounts is: `rgit diff` and
 // `rgit commit --dry-run` promise to agree row for row (docs/CODES.md), and
 // two implementations of "does this symbol carry its separator" would be
-// free to drift apart, producing a phantom (unanchorable) row. It is at most
-// one line, because spliceExcise collapses the blank run it leaves to a
-// single line break rather than reproducing it -- PEP 8's second blank line
-// stays unowned, which is what (unanchorable) is for.
+// free to drift apart, producing a phantom (unanchorable) row.
 func SeparatorLines(src []byte, start, end uint) int {
 	// The first line break after the region terminates its own last line and
 	// is already counted there; each further break ends a blank line the
@@ -358,7 +378,7 @@ func SeparatorLines(src []byte, start, end uint) int {
 		default:
 			// Something follows the blank run, so the excision stops here
 			// rather than at the file's own terminator.
-			return min(max(breaks-1, 0), 1)
+			return max(breaks-1, 0)
 		}
 		breaks++
 	}
@@ -374,7 +394,7 @@ func SeparatorLines(src []byte, start, end uint) int {
 	for ; s > 0 && src[s-1] == '\n'; s-- {
 		leading++
 	}
-	return min(max(leading-1, 0), 1)
+	return max(leading-1, 0)
 }
 
 // wholeLines widens a member's extent over the indentation before it, the line
@@ -499,7 +519,7 @@ func attributeSymbolsOpen(lang resolve.Language, oldSrc, newSrc []byte, oldFile,
 			if added == 0 {
 				return
 			}
-			added += regionSeparator(name, newSrc, newExt)
+			added += insertedSeparator(name, newSrc, newExt)
 			accAdded += added
 			rows = append(rows, Row{Symbol: name, Status: StatusMod, Added: strconv.Itoa(added), Deleted: "0", pos: newExt.Start})
 			if container, isNew := newlyEscalatedContainer(lang, oldFile, newFile, name); isNew {

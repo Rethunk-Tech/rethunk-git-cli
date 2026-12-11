@@ -54,6 +54,7 @@ Notable changes to `rgit`. The format follows
 - `rgit diff` reports a submodule with uncommitted changes inside as one `(submodule has uncommitted changes)` row (`SUBMODULE` in `--porcelain`) pointing into the submodule, instead of a `(mode 000->755)` row advising a parent commit that stages nothing.
 - `rgit commit FILE:SYM` no longer commits a symbol as deleted when a syntax error in the worktree file hides it from the parse; it exits 3 naming the line the parse gave up near, and `rgit diff` marks that row `UNPARSED`.
 - `rgit land` probes `gate --help` under its own context, so SIGINT or a hung gate no longer stalls it there.
+- `rgit diff` and `rgit commit` count every blank line an added or removed symbol takes with it, so a Python top-level def reads `+4/-0` as git's summary does, not `+3/-0` plus an `(unanchorable)` line.
 - Deeply nested Rust `mod` blocks resolve in linear time (10000 levels: 1.3s to 0.08s).
 - `rgit commit --stage-only PATH` stages an unmerged path as resolved even when its worktree content matches `HEAD`.
 - A Markdown file with about 255 nested blockquotes (or other open blocks) no longer aborts rgit; the tree-sitter-markdown scanner is vendored with upstream v0.5.4's serialize cap.

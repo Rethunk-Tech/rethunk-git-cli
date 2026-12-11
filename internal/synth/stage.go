@@ -1265,12 +1265,7 @@ func opLineCounts(fp *filePlan, op editOp) (added, deleted int) {
 	case editDelete:
 		deleted += diff.SeparatorLines(fp.headSrc, op.start, op.end)
 	case editInsert:
-		// spliceInsert joins onto whatever precedes the insertion point, so
-		// there is a separator to add only when something precedes it: the
-		// first declaration in an empty file is joined onto nothing.
-		if !op.member && len(fp.headSrc) > 0 {
-			added++
-		}
+		added += insertSeparatorLines(fp.headSrc, op)
 	case editReplace:
 	}
 	return added, deleted

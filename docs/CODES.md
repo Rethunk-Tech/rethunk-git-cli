@@ -552,10 +552,9 @@ In `diff` records binary counts are `-`, matching `git diff --numstat`; `commit`
 **Order: alphabetical by path, then source position.** `commit` lists
 targets that way regardless of name order. `(unanchorable)` sorts last.
 
-A wholly added or removed top-level symbol carries **one** blank separator
-line. A container member carries none. Surplus blank lines are
-`(unanchorable)` — PEP 8's two blanks between top-level defs leave one
-behind if you stage the anchor alone.
+A wholly added or removed symbol carries the blank lines the commit moves
+with it: one between Go or TypeScript top-level declarations, PEP 8's two
+between Python top-level defs, none for a member that sits flush.
 
 Every per-symbol row agrees with `rgit commit --dry-run`. `(unanchorable)`
 has no `--dry-run` counterpart: it is the part no anchor stages.
