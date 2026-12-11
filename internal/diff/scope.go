@@ -131,6 +131,12 @@ func (s contentSide) modeOr(ctx context.Context, repo *gitx.Repo, root, path, kn
 // line change: a mode change, a move, or an empty file appearing or
 // disappearing.
 func zeroCountReport(ctx context.Context, repo *gitx.Repo, root string, scope Scope, oldPath, newPath string, e gitx.NumstatEntry) (*FileReport, error) {
+	// A gitlink naming the same commit on both sides is listed only because
+	// the submodule's own worktree is dirty. Its directory mode is not a mode
+	// change, and the parent has nothing to commit for it.
+	if e.OldMode == gitlinkMode && e.NewMode == gitlinkMode && e.SameObject {
+		return &FileReport{Path: newPath, Rows: []Row{{Status: StatusSubmodule, Added: "0", Deleted: "0"}}}, nil
+	}
 	oldMode, oldFound, err := scope.Old.modeOr(ctx, repo, root, oldPath, e.OldMode)
 	if err != nil {
 		return nil, err
@@ -236,8 +242,7 @@ func worktreeMode(rootDir, path string) (mode string, found bool, err error) {
 // cache needs to guard against with its own error path.
 type blobCache struct {
 	byKey map[string]gitx.BatchCatFileResult
-	// unmerged is the index's unmerged paths, listed once; nil when the
-	// scope never reads the index.
+	// unmerged is the index's unmerged paths, listed once (unmergedFor).
 	unmerged map[string]bool
 }
 
@@ -252,10 +257,10 @@ func (c *blobCache) lookup(rev, path string) (gitx.BatchCatFileResult, bool) {
 }
 
 // unmergedFor lists the index's unmerged paths for a scope that reads the
-// index or the worktree, nil for a rev-to-rev one.
+// index or the worktree, none for a rev-to-rev one.
 func unmergedFor(ctx context.Context, repo *gitx.Repo, scope Scope) (map[string]bool, error) {
 	if scope.Old.kind == sideRev && scope.New.kind == sideRev {
-		return nil, nil
+		return map[string]bool{}, nil
 	}
 	return repo.UnmergedPaths(ctx)
 }

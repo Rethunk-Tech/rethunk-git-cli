@@ -55,6 +55,8 @@ func rowLabel(row Row) string {
 		return "(binary)"
 	case StatusUnmerged:
 		return "(unmerged)"
+	case StatusSubmodule:
+		return "(submodule has uncommitted changes)"
 	case StatusNoSymbols:
 		return "(no symbols)"
 	case StatusMod, StatusDeleted, StatusUnparsed:
@@ -101,6 +103,8 @@ func rowHint(path, lang string, row Row) string {
 		return "-> use rgit commit " + path
 	case StatusUnparsed:
 		return "-> fix the syntax or use --file " + path
+	case StatusSubmodule:
+		return "-> commit inside " + path
 	case StatusMod, StatusDeleted, StatusBinary, StatusNoSymbols, StatusUnmerged:
 		return ""
 	}

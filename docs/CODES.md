@@ -121,6 +121,7 @@ logo.png<TAB><TAB>BINARY<TAB>-<TAB>-
 | `UNTRACKED` | Untracked and unattributable (binary, or no grammar answer) |
 | `UNMERGED` | Conflicted in the index; one row per path, counts `0`/`0`, no symbols (the worktree copy is conflict markers) |
 | `MODE` | Permission change, no content edit |
+| `SUBMODULE` | Submodule with uncommitted changes inside; counts `0`/`0` |
 | `BINARY` | Both counts `-` |
 
 An untracked file with a grammar attributes per symbol as `MOD`.

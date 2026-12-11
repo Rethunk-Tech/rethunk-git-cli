@@ -32,6 +32,9 @@ const (
 	StatusNoSymbols
 	StatusUnmerged
 	StatusUnparsed
+	// StatusSubmodule is a submodule whose recorded commit is unchanged but
+	// whose own worktree is not clean: nothing the parent can commit.
+	StatusSubmodule
 )
 
 // Porcelain returns the exact status token docs/CODES.md § Output records
@@ -52,6 +55,8 @@ func (s Status) Porcelain() string {
 		return "UNMERGED"
 	case StatusUnparsed:
 		return "UNPARSED"
+	case StatusSubmodule:
+		return "SUBMODULE"
 	case StatusMod, StatusNoSymbols:
 		return "MOD"
 	}

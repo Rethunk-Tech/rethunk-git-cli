@@ -669,6 +669,31 @@ func TestRun_BatchesGitCatFileAcrossManyChangedFiles(t *testing.T) {
 	}
 }
 
+// TestRun_DirtySubmoduleIsOneSubmoduleRow: a submodule still at its recorded
+// commit, with an uncommitted edit inside, is not a mode change the parent
+// can commit.
+func TestRun_DirtySubmoduleIsOneSubmoduleRow(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	sub, _ := gittest.RepoWithFile(ctx, t, "m.go", "package m\n", "chore: initial")
+	dir, repo := gittest.RepoWithFile(ctx, t, "keep.go", "package p\n", "chore: initial")
+	gittest.Git(ctx, t, dir, "-c", "protocol.file.allow=always", "submodule", "add", sub, "vendor/sub")
+	gittest.Commit(ctx, t, dir, "chore: add submodule")
+	gittest.Write(t, dir, "vendor/sub/m.go", "package m\n\nfunc A() {}\n")
+
+	report, err := Run(ctx, repo, dir, Options{})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	fr, ok := findFile(report.Files, "vendor/sub")
+	if !ok || len(fr.Rows) != 1 || fr.Rows[0].Status != StatusSubmodule {
+		t.Fatalf("rows = %+v; want one SUBMODULE row", fr.Rows)
+	}
+	if got, want := RenderText(report), "vendor/sub  (submodule has uncommitted changes)    +0/-0  -> commit inside vendor/sub\n"; got != want {
+		t.Errorf("RenderText = %q; want %q", got, want)
+	}
+}
+
 // TestRun_FetchesBlobsAWindowAtATime: a diff one file larger than a window
 // reads its blobs in two batches, so the first window's are released before
 // the second's are held, and still reports every file.
