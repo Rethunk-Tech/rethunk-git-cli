@@ -311,6 +311,8 @@ func buildFileReport(ctx context.Context, repo *gitx.Repo, root string, scope Sc
 		return &FileReport{Path: newPath, Rows: []Row{{Status: StatusNoSymbols, Added: addedStr, Deleted: deletedStr}}}, nil, nil
 	}
 
+	defer reportBudget.release(reportBudget.acquire(int64(len(oldSrc) + len(newSrc))))
+
 	oldFile, err := openForReport(ctx, lang, oldSrc)
 	if err != nil {
 		if parseStopped(err) {
@@ -396,6 +398,8 @@ func buildUntrackedReport(ctx context.Context, repo *gitx.Repo, root, path strin
 	if !ok {
 		return &FileReport{Path: path, Rows: []Row{{Status: StatusUntracked, Added: strconv.Itoa(countLines(content)), Deleted: "0"}}}, nil, nil
 	}
+
+	defer reportBudget.release(reportBudget.acquire(int64(len(content))))
 
 	newFile, err := openForReport(ctx, lang, content)
 	if err != nil {
