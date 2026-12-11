@@ -316,25 +316,9 @@ func flagValue(args []string, i int, name string) (value string, next, ok bool) 
 // written; every refusal has already been reported to stderr when code is
 // not Success.
 func symbolLines(ctx context.Context, root, prefix string, repo *gitx.Repo, ignoreCase bool, classifier *synth.PathClassifier, positional string, opts symbolsOpts, stderr io.Writer) ([]symbolItem, exitcode.Code) {
-	path := positional
-	if filepath.IsAbs(path) {
-		var err error
-		path, err = relToRoot(root, path)
-		if err != nil {
-			if _, ok := errors.AsType[*pathEscapeError](err); ok {
-				fmt.Fprintf(stderr, "rgit: %v\n", err)
-				return nil, exitcode.InvalidUsage
-			}
-			fmt.Fprintf(stderr, "rgit: cannot resolve file %q: %v\n", positional, err)
-			return nil, exitcode.GitFailure
-		}
-	} else {
-		path = filepath.Join(prefix, path)
-		path = filepath.Clean(path)
-		if err := checkPathEscape(root, path); err != nil {
-			fmt.Fprintf(stderr, "rgit: %v\n", err)
-			return nil, exitcode.InvalidUsage
-		}
+	path, code := symbolsPath(root, prefix, positional, stderr)
+	if code != exitcode.Success {
+		return nil, code
 	}
 
 	if code := refuseSpecialForReadWith(ctx, repo, root, path, opts.source, classifier, stderr); code != exitcode.Success {
@@ -413,6 +397,30 @@ func symbolLines(ctx context.Context, root, prefix string, repo *gitx.Repo, igno
 		items[i] = symbolItem{anchor: anchor}
 	}
 	return items, exitcode.Success
+}
+
+// symbolsPath turns positional into a root-relative path, refusing one that
+// escapes the worktree; the refusal is already on stderr when code is not
+// Success.
+func symbolsPath(root, prefix, positional string, stderr io.Writer) (string, exitcode.Code) {
+	if !filepath.IsAbs(positional) {
+		path := filepath.Clean(filepath.Join(prefix, positional))
+		if err := checkPathEscape(root, path); err != nil {
+			fmt.Fprintf(stderr, "rgit: %v\n", err)
+			return "", exitcode.InvalidUsage
+		}
+		return path, exitcode.Success
+	}
+	path, err := relToRoot(root, positional)
+	if err == nil {
+		return path, exitcode.Success
+	}
+	if _, ok := errors.AsType[*pathEscapeError](err); ok {
+		fmt.Fprintf(stderr, "rgit: %v\n", err)
+		return "", exitcode.InvalidUsage
+	}
+	fmt.Fprintf(stderr, "rgit: cannot resolve file %q: %v\n", positional, err)
+	return "", exitcode.GitFailure
 }
 
 // expandSymbolsDir lists the tracked and untracked-not-ignored files under
