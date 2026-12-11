@@ -31,6 +31,7 @@ Notable changes to `rgit`. The format follows
 
 ### Fixed
 
+- `rgit log REV` and `rgit log A..B` list that revision's history instead of nothing, and a positional that is no path, revision or deleted file exits 129 instead of an empty success.
 - `rgit commit FILE:SYM` no longer commits a symbol as deleted when a syntax error in the worktree file hides it from the parse; it exits 3 naming the line the parse gave up near, and `rgit diff` marks that row `UNPARSED`.
 - `rgit land` probes `gate --help` under its own context, so SIGINT or a hung gate no longer stalls it there.
 - Deeply nested Rust `mod` blocks resolve in linear time (10000 levels: 1.3s to 0.08s).
