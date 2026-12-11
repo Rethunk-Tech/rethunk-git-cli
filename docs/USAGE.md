@@ -359,7 +359,9 @@ $ rgit symbols --with-lines auth.go
 ```
 
 Lists resolvable symbols from the worktree, or `HEAD` if the worktree
-copy is gone. Path in neither: error. A symlink, gitlink, binary, or
+copy is gone. A directory argument expands to the tracked and
+untracked-not-ignored files beneath it (unsupported ones skipped silently)
+and prefixes `FILE<TAB>` like several files do. Path in neither: error. A symlink, gitlink, binary, or
 other special path is exit 10, as `commit` is — the target's declarations
 are not listed under the link. `--for-commit` omits structured-data
 symbols `commit` refuses; a supported structured-data file still exits 0
@@ -389,8 +391,9 @@ internal/app/parse.go:40-88 function parseShell
 func parseShell(args []string) { ... }
 ```
 
-Finds declared symbols matching `QUERY` in tracked files under each `DIR`
-(default: the repository root of `-C` or cwd), including extensionless
+Finds declared symbols matching `QUERY` in tracked and untracked-not-ignored files
+under each `DIR` (default: the repository root of `-C` or cwd); a file path
+as `DIR` searches that file alone, including extensionless
 shebang scripts the way `symbols` does. Match order: exact name,
 case-insensitive exact, prefix, substring, subsequence (fuzzy: `prsShl`
 matches `parseShell`). A query with a dot also matches `Receiver.Method` /
@@ -399,7 +402,7 @@ matches `parseShell`). A query with a dot also matches `Receiver.Method` /
 `--bodies N` (default 3) prints each hit's own bytes — the same extent
 `show` would — for the top N hits; remaining hits print the header only.
 `--limit N` (default 20) caps the listing and stops parsing once that many
-exact-name hits exist; until then every tracked grammar file is read.
+exact-name hits exist; until then every listed grammar file is read.
 `--names` prints header lines only. `--json`: [`CODES.md`](CODES.md#rgit-find---json).
 
 Header line: `path:start-end kind name`. Exit 0 with hits, 1 with none

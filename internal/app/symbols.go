@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	diffpkg "github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/diff"
@@ -20,7 +21,8 @@ import (
 const symbolsHelp = `usage: rgit symbols [--for-commit] [--with-lines] [--with-filename] [--limit N] [--match REGEX] [--porcelain | --json] <file>... (parsers: use --porcelain for NUL-terminated records)
 
 List every declared symbol that can be resolved from each worktree file or its
-HEAD blob.
+HEAD blob. A directory expands to the tracked and untracked-not-ignored files
+beneath it, skipping unsupported ones, with the FILE<TAB> prefix.
 --for-commit     Omit structured-data symbols that commit refuses.
 --with-lines     Emit "start,end<TAB>symbol" instead of the bare name, where
                  the range is git's own -L range for that symbol -- the same
@@ -172,17 +174,13 @@ func runSymbols(ctx context.Context, dir string, args []string, stdout, stderr i
 	// Every file is resolved before anything is written, matching show's own
 	// all-or-nothing rule: a listing cut off midway reads as "that file has
 	// no more symbols", which is exactly the wrong conclusion.
-	listings := make([][]string, 0, len(opts.positionals))
-	for _, positional := range opts.positionals {
-		lines, code := symbolLines(ctx, root, prefix, repo, ignoreCase, positional, opts.forCommit, opts.withLines, stderr)
-		if code != exitcode.Success {
-			return code
-		}
-		listings = append(listings, lines)
+	names, listings, expanded, code := collectSymbolListings(ctx, dir, root, prefix, repo, ignoreCase, opts, stderr)
+	if code != exitcode.Success {
+		return code
 	}
 
-	showName := opts.withFilename || len(opts.positionals) > 1
-	records, err := symbolRecords(opts.positionals, listings, showName, opts.withLines)
+	showName := opts.withFilename || len(opts.positionals) > 1 || expanded
+	records, err := symbolRecords(names, listings, showName, opts.withLines)
 	if err != nil {
 		fmt.Fprintf(stderr, "rgit: symbols: %v\n", err)
 		return exitcode.GitFailure
@@ -370,4 +368,72 @@ func symbolLines(ctx context.Context, root, prefix string, repo *gitx.Repo, igno
 		return nil, exitcode.GitFailure
 	}
 	return symbols, exitcode.Success
+}
+
+// expandSymbolsDir lists the tracked and untracked-not-ignored files under
+// positional when it is a directory, named the way the caller gave the
+// directory so each composes back into a FILE:SYMBOL anchor.
+func expandSymbolsDir(ctx context.Context, chdir, root string, repo *gitx.Repo, positional string, stderr io.Writer) (files []string, isDir bool, code exitcode.Code) {
+	abs, err := invocationPath(chdir, positional)
+	if err != nil {
+		return nil, false, exitcode.Success
+	}
+	if fi, err := os.Stat(abs); err != nil || !fi.IsDir() {
+		return nil, false, exitcode.Success
+	}
+	rel, err := relToRoot(root, filepath.Clean(abs))
+	if err != nil {
+		if _, ok := errors.AsType[*pathEscapeError](err); ok {
+			fmt.Fprintf(stderr, "rgit: %v\n", err)
+			return nil, true, exitcode.InvalidUsage
+		}
+		fmt.Fprintf(stderr, "rgit: cannot resolve dir %q: %v\n", positional, err)
+		return nil, true, exitcode.GitFailure
+	}
+	listed, err := repo.LsFilesTrackedAndOthers(ctx, rel)
+	if err != nil {
+		fmt.Fprintf(stderr, "rgit: cannot list files under %q: %v\n", positional, err)
+		return nil, true, exitcode.GitFailure
+	}
+	for _, f := range listed {
+		sub, err := filepath.Rel(rel, f)
+		if err != nil {
+			continue
+		}
+		files = append(files, filepath.Join(positional, sub))
+	}
+	slices.Sort(files)
+	return files, true, exitcode.Success
+}
+
+func collectSymbolListings(ctx context.Context, dir, root, prefix string, repo *gitx.Repo, ignoreCase bool, opts symbolsOpts, stderr io.Writer) (names []string, listings [][]string, expanded bool, code exitcode.Code) {
+	names = make([]string, 0, len(opts.positionals))
+	listings = make([][]string, 0, len(opts.positionals))
+	for _, positional := range opts.positionals {
+		files, isDir, code := expandSymbolsDir(ctx, dir, root, repo, positional, stderr)
+		if code != exitcode.Success {
+			return nil, nil, false, code
+		}
+		if !isDir {
+			files = []string{positional}
+		}
+		expanded = expanded || isDir
+		for _, file := range files {
+			fileErr := stderr
+			if isDir {
+				fileErr = io.Discard
+			}
+			lines, code := symbolLines(ctx, root, prefix, repo, ignoreCase, file, opts.forCommit, opts.withLines, fileErr)
+			if isDir && (code == exitcode.UnsupportedLanguage || code == exitcode.SpecialPathRefused) {
+				continue
+			}
+			if code != exitcode.Success {
+				return nil, nil, false, code
+			}
+			names = append(names, file)
+			listings = append(listings, lines)
+		}
+	}
+
+	return names, listings, expanded, exitcode.Success
 }

@@ -86,6 +86,26 @@ func TestRunSymbolsListsCleanWorktreeDeclarations(t *testing.T) {
 	}
 }
 
+func TestRunSymbolsExpandsDirectory(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	gittest.Git(t.Context(), t, root, "init", "--quiet")
+	gittest.Write(t, root, "pkg/a.go", "package demo\n\nfunc Tracked() {}\n")
+	gittest.Write(t, root, "pkg/notes.txt", "hello\n")
+	gittest.Git(t.Context(), t, root, "add", "pkg")
+	gittest.Git(t.Context(), t, root, "-c", "user.name=rgit test", "-c", "user.email=rgit@example.invalid", "commit", "--quiet", "-m", "initial")
+	gittest.Write(t, root, "pkg/b.go", "package demo\n\nfunc Fresh() {}\n")
+
+	var stdout, stderr strings.Builder
+	code := runSymbols(t.Context(), root, []string{"pkg"}, &stdout, &stderr)
+	if code != exitcode.Success {
+		t.Fatalf("runSymbols() = %d, stderr = %q", code, stderr.String())
+	}
+	if want := "pkg/a.go\tTracked\npkg/b.go\tFresh\n"; stdout.String() != want {
+		t.Errorf("stdout = %q, want %q", stdout.String(), want)
+	}
+}
+
 func TestRunSymbolsLimitAndMatch(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
