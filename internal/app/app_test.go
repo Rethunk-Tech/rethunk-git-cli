@@ -66,7 +66,8 @@ func onceFixture(build func(t *testing.T, dir string)) func(t *testing.T) string
 		once.Do(func() {
 			sweepStaleFixtures()
 			var err error
-			if dir, err = os.MkdirTemp("", "rgit-app-fixture-"); err != nil {
+			// Outlives the first test that builds it, so t.TempDir would be wrong.
+			if dir, err = os.MkdirTemp("", "rgit-app-fixture-"); err != nil { //nolint:usetesting // shared by every test in the binary
 				t.Fatal(err)
 			}
 			build(t, dir)
