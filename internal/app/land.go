@@ -1619,6 +1619,8 @@ type landBranchPrep struct {
 	// gated is the worktree HEAD the gate ran on.
 	gated string
 	opts  landPushOpts
+	// known carries the remotes read while preparing into the cleanup; nil reads them from git.
+	known *landKnown
 }
 
 func landBranch(ctx context.Context, repoArg, branch string, install, noPush bool, d landDeps) exitcode.Code {
@@ -1716,7 +1718,8 @@ func prepareLandBranch(repoArg, branch, chainBase string, noPush bool, d landDep
 		}
 		wt = tmp
 	}
-	prep := landBranchPrep{repo: repo, branch: branch, def: def, wt: wt, dirty: dirty, noPush: noPush, wtCreated: !found}
+	d.known = &landKnown{arg: repo, repo: repo, def: def, remote: upstreamRemote(repo, def, d)}
+	prep := landBranchPrep{repo: repo, branch: branch, def: def, wt: wt, dirty: dirty, noPush: noPush, wtCreated: !found, known: d.known}
 	base := def
 	if chainBase != "" {
 		base = chainBase
@@ -2049,6 +2052,9 @@ func finishLandBranch(ctx context.Context, prep landBranchPrep, logPath string, 
 
 // cleanupLandBranch writes resetToRemote's warnings into res, which printLandBranchResult prints.
 func cleanupLandBranch(prep landBranchPrep, res *landResult, local bool, d landDeps) {
+	if prep.known != nil {
+		d.known = prep.known
+	}
 	remote := pushRemote(prep.repo, prep.def, d)
 	if prep.dirty && !local {
 		_, _ = d.git.run(prep.repo, "fetch", "-q", remote)

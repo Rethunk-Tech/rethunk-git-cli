@@ -119,6 +119,23 @@ func TestPinPublishedAsksOnceForAllTags(t *testing.T) {
 	}
 }
 
+// A --branch land reads the default branch's remote once, cleanup included.
+func TestLandBranchReadsRemoteOnce(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	featWorktree(t, dir)
+	gittest.Write(t, dir, "base.txt", "base\ndirty\n")
+	d, _, _ := landDepsOut(t)
+	git := newCountVerbs(d.git)
+	d.git = git
+	runLandOK(t, d, dir, "--branch", "feat", "--push")
+	for _, key := range []string{"branch.main.remote", "remote.pushDefault"} {
+		if n := git.n["config --get "+key]; n != 1 {
+			t.Errorf("%s was read %d times; want 1", key, n)
+		}
+	}
+}
+
 // A default branch found by asking the remote is asked for once per land, and so is the push remote.
 func TestLandDiscoversDefaultBranchOnce(t *testing.T) {
 	t.Parallel()
