@@ -84,6 +84,8 @@ func runGateCmd(ctx context.Context, dir string, pushFollows bool) (string, *gat
 	cmd, cancel := boundedCommand(ctx, gateTimeout, "gate", args...)
 	defer cancel()
 	cmd.Stdin = nil
+	// lets a repo's gate tell a land from a worker's run, e.g. to admit it past a build-tree cap
+	cmd.Env = append(os.Environ(), "RGIT_LAND=1")
 	out, runErr := cmd.CombinedOutput()
 	var res *gateResult
 	if b, rerr := os.ReadFile(resultPath); rerr == nil { //nolint:gosec // path in our own temp dir
