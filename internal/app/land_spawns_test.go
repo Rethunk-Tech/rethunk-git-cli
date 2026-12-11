@@ -46,6 +46,7 @@ func TestLandAsksGitOncePerRepoFact(t *testing.T) {
 		"symbolic-ref --quiet refs/remotes/origin/HEAD": 1,
 		"config --get branch.main.remote":               1,
 		"ls-files":                                      2,
+		"rev-parse HEAD":                                2,
 	} {
 		if git.n[cmd] != want {
 			t.Errorf("%q ran %d times; want %d", cmd, git.n[cmd], want)

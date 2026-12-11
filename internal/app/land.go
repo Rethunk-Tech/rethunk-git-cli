@@ -1073,14 +1073,9 @@ func landOne(r string, d landDeps) landResult {
 		}
 	}
 
-	gated := headSHA(repo, d)
-	if gated == "" {
-		res.Kind = landRed
-		res.Lines = []string{summaryRed(repo, "cannot resolve HEAD to gate; nothing pushed")}
-		return res
-	}
-	// gateHeadAt ends on the HEAD and tree check against gated, so nothing runs between that check and the push.
-	if line, log, ok := gateHeadAt(repo, gated, d); !ok {
+	// gateHeadSHA ends on the HEAD and tree check against gated, so nothing runs between that check and the push.
+	gated, line, log, ok := gateHeadSHA(repo, d)
+	if !ok {
 		res.Kind = landRed
 		res.Lines = []string{line}
 		res.Log = log
@@ -1147,12 +1142,8 @@ func firstPushRemote(repo, def string, d landDeps) (remote, why string) {
 // landFirstPush gates HEAD and publishes it as the remote's new default branch, then sets the upstream.
 func landFirstPush(repo, def, remote string, d landDeps) landResult {
 	res := landResult{Repo: repo, Default: def, Kind: landRed}
-	gated := headSHA(repo, d)
-	if gated == "" {
-		res.Lines = []string{summaryRed(repo, "cannot resolve HEAD to gate; nothing pushed")}
-		return res
-	}
-	if line, log, ok := gateHeadAt(repo, gated, d); !ok {
+	gated, line, log, ok := gateHeadSHA(repo, d)
+	if !ok {
 		res.Lines = []string{line}
 		res.Log = log
 		return res
@@ -1387,26 +1378,28 @@ func (b gateBaseline) refusal() string {
 // gateHead runs the repo's full gate on its HEAD before anything is pushed. It returns the
 // summary line when the gate is red or HEAD or the tree moved during it.
 func gateHead(repo string, d landDeps) (line, logPath string, ok bool) {
-	return gateHeadAt(repo, "", d)
+	_, line, logPath, ok = gateHeadSHA(repo, d)
+	return line, logPath, ok
 }
 
-// gateHeadAt is gateHead for a caller that already chose the commit to push: a HEAD that is no
-// longer gated is refused before the gate, so a pass can only ever be for gated.
-func gateHeadAt(repo, gated string, d landDeps) (line, logPath string, ok bool) {
+// gateHeadSHA is gateHead for a caller that pushes the gated commit by SHA: the commit comes from
+// the gate's own baseline, so a pass can only ever be for it.
+func gateHeadSHA(repo string, d landDeps) (gated, line, logPath string, ok bool) {
 	if d.noGate {
-		return "", "", true
+		if gated = headSHA(repo, d); gated == "" {
+			return "", summaryRed(repo, "cannot resolve HEAD to gate; nothing pushed"), "", false
+		}
+		return gated, "", "", true
 	}
 	base, err := snapshotGateState(repo, d)
 	if err != nil {
-		return repo + ": error: " + err.Error() + "; nothing pushed", "", false
+		return "", repo + ": error: " + err.Error() + "; nothing pushed", "", false
 	}
 	if why := base.refusal(); why != "" {
-		return repo + ": error: " + why + "; nothing pushed", "", false
+		return "", repo + ": error: " + why + "; nothing pushed", "", false
 	}
 	headBefore, statusBefore := base.head, base.status
-	if gated != "" && strings.TrimSpace(headBefore) != gated {
-		return repo + ": error: HEAD moved before the gate; nothing pushed, re-run", "", false
-	}
+	gated = strings.TrimSpace(headBefore)
 	out, gateErr := d.gate(repo, true)
 	logdir := filepath.Join(d.cacheHome(), "land")
 	sum := sha256.Sum256([]byte(repo))
@@ -1425,9 +1418,9 @@ func gateHeadAt(repo, gated string, d landDeps) (line, logPath string, ok bool) 
 		names, logPath = redGateNames(repo, out, logPath, gateErr, d)
 		if logErr != nil && !fileExists(logPath) {
 			diag := strings.Join(tail(logBody, 20), "\n")
-			return repo + ": red (gate failed: " + names + "; log not written: " + logErr.Error() + ")\n" + diag, "", false
+			return "", repo + ": red (gate failed: " + names + "; log not written: " + logErr.Error() + ")\n" + diag, "", false
 		}
-		return repo + ": red (gate failed: " + names + "; log " + logPath + ")", logPath, false
+		return "", repo + ": red (gate failed: " + names + "; log " + logPath + ")", logPath, false
 	}
 	if d.gateResult != nil {
 		if res := d.gateResult(repo); res != nil && res.reused() {
@@ -1435,9 +1428,9 @@ func gateHeadAt(repo, gated string, d landDeps) (line, logPath string, ok bool) 
 		}
 	}
 	if msg := gateMoved(repo, headBefore, statusBefore, d); msg != "" {
-		return msg, "", false
+		return "", msg, "", false
 	}
-	return "", "", true
+	return gated, "", "", true
 }
 
 // redGateNames names the failed gates and the log to show from this run's own result; a run that failed
