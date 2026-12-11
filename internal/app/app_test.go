@@ -1841,3 +1841,30 @@ func TestRun_DiffPatchSymIsTheStagedBlobPatch(t *testing.T) {
 	qt.Assert(t, qt.StringContains(committed, "+\treturn 222"))
 	qt.Assert(t, qt.Not(qt.StringContains(committed, "return 111")))
 }
+
+// TestRun_DiffPatchSymHunksInStagedAndRange: under --staged and A..B, -p
+// --sym keeps only git's hunks that overlap the named symbol.
+func TestRun_DiffPatchSymHunksInStagedAndRange(t *testing.T) {
+	t.Parallel()
+	dir := tempRepo(t)
+	pad := "\nfunc P() {\n\t_ = 1\n\t_ = 2\n\t_ = 3\n\t_ = 4\n\t_ = 5\n\t_ = 6\n\t_ = 7\n\t_ = 8\n}\n\n"
+	body := func(a, b string) string {
+		return "package a\n\nfunc A() int {\n\treturn " + a + "\n}\n" + pad + "func B() int {\n\treturn " + b + "\n}\n"
+	}
+	writeAppFile(t, dir, "a.go", body("1", "2"))
+	gittest.Commit(t.Context(), t, dir, "chore: pad")
+	writeAppFile(t, dir, "a.go", body("111", "222"))
+	gitOut(t, dir, "add", "a.go")
+
+	stdout, stderr, code := runApp(t, "-C", dir, "diff", "-p", "--staged", "--sym", "a.go:B")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	qt.Assert(t, qt.StringContains(stdout, "+\treturn 222"))
+	qt.Assert(t, qt.Not(qt.StringContains(stdout, "return 111")))
+	qt.Assert(t, qt.StringContains(stdout, "diff --git a/a.go b/a.go\n"))
+
+	gittest.Commit(t.Context(), t, dir, "feat: edit")
+	stdout, stderr, code = runApp(t, "-C", dir, "diff", "-p", "--sym", "a.go:A", "HEAD~1..HEAD")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	qt.Assert(t, qt.StringContains(stdout, "+\treturn 111"))
+	qt.Assert(t, qt.Not(qt.StringContains(stdout, "return 222")))
+}
