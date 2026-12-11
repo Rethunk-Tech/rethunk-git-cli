@@ -104,15 +104,8 @@ func parseSymbolsArgs(ctx context.Context, args []string, stdout, stderr io.Writ
 				i++
 			}
 		case arg == "--source" || strings.HasPrefix(arg, "--source="):
-			value, next, ok := flagValue(args, i, "--source")
-			if !ok || value == "" {
-				fmt.Fprintln(stderr, "rgit: --source requires a revision")
-				printUsage(stderr, symbolsHelp)
+			if !parseSymbolsSource(args, &i, &opts, stderr) {
 				return opts, exitcode.InvalidUsage, true
-			}
-			opts.source = value
-			if next {
-				i++
 			}
 		case arg == "--match" || strings.HasPrefix(arg, "--match="):
 			re, next, code, ok := parseSymbolsMatch(args, i, stderr)
@@ -139,6 +132,22 @@ func parseSymbolsArgs(ctx context.Context, args []string, stdout, stderr io.Writ
 		return opts, exitcode.InvalidUsage, true
 	}
 	return opts, exitcode.Success, false
+}
+
+// parseSymbolsSource reads --source at args[*i] into opts and advances *i past
+// a separate value.
+func parseSymbolsSource(args []string, i *int, opts *symbolsOpts, stderr io.Writer) bool {
+	value, next, ok := flagValue(args, *i, "--source")
+	if !ok || value == "" {
+		fmt.Fprintln(stderr, "rgit: --source requires a revision")
+		printUsage(stderr, symbolsHelp)
+		return false
+	}
+	opts.source = value
+	if next {
+		*i++
+	}
+	return true
 }
 
 func parseSymbolsMatch(args []string, i int, stderr io.Writer) (re *regexp.Regexp, next bool, code exitcode.Code, ok bool) {
