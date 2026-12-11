@@ -1072,6 +1072,41 @@ func TestMergeStagedBlobSkipsOversizeBlob(t *testing.T) {
 	}
 }
 
+// Replaying a commit onto staged work in the same file reads its three blobs
+// in one cat-file --batch: three git calls a path, with merge-file and hash-object.
+func TestMergeStagedBlobReadsBlobsInOneBatch(t *testing.T) {
+	const base = "package a\n\nfunc A() {}\n\nfunc B() {}\n"
+	dir, _ := gittest.RepoWithFile(t.Context(), t, "a.go", base, "chore: initial")
+	repo := gitx.New(dir)
+	ctx := t.Context()
+	baseTree := strings.TrimSpace(gittest.Git(ctx, t, dir, "rev-parse", "HEAD^{tree}"))
+	stagedSHA, err := repo.HashObject(ctx, "a.go", []byte(strings.Replace(base, "func B() {}", "func B() { _ = 1 }", 1)))
+	if err != nil {
+		t.Fatalf("HashObject(staged): %v", err)
+	}
+	committedSHA, err := repo.HashObject(ctx, "a.go", []byte(strings.Replace(base, "func A() {}", "func A() { _ = 2 }", 1)))
+	if err != nil {
+		t.Fatalf("HashObject(committed): %v", err)
+	}
+	bin, countFile := gittest.CountingGit(t, "")
+	t.Setenv("PATH", bin)
+
+	if !repo.MergeStagedBlob(ctx, baseTree, "a.go", "100644", stagedSHA, "100644", committedSHA) {
+		t.Fatal("MergeStagedBlob ok = false; want the two edits merged")
+	}
+	info, err := os.Stat(countFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Size() != 3 {
+		t.Errorf("MergeStagedBlob ran %d git calls; want 3", info.Size())
+	}
+	// A tree where a blob belongs is no merge input.
+	if repo.MergeStagedBlob(ctx, baseTree, "a.go", "100644", stagedSHA, "100644", baseTree) {
+		t.Error("MergeStagedBlob merged a tree object; want it refused")
+	}
+}
+
 // An old directory whose commit still holds its lock survives the sweep; once
 // the lock is gone the same directory is removed.
 func TestNewOnlyIndexSweepSkipsLockedDirs(t *testing.T) {

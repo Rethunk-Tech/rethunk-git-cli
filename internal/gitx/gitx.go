@@ -412,12 +412,26 @@ func (r *Repo) BatchCatFile(ctx context.Context, requests []BatchCatFileRequest)
 	if len(requests) == 0 {
 		return nil, nil
 	}
-	for _, req := range requests {
+	selectors := make([]string, len(requests))
+	for i, req := range requests {
 		if err := rejectBatchSelector(req.Rev, req.Path); err != nil {
 			return nil, err
 		}
+		selectors[i] = req.Rev + ":" + req.Path
 	}
+	results, err := r.batchCatFile(ctx, selectors, false)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.retryPromisorBatchMisses(ctx, requests, results); err != nil {
+		return nil, err
+	}
+	return results, nil
+}
 
+// batchCatFile answers each selector line through one `git cat-file --batch`.
+// blobsOnly reports any other object type as absent.
+func (r *Repo) batchCatFile(ctx context.Context, selectors []string, blobsOnly bool) ([]BatchCatFileResult, error) {
 	args := []string{"cat-file", "--batch"}
 	full := append(gitPrefix(r.root), args...)
 	cmd := exec.CommandContext(ctx, "git", full...) //nolint:gosec // argv is fixed (git -C root cat-file --batch); rev:path selectors travel over stdin, never argv
@@ -441,8 +455,8 @@ func (r *Repo) BatchCatFile(ctx context.Context, requests []BatchCatFileRequest)
 	writeErrCh := make(chan error, 1)
 	go func() {
 		w := bufio.NewWriter(stdin)
-		for _, req := range requests {
-			if _, err := fmt.Fprintf(w, "%s:%s\n", req.Rev, req.Path); err != nil {
+		for _, selector := range selectors {
+			if _, err := fmt.Fprintf(w, "%s\n", selector); err != nil {
 				writeErrCh <- err
 				_ = stdin.Close()
 				return
@@ -453,7 +467,7 @@ func (r *Repo) BatchCatFile(ctx context.Context, requests []BatchCatFileRequest)
 		writeErrCh <- err
 	}()
 
-	results, readErr := readCatFileBatchResponses(stdout, len(requests), BatchCatFileMaxBlob)
+	results, readErr := readCatFileBatchResponses(stdout, len(selectors), BatchCatFileMaxBlob, blobsOnly)
 
 	// The writer goroutine's own error only matters when reading did not
 	// already fail: a write failure past the point every response was
@@ -473,9 +487,6 @@ func (r *Repo) BatchCatFile(ctx context.Context, requests []BatchCatFileRequest)
 			return nil, &GitError{Args: args, ExitCode: exitErr.ExitCode(), Stderr: stderr.Bytes()}
 		}
 		return nil, &ExecError{Args: args, Err: fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))}
-	}
-	if err := r.retryPromisorBatchMisses(ctx, requests, results); err != nil {
-		return nil, err
 	}
 	return results, nil
 }
@@ -540,7 +551,7 @@ func rejectBatchSelector(rev, path string) error {
 	return nil
 }
 
-func readCatFileBatchResponses(r io.Reader, count, maxBlob int) ([]BatchCatFileResult, error) {
+func readCatFileBatchResponses(r io.Reader, count, maxBlob int, blobsOnly bool) ([]BatchCatFileResult, error) {
 	br := bufio.NewReader(r)
 	results := make([]BatchCatFileResult, count)
 	for i := range count {
@@ -565,7 +576,7 @@ func readCatFileBatchResponses(r io.Reader, count, maxBlob int) ([]BatchCatFileR
 		if serr != nil || size < 0 {
 			return nil, fmt.Errorf("gitx: cat-file --batch: malformed size in header %q", header)
 		}
-		if size > maxBlob {
+		if size > maxBlob || (blobsOnly && fields[1] != "blob") {
 			// Drained rather than buffered: the response still has to be
 			// consumed for the next header to be readable, but its bytes are
 			// discarded as they stream past, so a huge blob costs no memory.
@@ -575,7 +586,7 @@ func readCatFileBatchResponses(r io.Reader, count, maxBlob int) ([]BatchCatFileR
 			if _, err := br.Discard(1); err != nil {
 				return nil, fmt.Errorf("gitx: cat-file --batch: reading trailing newline for response %d of %d: %w", i+1, count, err)
 			}
-			results[i] = BatchCatFileResult{Exists: true, TooLarge: true}
+			results[i] = BatchCatFileResult{Exists: size > maxBlob, TooLarge: size > maxBlob}
 			continue
 		}
 		content := make([]byte, size)
@@ -1865,21 +1876,18 @@ func (r *Repo) mergeStagedBlob(ctx context.Context, baseTree, path string, stage
 	if zero(staged) || zero(committed) {
 		return indexEntry{}, false
 	}
-	base, err := r.checkedLine(ctx, "rev-parse", "--verify", "--quiet", baseTree+":"+path)
+	base := baseTree + ":" + path
+	if strings.ContainsAny(path, "\n\x00") {
+		// Not expressible on a --batch line; its object name is.
+		var err error
+		if base, err = r.checkedLine(ctx, "rev-parse", "--verify", "--quiet", base); err != nil {
+			return indexEntry{}, false
+		}
+	}
+	selectors := []string{staged.sha, base, committed.sha}
+	blobs, err := r.batchCatFile(ctx, selectors, true)
 	if err != nil {
 		return indexEntry{}, false
-	}
-	sweepStaleOnlyDirs()
-	for _, sha := range []string{staged.sha, base, committed.sha} {
-		sizeLine, serr := r.checkedLine(ctx, "cat-file", "-s", sha)
-		if serr != nil {
-			return indexEntry{}, false
-		}
-		size, perr := strconv.Atoi(sizeLine)
-		if perr != nil || size > BatchCatFileMaxBlob {
-			// Same overlap-fail path: the caller keeps the committed entry.
-			return indexEntry{}, false
-		}
 	}
 	dir, err := os.MkdirTemp("", "rgit-merge-")
 	if err != nil {
@@ -1887,10 +1895,18 @@ func (r *Repo) mergeStagedBlob(ctx context.Context, baseTree, path string, stage
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	var files [3]string
-	for i, sha := range []string{staged.sha, base, committed.sha} {
-		content, err := r.checked(ctx, "cat-file", "blob", sha)
-		if err != nil {
+	for i, blob := range blobs {
+		if blob.TooLarge {
+			// Same overlap-fail path: the caller keeps the committed entry.
 			return indexEntry{}, false
+		}
+		content := blob.Content
+		if !blob.Exists {
+			// --batch does not fetch from a promisor remote; this does, and
+			// still fails for an object that is no blob.
+			if content, err = r.checked(ctx, "cat-file", "blob", selectors[i]); err != nil || len(content) > BatchCatFileMaxBlob {
+				return indexEntry{}, false
+			}
 		}
 		files[i] = filepath.Join(dir, strconv.Itoa(i))
 		if os.WriteFile(files[i], content, 0o600) != nil {

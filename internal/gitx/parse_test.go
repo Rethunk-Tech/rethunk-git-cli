@@ -284,7 +284,7 @@ func TestReadCatFileBatchResponses(t *testing.T) {
 			if maxBlob == 0 {
 				maxBlob = BatchCatFileMaxBlob
 			}
-			got, err := readCatFileBatchResponses(strings.NewReader(tt.in), tt.count, maxBlob)
+			got, err := readCatFileBatchResponses(strings.NewReader(tt.in), tt.count, maxBlob, false)
 			if tt.wantErr {
 				if err == nil {
 					t.Fatalf("readCatFileBatchResponses(%q) = %+v, nil; want an error", tt.in, got)
