@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/exitcode"
 )
@@ -24,12 +25,19 @@ func landDryRun(repos []string, asJSON bool, d landDeps) exitcode.Code {
 	if d.sha == "" {
 		ordered = orderByPins(ordered, pinDeps(ordered, d))
 	}
-	plan := make([]landDryRunRepo, 0, len(ordered))
+	// Each repo costs a fetch and maybe a rules lookup, so they run d.jobs at once; plan keeps run order.
+	plan := make([]landDryRunRepo, len(ordered))
+	slots := make(chan struct{}, max(d.jobs, 1))
+	var wg sync.WaitGroup
 	for i, r := range ordered {
-		p := dryRunRepo(r, d)
-		p.Order = i + 1
-		plan = append(plan, p)
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			plan[i] = dryRunRepo(r, d)
+			plan[i].Order = i + 1
+		})
 	}
+	wg.Wait()
 	if asJSON {
 		_ = json.NewEncoder(d.stdout).Encode(struct {
 			Repos []landDryRunRepo `json:"repos"`

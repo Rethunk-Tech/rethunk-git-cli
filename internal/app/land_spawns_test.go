@@ -4,6 +4,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gittest"
 )
@@ -26,6 +27,28 @@ func (c countVerbs) run(dir string, args ...string) (string, error) {
 	c.n[""]++
 	c.mu.Unlock()
 	return c.gitRunner.run(dir, args...)
+}
+
+// holdFetch keeps one repo's fetch open until another repo's fetch has returned.
+type holdFetch struct {
+	gitRunner
+	t           *testing.T
+	held, other string
+	otherDone   chan struct{}
+}
+
+// A dry run fetches its repos at once and still prints them in run order.
+func TestLandDryRunFetchesReposAtOnce(t *testing.T) {
+	t.Parallel()
+	app, lib := pinnedPair(t)
+	d, stdout, _ := landDepsOut(t)
+	d.jobs = 2
+	d.git = holdFetch{gitRunner: d.git, t: t, held: lib, other: app, otherDone: make(chan struct{})}
+	runLandOK(t, d, "", "--dry-run", "--repos", app, lib)
+	out := stdout.String()
+	if li, ai := strings.Index(out, "1. "+lib+": would push"), strings.Index(out, "2. "+app+": would push"); li != 0 || ai < 0 {
+		t.Errorf("stdout = %q; want lib first, then app", out)
+	}
 }
 
 // A pin on no remote tag must cost one containment query, however many tags the remote lists.
