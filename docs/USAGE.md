@@ -430,6 +430,10 @@ merge or merge-queue request.
   remote reports, which is then recorded; with no remote, or an empty one, the branch the main checkout
   is on; last, `init.defaultBranch`, `main` or `master` if that branch exists. REMOTE is the current
   branch's remote, else `origin`, else the only remote.
+- **Push remote:** where a bare `git push` of the default branch goes: `branch.<default>.pushRemote`, then
+  `remote.pushDefault`, then the branch's upstream remote, then `origin`. Rules, PRs and the push use it
+  (a remote under another name replaces `origin` in the `origin moved` line); ahead and behind are counted
+  against the upstream. A changed submodule pin must be on a branch or tag of the submodule's own remote.
 - **Rules lookup:** if the `gh` lookup fails, the last successful one (cached in `~/.cache/rgit/github-settings.json`) is used, with a warning.
 - **Skips:** dirty or off-default repos are skipped (exit 14); untracked, non-ignored files make the repo red, since the gate would run with them; a repo with nothing to push is skipped with exit 0.
 - **Catch-up:** before anything else, each repo on a clean default branch that is behind its

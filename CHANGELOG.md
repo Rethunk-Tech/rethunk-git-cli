@@ -38,6 +38,7 @@ Notable changes to `rgit`. The format follows
 - `rgit log REV` and `rgit log A..B` list that revision's history instead of nothing, and a positional that is no path, revision or deleted file exits 129 instead of an empty success.
 - `rgit commit FILE:SYM` no longer commits a symbol as deleted when a syntax error in the worktree file hides it from the parse; it exits 3 naming the line the parse gave up near, and `rgit diff` marks that row `UNPARSED`.
 - `rgit land` finds a default branch that is not `main` or `master` without `refs/remotes/origin/HEAD`: from a remote not named `origin`, from the HEAD the remote reports (then recorded), or, with no remote or an empty one, from the main checkout's branch.
+- `rgit land` pushes where `git push` would (`branch.<default>.pushRemote`, then `remote.pushDefault`, before the upstream remote), and checks a submodule pin against the submodule's own remote instead of `origin`.
 - `rgit land` names a pull-request policy on a host other than github.com (`HOST requires a pull request; land opens PRs on github.com only`) instead of relaying the raw push rejection.
 - `rgit land --jobs` keeps every repo's cached GitHub settings when several repos save at once.
 - `rgit land` says which time limit killed a gate, `gh` or `make` child instead of `signal: killed`.

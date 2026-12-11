@@ -91,7 +91,7 @@ func dryRunRepo(r string, d landDeps) landDryRunRepo {
 		}
 	}
 	p.Ahead = strings.Split(log, "\n")
-	remote := upstreamRemote(repo, def, d)
+	remote := pushRemote(repo, def, d)
 	var rules []string
 	if slug := slugFromOrigin(gitLine(repo, d, "config", "--get", "remote."+remote+".url")); slug != "" {
 		rules = lookupRules(slug, def, d)

@@ -31,6 +31,38 @@ func TestLandNamesPullRequestPolicyOnOtherHost(t *testing.T) {
 	}
 }
 
+// Land pushes where a bare git push would: remote.pushDefault beats the branch's upstream remote.
+// A submodule's pin is looked for on the submodule's own remote, whatever it is called.
+func TestLandPushesToPushRemote(t *testing.T) {
+	t.Parallel()
+	dir, bare := repoWithOrigin(t)
+	fork := t.TempDir()
+	gitOut(t, fork, "init", "--bare", "-b", "main")
+	gitOut(t, dir, "remote", "add", "fork", fork)
+	gitOut(t, dir, "push", "-q", "fork", "main")
+	gitOut(t, dir, "config", "remote.pushDefault", "fork")
+	base := gittest.Head(t.Context(), t, dir)
+	gittest.Write(t, dir, "ahead.txt", "x\n")
+	gittest.Commit(t.Context(), t, dir, "ahead")
+	tip := gittest.Head(t.Context(), t, dir)
+
+	d, stdout, _ := landDepsOut(t)
+	runLandOK(t, d, "", "--repos", dir)
+	if got := gittest.Head(t.Context(), t, fork); got != tip {
+		t.Errorf("fork at %s; want the pushed %s (stdout %q)", got, tip, stdout.String())
+	}
+	if got := gittest.Head(t.Context(), t, bare); got != base {
+		t.Errorf("origin moved to %s; the push belongs to fork", got)
+	}
+
+	gitOut(t, dir, "remote", "rename", "fork", "up")
+	gitOut(t, dir, "remote", "remove", "origin")
+	gitOut(t, dir, "config", "branch.main.remote", "up")
+	if !pinPublished(dir, tip, d) {
+		t.Error("a pin on the submodule's remote up counted as unpublished")
+	}
+}
+
 // The default branch is found without origin/HEAD and under any name: from the remote's own HEAD
 // (then stored), from a remote not called origin, and from the main checkout when there is no remote.
 func TestLandDefaultBranchDiscovery(t *testing.T) {

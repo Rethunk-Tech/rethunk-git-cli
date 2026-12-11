@@ -1079,9 +1079,9 @@ func landOne(r string, d landDeps) landResult {
 		return res
 	}
 	// Push and branch the gated commit, not whatever HEAD became after the gate.
-	res = landByRules(repo, def, d, landPushOpts{remote: upstreamRemote(repo, def, d), pushRef: gated, pushTo: def, prRef: gated, logRange: "@{u}.." + gated})
+	res = landByRules(repo, def, d, landPushOpts{remote: pushRemote(repo, def, d), pushRef: gated, pushTo: def, prRef: gated, logRange: "@{u}.." + gated})
 	if res.Kind == landPR && !flagNotEnqueued(&res) {
-		resetToRemote(repo, upstreamRemote(repo, def, d)+"/"+def, gated, d, &res)
+		resetToRemote(repo, pushRemote(repo, def, d)+"/"+def, gated, d, &res)
 	}
 	return res
 }
@@ -1226,7 +1226,7 @@ func landSha(repo, def string, d landDeps) landResult {
 			return res
 		}
 	}
-	res = landByRules(repo, def, d, landPushOpts{remote: upstreamRemote(repo, def, d), pushRef: sha, pushTo: def, prRef: sha, logRange: "@{u}.." + sha})
+	res = landByRules(repo, def, d, landPushOpts{remote: pushRemote(repo, def, d), pushRef: sha, pushTo: def, prRef: sha, logRange: "@{u}.." + sha})
 	if res.Kind == landPR {
 		flagNotEnqueued(&res)
 	}
@@ -1647,7 +1647,7 @@ func prepareLandBranch(repoArg, branch, chainBase string, noPush bool, d landDep
 	}
 	remote := ""
 	if !noPush {
-		remote = upstreamRemote(repo, def, d)
+		remote = pushRemote(repo, def, d)
 		_, _ = d.git.run(repo, "fetch", "-q", remote)
 	}
 	if !noPush && !dirty {
@@ -1973,7 +1973,7 @@ func finishLandBranch(ctx context.Context, prep landBranchPrep, logPath string, 
 
 // cleanupLandBranch writes resetToRemote's warnings into res, which printLandBranchResult prints.
 func cleanupLandBranch(prep landBranchPrep, res *landResult, local bool, d landDeps) {
-	remote := upstreamRemote(prep.repo, prep.def, d)
+	remote := pushRemote(prep.repo, prep.def, d)
 	if prep.dirty && !local {
 		_, _ = d.git.run(prep.repo, "fetch", "-q", remote)
 	} else if !prep.dirty && res.Route != "direct" {
@@ -2373,9 +2373,9 @@ func pushDirect(repo, pushDir, remote string, d landDeps, opts landPushOpts, res
 		res.SHA = pushed
 		res.Lines = []string{summaryPushed(repo, pushed)}
 	case pushRetryable(out):
-		msg := repo + ": error: origin moved; nothing pushed, re-run"
+		msg := repo + ": error: " + remote + " moved; nothing pushed, re-run"
 		if opts.afterGate {
-			msg = repo + ": error: origin moved during the gate; nothing pushed, re-run"
+			msg = repo + ": error: " + remote + " moved during the gate; nothing pushed, re-run"
 		}
 		res.Kind = landRed
 		res.Moved = true
@@ -2409,8 +2409,18 @@ func remoteHolds(dir string, d landDeps, remote, pushed, to string) bool {
 	return err == nil && len(f) > 0 && f[0] == strings.TrimSpace(want)
 }
 
-// upstreamRemote is the remote the default branch tracks, so the rules, the push and
-// the ls-remote check all talk to the one remote a bare `git push` would use.
+// pushRemote is the remote a bare `git push` of the default branch goes to, by git's own precedence,
+// so the rules, the push and the ls-remote check all talk to that one remote.
+func pushRemote(repo, def string, d landDeps) string {
+	for _, key := range []string{"branch." + def + ".pushRemote", "remote.pushDefault"} {
+		if r := gitLine(repo, d, "config", "--get", key); r != "" {
+			return r
+		}
+	}
+	return upstreamRemote(repo, def, d)
+}
+
+// upstreamRemote is the remote the default branch tracks: where ahead and behind are counted.
 func upstreamRemote(repo, def string, d landDeps) string {
 	if k := d.known; k != nil && repo == k.repo && def == k.def && k.remote != "" {
 		return k.remote
@@ -2781,7 +2791,7 @@ func fastForwardDefaultAfterMerge(repo, def string, d landDeps) {
 	if repo == "" || def == "" {
 		return
 	}
-	remote := upstreamRemote(repo, def, d)
+	remote := pushRemote(repo, def, d)
 	if out, err := d.git.run(repo, "fetch", "-q", remote); err != nil {
 		fmt.Fprintf(d.stderr, "rgit land: %s: left %s (%s)\n", repo, def, gitErrDetail(out, err))
 		return
@@ -2843,9 +2853,10 @@ func unpublishedPin(dir, logRange string, d landDeps) string {
 		if _, err := d.git.run(sub, "cat-file", "-e", sha+"^{commit}"); err != nil {
 			continue
 		}
-		_, _ = d.git.run(sub, "fetch", "--quiet", "--tags", "origin")
+		remote := pinRemote(sub, d)
+		_, _ = d.git.run(sub, "fetch", "--quiet", "--tags", remote)
 		if !pinPublished(sub, sha, d) {
-			return path + " at " + sha
+			return path + " at " + sha + " is not on any branch or tag of its remote " + remote
 		}
 	}
 	return ""
@@ -2855,20 +2866,30 @@ func unpublishedPin(dir, logRange string, d landDeps) string {
 // every changed pin is published, else a refusal naming the unpublished pin.
 func pushSubmodulePin(dir, logRange string, d landDeps) (flag, refusal string) {
 	if pin := unpublishedPin(dir, logRange, d); pin != "" {
-		return "", "submodule " + pin + " is not on any remote branch or tag; push the submodule first"
+		return "", "submodule " + pin + "; push the submodule first"
 	}
 	return "--recurse-submodules=no", ""
+}
+
+// pinRemote is the remote a submodule publishes to: its branch's, as git picks for a submodule, and
+// origin when it is detached or has no other answer.
+func pinRemote(sub string, d landDeps) string {
+	if r := defaultRemote(sub, d); r != "" {
+		return r
+	}
+	return "origin"
 }
 
 // pinPublished reports whether a remote branch contains sha, or sha is an
 // ancestor of a tag the remote lists. Local tags are not consulted: one never
 // pushed would otherwise count.
 func pinPublished(sub, sha string, d landDeps) bool {
-	held, err := d.git.run(sub, "for-each-ref", "--contains", sha, "--count=1", "--format=%(refname)", "refs/remotes/origin")
+	remote := pinRemote(sub, d)
+	held, err := d.git.run(sub, "for-each-ref", "--contains", sha, "--count=1", "--format=%(refname)", "refs/remotes/"+remote)
 	if err == nil && strings.TrimSpace(held) != "" {
 		return true
 	}
-	tags, err := d.git.run(sub, "ls-remote", "--tags", "origin")
+	tags, err := d.git.run(sub, "ls-remote", "--tags", remote)
 	if err != nil {
 		return false
 	}
