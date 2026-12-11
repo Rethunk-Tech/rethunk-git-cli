@@ -278,8 +278,10 @@ _rgit_completion() {
             diff|commit|show|blame|log)
                 local -a syms=()
                 mapfile -t syms < <(_rgit_symbols "$file" "$cmd" "${cdirs[@]}")
-                local IFS=$'\n'
-                COMPREPLY=( $(compgen -P "${file}:" -W "${syms[*]}" -- "$symprefix") )
+                # A plain prefix match: compgen -W would expand $(...) and backticks in names read from the file.
+                local s
+                COMPREPLY=()
+                for s in "${syms[@]}"; do [[ "$s" == "$symprefix"* ]] && COMPREPLY+=("${file}:$s"); done
                 if [[ "$full" != "$cur" ]]; then
                     local lead="${full%"${full##*:}"}" n
                     for n in "${!COMPREPLY[@]}"; do COMPREPLY[n]="${COMPREPLY[n]#"$lead"}"; done

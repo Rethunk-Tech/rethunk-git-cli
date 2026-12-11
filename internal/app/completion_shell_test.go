@@ -19,7 +19,7 @@ func runCompletionShell(t *testing.T, shell, script, body string) string {
 	}
 	dir := t.TempDir()
 	repo := filepath.Join(dir, "repo")
-	stub := "#!/bin/sh\ndir=\"\"\nif [ \"$1\" = -C ]; then dir=$2; shift 2; fi\n[ \"$dir\" = \"" + repo + "\" ] || exit 0\n[ \"$1\" = symbols ] || exit 0\ncase \"$2\" in *.css) printf 'a:hover\\nbody\\n';; *.ts) printf 'describe:p.it:adds two\\nother\\n';; *) printf 'Bar\\nBaz\\n';; esac\nexit 0\n"
+	stub := "#!/bin/sh\ndir=\"\"\nif [ \"$1\" = -C ]; then dir=$2; shift 2; fi\n[ \"$dir\" = \"" + repo + "\" ] || exit 0\n[ \"$1\" = symbols ] || exit 0\ncase \"$2\" in *.css) printf 'a:hover\\nbody\\n';; *.ts) printf 'describe:p.it:adds two\\nother\\n';; *.js) printf '%s\\n' '$(echo INJECTED)' safe;; *) printf 'Bar\\nBaz\\n';; esac\nexit 0\n"
 	if err := os.WriteFile(filepath.Join(dir, "rgit"), []byte(stub), 0o700); err != nil { //nolint:gosec // executable test stub
 		t.Fatal(err)
 	}
@@ -48,6 +48,7 @@ func TestBashCompletion_SymbolAfterReadlineSplitsAtColon(t *testing.T) {
 		{"nested call anchor, split", "rgit -C @REPO@ show a.test.ts : describe : p", "8", "p.it:adds two"},
 		{"css anchor, unsplit", "rgit -C @REPO@ show a.css:a:h", "4", "a.css:a:hover"},
 		{"quoted, -C", "rgit -C \"'@REPO@'\" show a.go:B", "4", "a.go:Bar a.go:Baz"},
+		{"command substitution in a name stays literal", "rgit -C @REPO@ show a.js:$", "4", "a.js:$(echo INJECTED)"},
 	} {
 		got := runCompletionShell(t, "bash", bashCompletionScript,
 			". @SCRIPT@; COMP_WORDS=("+tc.words+"); COMP_CWORD="+tc.cword+"; _rgit_completion; echo \"${COMPREPLY[*]}\"")
