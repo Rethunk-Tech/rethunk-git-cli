@@ -618,10 +618,13 @@ func TestRun_BatchesGitCatFileAcrossManyChangedFiles(t *testing.T) {
 	for i := range fileCount {
 		gittest.Write(t, dir, fmt.Sprintf("f%d.go", i), fmt.Sprintf("package p\n\nfunc F%d() int { return %d }\n", i, i))
 	}
+	// No extension: its grammar is decided by sniffing a shebang from the blob.
+	gittest.Write(t, dir, "Makefile", "all:\n\ttrue\n")
 	gittest.Commit(t.Context(), t, dir, "chore: initial")
 	for i := range fileCount {
 		gittest.Write(t, dir, fmt.Sprintf("f%d.go", i), fmt.Sprintf("package p\n\nfunc F%d() int { return %d }\n", i, i+100))
 	}
+	gittest.Write(t, dir, "Makefile", "all:\n\tfalse\n")
 	// One file deleted and one added: each has a side with no blob.
 	if err := os.Remove(filepath.Join(dir, "f0.go")); err != nil {
 		t.Fatal(err)
@@ -642,13 +645,13 @@ func TestRun_BatchesGitCatFileAcrossManyChangedFiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if len(report.Files) != fileCount+1 {
-		t.Fatalf("len(report.Files) = %d; want %d", len(report.Files), fileCount+1)
+	if len(report.Files) != fileCount+2 {
+		t.Fatalf("len(report.Files) = %d; want %d", len(report.Files), fileCount+2)
 	}
 	// Modes and added/deleted status come from the one raw diff record per
 	// file, so no file costs a tree lookup.
 	if n, rerr := os.ReadFile(filepath.Clean(lsTreeCount)); rerr == nil {
-		t.Errorf("ls-tree ran %d time(s) for %d files; want none", len(n), fileCount+1)
+		t.Errorf("ls-tree ran %d time(s) for %d files; want none", len(n), fileCount+2)
 	} else if !os.IsNotExist(rerr) {
 		t.Fatal(rerr)
 	}

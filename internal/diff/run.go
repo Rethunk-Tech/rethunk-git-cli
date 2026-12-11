@@ -248,8 +248,8 @@ func buildFileReport(ctx context.Context, repo *gitx.Repo, root string, scope Sc
 	// first (worktree / index / revision), then Old so a deleted
 	// extensionless script still keeps the interpreter that blob carried.
 	lang, ok, _, langErr := resolve.LanguageForPathFolding(root, newPath, ignoreCase, resolve.FirstShebangSample(
-		shebangSample(ctx, repo, root, newPath, scope.New),
-		shebangSample(ctx, repo, root, oldPath, scope.Old),
+		shebangSample(ctx, repo, root, newPath, scope.New, cache),
+		shebangSample(ctx, repo, root, oldPath, scope.Old, cache),
 	))
 	if langErr != nil {
 		return nil, nil, langErr
@@ -536,8 +536,8 @@ func validateSym(ctx context.Context, repo *gitx.Repo, root string, scope Scope,
 	}
 
 	lang, ok, _, langErr := resolve.LanguageForPathFolding(root, s.File, ignoreCase, resolve.FirstShebangSample(
-		shebangSample(ctx, repo, root, s.File, scope.New),
-		shebangSample(ctx, repo, root, s.File, scope.Old),
+		shebangSample(ctx, repo, root, s.File, scope.New, nil),
+		shebangSample(ctx, repo, root, s.File, scope.Old, nil),
 	))
 	if langErr != nil {
 		return nil, langErr
@@ -660,16 +660,18 @@ func sortReport(report *Report) {
 	slices.SortFunc(report.Files, func(a, b FileReport) int { return cmp.Compare(a.Path, b.Path) })
 }
 
-func shebangSample(ctx context.Context, repo *gitx.Repo, root, path string, side contentSide) resolve.HeadShebangSample {
+// shebangSample is the first bytes of path on side, taken from cache when the
+// blob is already held there (cache may be nil).
+func shebangSample(ctx context.Context, repo *gitx.Repo, root, path string, side contentSide, cache *blobCache) resolve.HeadShebangSample {
 	switch side.kind {
 	case sideWorktree:
 		return resolve.WorktreeShebangSample(root, path)
-	case sideIndex:
+	case sideIndex, sideRev:
+		// rev is "" for the index side, which is how CatFile names it too.
 		return func() ([]byte, bool, error) {
-			return repo.CatFileSample(ctx, "", path, resolve.ShebangPeekBytes)
-		}
-	case sideRev:
-		return func() ([]byte, bool, error) {
+			if res, ok := cache.lookup(side.rev, path); ok && !res.TooLarge {
+				return res.Content[:min(len(res.Content), resolve.ShebangPeekBytes)], res.Exists, nil
+			}
 			return repo.CatFileSample(ctx, side.rev, path, resolve.ShebangPeekBytes)
 		}
 	default:
