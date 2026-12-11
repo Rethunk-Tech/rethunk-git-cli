@@ -41,6 +41,11 @@ directory) runs on HEAD first; a red gate pushes nothing for that repo, and
 its line names the failing gates and the log path. If HEAD or the tree
 changes during the gate, nothing is pushed.
 
+The push goes where a bare git push would (branch.DEF.pushRemote, then
+remote.pushDefault, then the upstream remote). A default branch with no upstream
+and a single remote that lacks it is published there with its upstream set.
+--branch run from a linked worktree lands in the main checkout.
+
 Repos land concurrently, --jobs N at a time (default: a quarter of the CPUs, at least 2).
 A repo waits for the repos it pins, and an umbrella for every repo before it.
 
