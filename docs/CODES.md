@@ -475,7 +475,7 @@ unchanged. `SYMBOL` is last (unbounded); split on the first tab.
 ```
 
 `file` when `--with-filename` or several files. `kind` is find's short kind
-(`function`, `method`, ...). `start`/`end` with
+(`function`, `method`, ...). Unlike `find --json`, `start`/`end` are strings. They appear with
 `--with-lines`, as strings. `--json` with `--porcelain` is 129.
 
 ### `rgit find --json`
