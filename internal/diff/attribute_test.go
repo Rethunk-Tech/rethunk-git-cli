@@ -255,7 +255,7 @@ func attributeSymbols(lang resolve.Language, oldSrc, newSrc []byte, totalAdded, 
 		return nil, err
 	}
 	defer newFile.Close()
-	rows, _, err := attributeSymbolsOpen(lang, oldSrc, newSrc, oldFile, newFile, totalAdded, totalDeleted, false)
+	rows, _, err := attributeSymbolsOpen(lang, oldSrc, newSrc, oldFile, newFile, totalAdded, totalDeleted, "")
 	return rows, err
 }
 

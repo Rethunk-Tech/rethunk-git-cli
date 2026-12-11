@@ -469,6 +469,22 @@ func resolveRevPathScope(a, b cli.RevPath) Scope {
 // but per-symbol content diffing needs an actual revision to read, so the
 // merge base has to be resolved explicitly.
 func resolveRangeScope(ctx context.Context, repo *gitx.Repo, rangeToken string) (Scope, error) {
+	// Check the ends first so an unknown revision is reported as one line,
+	// not as the git invocation that failed on it.
+	ends := RangeEnds(rangeToken)
+	if len(ends) == 0 {
+		ends = []string{rangeToken}
+	}
+	for _, e := range ends {
+		if e == "" {
+			continue
+		}
+		if _, ok, err := repo.RevParseVerify(ctx, e); err != nil {
+			return Scope{}, err
+		} else if !ok {
+			return Scope{}, &RangeError{Token: rangeToken}
+		}
+	}
 	if a, b, ok := strings.Cut(rangeToken, "..."); ok {
 		if a == "" {
 			a = "HEAD"
@@ -597,3 +613,8 @@ func RangeEnds(token string) []string {
 	}
 	return []string{token}
 }
+
+// RangeError is a revision range naming a revision git does not know.
+type RangeError struct{ Token string }
+
+func (e *RangeError) Error() string { return "not a valid revision range: " + e.Token }

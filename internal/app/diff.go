@@ -42,6 +42,11 @@ type diffFlags struct {
 	nameStatus   bool
 	ignoreSpace  bool
 	unified      int
+	unifiedSet   bool
+	ignoreSpaceB bool
+	ignoreBlank  bool
+	noColor      bool
+	color        string
 	syms         []string
 	files        []string
 }
@@ -60,7 +65,9 @@ func runDiff(ctx context.Context, dir string, args []string, stdout, stderr io.W
 		return code
 	}
 
-	if fs.Changed("unified") {
+	patchTyped := f.patch
+	f.unifiedSet = fs.Changed("unified")
+	if f.unifiedSet {
 		if f.unified < 0 {
 			fmt.Fprintln(stderr, "rgit: -U takes a non-negative line count")
 			return exitcode.InvalidUsage
@@ -77,6 +84,14 @@ func runDiff(ctx context.Context, dir string, args []string, stdout, stderr io.W
 		return exitcode.InvalidUsage
 	}
 	asJSON := jsonFlag(ctx) || f.asJSON
+	if f.unifiedSet && !patchTyped && (f.porcelain || asJSON) {
+		format := "--porcelain"
+		if !f.porcelain {
+			format = "--json"
+		}
+		fmt.Fprintf(stderr, "rgit: -U/--unified implies --patch, which is mutually exclusive with %s\n", format)
+		return exitcode.InvalidUsage
+	}
 	if code := refuseDiffFormatConflict(f.porcelain, asJSON, f.patch, f.quiet, stderr); code != exitcode.Success {
 		return code
 	}
@@ -154,7 +169,12 @@ func registerDiffFlags(fs *pflag.FlagSet, f *diffFlags) {
 	fs.BoolVar(&f.nameOnly, "name-only", false, "one line per changed file")
 	fs.BoolVar(&f.nameStatus, "name-status", false, "FILE<TAB>STATUS, one line per status a file's rows carry")
 	fs.BoolVarP(&f.ignoreSpace, "ignore-all-space", "w", false, "ignore whitespace in file totals and the patch")
-	fs.IntVarP(&f.unified, "unified", "U", -1, "patch with `n` lines of context")
+	fs.BoolVarP(&f.ignoreSpaceB, "ignore-space-change", "b", false, "ignore changes in the amount of whitespace in file totals and the patch")
+	fs.BoolVar(&f.ignoreBlank, "ignore-blank-lines", false, "ignore blank-line-only changes in file totals and the patch")
+	fs.BoolVar(&f.noColor, "no-color", false, "never colour the patch")
+	fs.StringVar(&f.color, "color", "", "colour the patch: `when` is always, never or auto")
+	fs.Lookup("color").NoOptDefVal = "always"
+	fs.IntVarP(&f.unified, "unified", "U", 0, "patch with `n` lines of context")
 	fs.StringVar(&f.pathspecFile, "pathspec-from-file", "", "read targets from a file, or - for stdin")
 	fs.BoolVar(&f.pathspecNUL, "pathspec-file-nul", false, "separate pathspec-file targets with NUL")
 }
@@ -284,10 +304,23 @@ func buildDiffOptions(ctx context.Context, f *diffFlags, positionals []string, r
 // forwardGitFlags sets the options git diff itself implements.
 func (f *diffFlags) forwardGitFlags(opts *diffpkg.Options) {
 	if f.ignoreSpace {
-		opts.ExtraDiffArgs = []string{"-w"}
+		opts.ExtraDiffArgs = append(opts.ExtraDiffArgs, "-w")
 	}
-	if f.unified >= 0 {
-		opts.PatchArgs = []string{fmt.Sprintf("-U%d", f.unified)}
+	if f.ignoreSpaceB {
+		opts.ExtraDiffArgs = append(opts.ExtraDiffArgs, "-b")
+	}
+	if f.ignoreBlank {
+		opts.ExtraDiffArgs = append(opts.ExtraDiffArgs, "--ignore-blank-lines")
+	}
+	if f.unifiedSet {
+		opts.PatchArgs = append(opts.PatchArgs, fmt.Sprintf("-U%d", f.unified))
+	}
+	// Colour only shapes the patch body; the numstat parse must stay plain.
+	if f.noColor {
+		opts.PatchArgs = append(opts.PatchArgs, "--no-color")
+	}
+	if f.color != "" {
+		opts.PatchArgs = append(opts.PatchArgs, "--color="+f.color)
 	}
 }
 
@@ -296,6 +329,10 @@ func diffRunFailure(err error, stderr io.Writer, fold bool) exitcode.Code {
 	if uerr, ok := errors.AsType[*diffpkg.UsageError](err); ok {
 		fmt.Fprintf(stderr, "rgit: %v\n", uerr)
 		return exitcode.InvalidUsage
+	}
+	if rerr, ok := errors.AsType[*diffpkg.RangeError](err); ok {
+		fmt.Fprintf(stderr, "rgit: %v\n", rerr)
+		return exitcode.GitFailure
 	}
 	// A --sym/bare-anchor value that does not resolve (internal/diff's
 	// validateSyms): the same *resolve.ResolveError rgit commit produces

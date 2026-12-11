@@ -83,7 +83,7 @@ func Run(ctx context.Context, repo *gitx.Repo, root string, opts Options) (*Repo
 			return nil, err
 		}
 		files, warnings, err := parallelFileReports(ctx, len(window), func(i int) (*FileReport, []string, error) {
-			return buildFileReport(ctx, repo, root, scope, window[i], symFiltered, slices.Contains(opts.ExtraDiffArgs, "-w"), cache)
+			return buildFileReport(ctx, repo, root, scope, window[i], symFiltered, spaceMode(opts.ExtraDiffArgs), cache)
 		})
 		if err != nil {
 			return nil, err
@@ -131,6 +131,16 @@ func Run(ctx context.Context, repo *gitx.Repo, root string, opts Options) (*Repo
 	applyFilters(report, canonicalSyms)
 	sortReport(report)
 	return report, nil
+}
+
+// spaceMode is the whitespace flag among git's diff args, "" when none.
+func spaceMode(args []string) string {
+	for _, a := range []string{"-w", "-b"} {
+		if slices.Contains(args, a) {
+			return a
+		}
+	}
+	return ""
 }
 
 // maxConcurrentFileReports bounds how many buildFileReport/buildUntrackedReport
@@ -230,7 +240,7 @@ loop:
 // that fan-out (the sequential loop this replaced could get away with it,
 // concurrent callers cannot) -- the caller merges every call's own return
 // values back into the one Report once all of them have finished.
-func buildFileReport(ctx context.Context, repo *gitx.Repo, root string, scope Scope, e gitx.NumstatEntry, symFiltered, ignoreSpace bool, cache *blobCache) (fr *FileReport, warnings []string, err error) {
+func buildFileReport(ctx context.Context, repo *gitx.Repo, root string, scope Scope, e gitx.NumstatEntry, symFiltered bool, ignoreSpace string, cache *blobCache) (fr *FileReport, warnings []string, err error) {
 	oldPath, newPath := entryPaths(e)
 	addedStr, deletedStr := e.Added, e.Deleted
 	// The worktree copy of a conflicted path is conflict markers, not code.
@@ -401,7 +411,7 @@ func buildUntrackedReport(ctx context.Context, repo *gitx.Repo, root, path strin
 	}
 	defer oldFile.Close()
 
-	rows, notices, err := attributeSymbolsOpen(lang, nil, content, oldFile, newFile, countLines(content), 0, false)
+	rows, notices, err := attributeSymbolsOpen(lang, nil, content, oldFile, newFile, countLines(content), 0, "")
 	if err != nil {
 		return nil, nil, err
 	}

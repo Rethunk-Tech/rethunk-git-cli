@@ -663,6 +663,9 @@ first colon. Failure (no repo, not on
 | `--name-only` | (`diff`) One line per changed file. Exclusive with `--name-status`, `--porcelain`, `--json`, `-p`. |
 | `--name-status` | (`diff`) `FILE<TAB>STATUS`, one line per status the file's rows carry. Same exclusions. |
 | `-w`, `--ignore-all-space` | (`diff`) Forwarded to git: file totals and the `-p` patch ignore whitespace, and a file whose only change is whitespace is not listed. Per-symbol counts ignore it too, so a symbol changed only in whitespace has no row. |
+| `-b`, `--ignore-space-change` | (`diff`) Forwarded to git like `-w`; per-symbol counts ignore changes in the amount of whitespace too. |
+| `--ignore-blank-lines` | (`diff`) Forwarded to git for file totals and the `-p` patch. |
+| `--color[=WHEN]`, `--no-color` | (`diff`) Forwarded to the `-p` patch only; the report is never coloured. |
 | `-U<n>`, `--unified=<n>` | (`diff`) Patch with `n` lines of context; implies `-p`. |
 | `-w`, `-M`, `-C`, `-e`, `-s`, `--date FORMAT` | (`blame`) Forwarded to `git blame`. |
 | `--porcelain` | (`show`) Length-framed extents. |

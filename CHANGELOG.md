@@ -11,6 +11,7 @@ Notable changes to `rgit`. The format follows
 - `rgit symbols --source REV FILE...` lists the symbols of `REV:FILE`; `symbols --json` records carry `kind`, as `find --json` does.
 - `rgit log` takes several anchors (a `FILE:SYMBOL` header line, an `anchor` field on porcelain and JSON records), `--sym`, and forwards `-S`, `-G`, `--skip`, `--committer`, `--no-merges`, `--merges`, `--reverse`, `-i`, `--all`; `--after`/`--before` alias `--since`/`--until` and `--oneline` is accepted. Bare `rgit log` is plain history.
 - `rgit blame` forwards `-l`, `-t`, `-f`, `-n`, `-c`, `--root`, `--line-porcelain`, `--since`, `--ignore-rev` and `--ignore-revs-file`, repeats `-C` as typed and accepts `-M<n>`/`-C<n>`; `show` and `blame` take `--sym`.
+- `rgit diff -b`/`--ignore-space-change` and `--ignore-blank-lines` are forwarded to git (`-b` also in per-symbol counts); `--color[=WHEN]` and `--no-color` reach the patch.
 - `rgit log` takes `--author=`, `--grep=`, `--first-parent` and `-NUM`, one `A..B`/`A...B` range beside `FILE:SYMBOL`, and lists whole-repo history for a bare count or filter; `--json` commits carry `author` and `date`.
 - `rgit diff --name-only` and `--name-status` list the changed files from the report's rows, and `rgit diff REV^!` is `REV^..REV`.
 - `rgit diff -w`/`--ignore-all-space` and `-U<n>`/`--unified=<n>` are forwarded to git: `-w` for both the file totals and the patch, `-U` for the patch, which it implies.
@@ -53,6 +54,8 @@ Notable changes to `rgit`. The format follows
 ### Fixed
 
 - `rgit find --limit 0` no longer reports "no symbols matching" for a query that matches; it prints nothing and exits 0.
+- `rgit diff` with an unknown revision in a range prints `not a valid revision range: X` instead of git's command line; `diff --help` no longer shows `-U` default `-1`, and `-U` with `--porcelain`/`--json` names `-U`.
+- `rgit commit --dry-run` on part of a new file gives the blank line after `@header` to the next symbol, as `rgit diff` does.
 - `rgit diff -w` ignores whitespace in per-symbol counts too, so symbol rows sum to the file totals.
 - A symbol moved to the top of a CRLF file no longer leaves a phantom `(unanchorable)` row.
 - A path or anchor below a deinitialised submodule exits 10 like an initialised one; the gitlink is read from the index.

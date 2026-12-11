@@ -635,7 +635,7 @@ func indexRegions(regions []region) map[string]resolve.Extent {
 // file's true total" true by construction. It clamps at zero: isolated
 // per-symbol diffs and git's whole-file diff can align ambiguous content
 // (duplicate lines, say) differently.
-func attributeSymbolsOpen(lang resolve.Language, oldSrc, newSrc []byte, oldFile, newFile declResolver, totalAdded, totalDeleted int, ignoreSpace bool) ([]Row, []string, error) {
+func attributeSymbolsOpen(lang resolve.Language, oldSrc, newSrc []byte, oldFile, newFile declResolver, totalAdded, totalDeleted int, ignoreSpace string) ([]Row, []string, error) {
 	oldRegions, err := resolveRegions(lang, oldSrc, oldFile)
 	if err != nil {
 		return nil, nil, err
@@ -800,9 +800,14 @@ func LineCounts(oldText, newText []byte) (added, deleted int) {
 	return added, deleted
 }
 
-func lineCountsMaybeIgnoringSpace(oldText, newText []byte, ignoreSpace bool) (added, deleted int) {
-	if ignoreSpace {
+// lineCountsMaybeIgnoringSpace counts as LineCounts does, first normalising
+// whitespace the way git's mode flag does: "-w" drops it, "-b" collapses runs.
+func lineCountsMaybeIgnoringSpace(oldText, newText []byte, ignoreSpace string) (added, deleted int) {
+	switch ignoreSpace {
+	case "-w":
 		oldText, newText = stripSpace(oldText), stripSpace(newText)
+	case "-b":
+		oldText, newText = collapseSpace(oldText), collapseSpace(newText)
 	}
 	return LineCounts(oldText, newText)
 }
@@ -816,6 +821,21 @@ func stripSpace(b []byte) []byte {
 		}
 		return r
 	}, b)
+}
+
+// collapseSpace folds each run of non-newline whitespace to one space and
+// drops trailing runs, so a line diff of the result ignores changes in the
+// amount of whitespace as `git diff -b` does.
+func collapseSpace(b []byte) []byte {
+	lines := bytes.Split(b, []byte("\n"))
+	for i, line := range lines {
+		joined := bytes.Join(bytes.Fields(line), []byte(" "))
+		if len(joined) > 0 && unicode.IsSpace(rune(line[0])) {
+			joined = append([]byte(" "), joined...)
+		}
+		lines[i] = joined
+	}
+	return bytes.Join(lines, []byte("\n"))
 }
 
 // countLines counts s as git counts numstat lines: each embedded newline is

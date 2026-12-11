@@ -859,8 +859,22 @@ func TestRun_DiffForwardsWhitespaceAndContext(t *testing.T) {
 	qt.Assert(t, qt.Not(qt.StringContains(patch, "ws.go")))
 	qt.Assert(t, qt.IsTrue(strings.HasSuffix(stdout, patch)), qt.Commentf("%s", stdout))
 
-	_, _, code = runApp(t, "-C", dir, "diff", "-U0", "--porcelain")
+	_, stderr, code = runApp(t, "-C", dir, "diff", "-U0", "--porcelain")
 	qt.Assert(t, qt.Equals(code, exitcode.InvalidUsage))
+	qt.Assert(t, qt.StringContains(stderr, "-U/--unified implies --patch"))
+
+	// -b is forwarded like -w; colour flags are accepted and never colour.
+	stdout, stderr, code = runApp(t, "-C", dir, "diff", "--porcelain", "-b", "--no-color", "--color=never")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	qt.Assert(t, qt.Not(qt.StringContains(stdout, "ws.go")))
+
+	// An unknown revision gives one line, not the git invocation.
+	_, stderr, code = runApp(t, "-C", dir, "diff", "--range", "nosuch..HEAD")
+	qt.Assert(t, qt.Equals(code, exitcode.GitFailure))
+	qt.Assert(t, qt.Equals(stderr, "rgit: not a valid revision range: nosuch..HEAD\n"))
+
+	help, _, _ := runApp(t, "diff", "--help")
+	qt.Assert(t, qt.Not(qt.StringContains(help, "default -1")))
 }
 
 // TestRun_DiffPatchFlag covers -p/--patch on rgit diff: it reaches git and

@@ -105,7 +105,7 @@ const rgitSubcommands = "diff commit show blame log context languages doctor com
 // output (pflag's own FlagUsages rendering of the live FlagSet, not a
 // second hand copy) and fails the suite the moment either list drifts from
 // what diff.go or commit.go actually registers.
-const rgitDiffFlags = "--unstaged --staged --cached --range --porcelain --json --exit-code --quiet -p --patch --stat --name-only --name-status -w --ignore-all-space -U --unified --pathspec-from-file --pathspec-file-nul --sym --file -h --help"
+const rgitDiffFlags = "--unstaged --staged --cached --range --porcelain --json --exit-code --quiet -p --patch --stat --name-only --name-status -w --ignore-all-space -b --ignore-space-change --ignore-blank-lines --color --no-color -U --unified --pathspec-from-file --pathspec-file-nul --sym --file -h --help"
 
 const rgitCommitFlags = "-m --message -F --message-file -s --signoff --no-signoff --cleanup --allow-empty-message --no-edit --trailer --amend --allow-empty " +
 	"--dry-run -n --no-verify --fixup --squash -C --reuse-message -c --reedit-message --author --date --reset-author --porcelain --json -q --quiet --verbose " +
