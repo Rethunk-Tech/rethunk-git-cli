@@ -594,6 +594,7 @@ func (p *Plan) addAutoResults(fp *filePlan, autos []autoOp) {
 			Deleted: deleted,
 			Path:    fp.path,
 			start:   a.op.start,
+			sepKey:  freshInsertKey(fp, a.op),
 		})
 	}
 }
@@ -612,35 +613,16 @@ func (p *Plan) addAutoResults(fp *filePlan, autos []autoOp) {
 // the same rule insertionPoint uses, so the header sorts ahead of the
 // imports and both ahead of every declaration by construction.
 //
-// Each pseudo-anchor's extent absorbs its mandatory trailing separator where
-// the language owns one (resolve.OwnsTrailingSeparator): gofmt always leaves
-// one blank line after Go's package clause and import block, so that line is
-// as much part of "the header" as its own trailing newline -- which is what
-// lets these rows sum to git's raw insertion count for a new file.
-// The synthesized blob is unaffected
-// either way: mergeInsertTies' joinWithSeparator renormalizes every insert's
-// boundary regardless.
+// The separating blank line after a pseudo-anchor is not part of its extent:
+// countFreshFileSeparators gives it to the next top-level insert, as `rgit
+// diff` does, so these rows sum to git's raw insertion count for a new file
+// and agree with diff whether or not the pseudo-anchor was named. The
+// synthesized blob is unaffected: mergeInsertTies' joinWithSeparator
+// renormalizes every insert's boundary regardless.
 func (fp *filePlan) addPreamble(named map[string]bool) (pairs []autoOp) {
 	if fp.headExists || !fp.workExists {
 		return nil
 	}
-
-	// firstDeclStart bounds @imports' (or, absent @imports, @header's) own
-	// trailing separator: the start of the first real declaration, or EOF
-	// when the new file has none yet.
-	firstDeclStart := uint(len(fp.workSrc))
-	if len(fp.workOrder) > 0 {
-		if res, err := fp.workFile.Resolve(fp.workOrder[0]); err == nil {
-			firstDeclStart = res.Extent.Start
-		}
-	}
-	// @header's own boundary is @imports' start when the file has imports,
-	// else the same first declaration (or EOF).
-	headerLimit := firstDeclStart
-	if importsRes, err := fp.workFile.Resolve("@imports"); err == nil {
-		headerLimit = importsRes.Extent.Start
-	}
-	limits := map[string]uint{"@header": headerLimit, "@imports": firstDeclStart}
 
 	for _, pseudo := range []string{"@header", "@imports"} {
 		if named[pseudo] {
@@ -650,7 +632,7 @@ func (fp *filePlan) addPreamble(named map[string]bool) (pairs []autoOp) {
 		if err != nil {
 			continue
 		}
-		ext := resolve.ExtendThroughOwnedSeparator(fp.lang, fp.workSrc, res.Extent, limits[pseudo])
+		ext := res.Extent
 		op := editOp{
 			kind:  editInsert,
 			start: 0,

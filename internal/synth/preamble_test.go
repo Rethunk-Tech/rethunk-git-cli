@@ -2,12 +2,14 @@ package synth
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/diff"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/exitcode"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gittest"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve"
@@ -428,5 +430,37 @@ func TestPlanStage_ManyFilesKeepFileOrderAcrossConcurrentCrossChecks(t *testing.
 		if !found {
 			t.Errorf("no result row for %s", path)
 		}
+	}
+}
+
+// TestPlanStage_NewFilePartialRowsAgreeWithDiff pins docs/CODES.md's "every
+// per-symbol row agrees with --dry-run" for a new file named in part: the
+// auto-staged @header and the named symbol carry the same lines `rgit diff`
+// gives them, the separating blank line going to the symbol.
+func TestPlanStage_NewFilePartialRowsAgreeWithDiff(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	dir, repo := gittest.New(ctx, t)
+	gittest.Write(t, dir, "existing.go", "package sample\n")
+	gittest.Commit(ctx, t, dir, "chore: initial")
+	gittest.Write(t, dir, "new.go", "package sample\n\nfunc N1() {}\n\nfunc N2() {}\n")
+
+	plan, err := PlanStage(ctx, repo, dir, []Target{AnchorTarget("new.go", "N1")})
+	if err != nil {
+		t.Fatalf("PlanStage: %v", err)
+	}
+	var got []string
+	for _, r := range plan.Results {
+		got = append(got, fmt.Sprintf("%s %d/%d", r.Target.Symbol.Anchor, r.Added, r.Deleted))
+	}
+	if want := []string{"@header 1/0", "N1 2/0"}; !slices.Equal(got, want) {
+		t.Errorf("dry-run rows = %v; want %v", got, want)
+	}
+	report, err := diff.Run(ctx, repo, dir, diff.Options{})
+	if err != nil {
+		t.Fatalf("diff.Run: %v", err)
+	}
+	if want := "new.go\t@header\tMOD\t1\t0\nnew.go\tN1\tMOD\t2\t0\nnew.go\tN2\tMOD\t2\t0\n"; diff.RenderPorcelain(report) != want {
+		t.Errorf("diff rows = %q; want %q", diff.RenderPorcelain(report), want)
 	}
 }
