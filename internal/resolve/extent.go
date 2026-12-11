@@ -2,6 +2,8 @@ package resolve
 
 import (
 	"bytes"
+	"cmp"
+	"slices"
 
 	ts "github.com/tree-sitter/go-tree-sitter"
 )
@@ -13,7 +15,37 @@ type siblingPair struct {
 
 type siblingIndex map[uintptr]siblingPair
 
-func indexSiblings(root *ts.Node) siblingIndex {
+// declSpan is a node some declaration is looked up by: its Node or its Lead.
+type declSpan struct {
+	start, end uint
+	id         uintptr
+}
+
+// indexSiblings records the named siblings of every node an extent is asked
+// about: root's children, and the level each declaration sits on. It descends
+// only into a node that holds a declaration, so a function body, which is
+// most of a file's nodes, is never walked.
+func indexSiblings(root *ts.Node, decls []Declaration) siblingIndex {
+	spans := make([]declSpan, 0, len(decls))
+	for _, d := range decls {
+		for _, n := range []*ts.Node{d.Node, d.Lead} {
+			if n != nil {
+				spans = append(spans, declSpan{start: n.StartByte(), end: n.EndByte(), id: n.Id()})
+			}
+		}
+	}
+	slices.SortFunc(spans, func(a, b declSpan) int { return cmp.Compare(a.start, b.start) })
+	holdsDecl := func(n *ts.Node) bool {
+		start, end, id := n.StartByte(), n.EndByte(), n.Id()
+		i, _ := slices.BinarySearchFunc(spans, start, func(s declSpan, at uint) int { return cmp.Compare(s.start, at) })
+		for ; i < len(spans) && spans[i].start < end; i++ {
+			if spans[i].end <= end && spans[i].id != id {
+				return true
+			}
+		}
+		return false
+	}
+
 	index := make(siblingIndex)
 	cursor := root.Walk()
 	defer cursor.Close()
@@ -34,7 +66,7 @@ func indexSiblings(root *ts.Node) siblingIndex {
 			index[node.Id()] = pair
 			previous[depth] = node
 		}
-		if cursor.GotoFirstChild() {
+		if (depth == 0 || holdsDecl(node)) && cursor.GotoFirstChild() {
 			previous = previous[:depth+1]
 			depth++
 			continue

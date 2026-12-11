@@ -289,7 +289,7 @@ func DeclExtentsWhere(lang Language, src []byte, keep func(Declared) bool) ([]De
 			continue
 		}
 		if siblings == nil {
-			siblings = indexSiblings(tree.RootNode())
+			siblings = indexSiblings(tree.RootNode(), decls)
 		}
 		d.Extent = declFullExtent(lang, src, s.Decl, siblings)
 		out = append(out, d)

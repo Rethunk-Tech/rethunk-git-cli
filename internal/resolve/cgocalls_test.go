@@ -57,6 +57,22 @@ func parseAndDeclare(t *testing.T, lang Language, src []byte) int64 {
 	return calls
 }
 
+func TestOpen_SiblingIndexCostFollowsDeclarations(t *testing.T) {
+	lang, src := goLang(t), goFuncs(cgoFuncs, cgoStmts)
+	base := parseAndDeclare(t, lang, src)
+	calls := cgoCalls(func() {
+		f, err := Open(lang, src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
+	})
+	t.Logf("%d cgo calls", calls)
+	if limit := base + 100*cgoFuncs; calls > limit {
+		t.Fatalf("Open made %d cgo calls for %d declarations over %d statements, want at most %d: the index is walking function bodies", calls, cgoFuncs, cgoFuncs*cgoStmts, limit)
+	}
+}
+
 func TestResolve_PseudoAnchorsReuseSiblingIndex(t *testing.T) {
 	lang, src := goLang(t), goFuncs(cgoFuncs, cgoStmts)
 	f, err := Open(lang, src)

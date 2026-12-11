@@ -211,7 +211,7 @@ func buildIndex(ctx context.Context, lang Language, src []byte, root *ts.Node) (
 		return nil, err
 	}
 	decls := lang.Declarations(src, root)
-	siblings := indexSiblings(root)
+	siblings := indexSiblings(root, decls)
 
 	syms := make([]*Symbol, len(decls))
 	for i := range decls {
