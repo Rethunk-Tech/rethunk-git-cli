@@ -1377,8 +1377,7 @@ func gateHead(repo string, d landDeps) (line, logPath string, ok bool) {
 // before any gate ran is named by gate's own error.
 func redGateNames(repo, out, logPath string, gateErr error, d landDeps) (names, log string) {
 	log = logPath
-	var hit *landLimitError
-	if errors.As(gateErr, &hit) {
+	if hit, ok := errors.AsType[*landLimitError](gateErr); ok {
 		return hit.Error(), log
 	}
 	var res *gateResult
