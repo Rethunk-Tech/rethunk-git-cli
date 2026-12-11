@@ -58,22 +58,18 @@ var (
 //     need either pass.
 //
 // `git init` copies a template's config into the new repository, so one
-// process replaces five. The file is written once per test binary and shared
-// read-only from then on; the hooks directory is created empty because a
+// process replaces five. The template is published complete and then shared
+// read-only; the hooks directory is created empty because a
 // template replaces the ones git would otherwise copy in, and
 // InstallHook writes real hooks into .git/hooks.
 var fixtureTemplate = sync.OnceValues(templateIn)
 
-// templateIn publishes the template under one fixed per-user name in
-// the temp directory: every test binary shares it, so nothing accumulates
-// however a run ends. The config is replaced by rename so a concurrent
-// binary never reads a partial file.
+// templateIn publishes a complete directory under one fixed per-user name.
+// Git enumerates the directory during init, so even an atomic replacement of
+// config can make it miss that entry while another process is copying it.
 func templateIn() (string, error) {
-	dir := filepath.Join(os.TempDir(), fmt.Sprintf("rgit-git-template-%d", os.Getuid()))
+	dir := filepath.Join(os.TempDir(), fmt.Sprintf("rgit-git-template-v2-%d", os.Getuid()))
 	if err := checkTemplateOwner(dir); err != nil {
-		return "", err
-	}
-	if err := os.MkdirAll(filepath.Join(dir, "hooks"), 0o700); err != nil {
 		return "", err
 	}
 	config := "[user]\n" +
@@ -83,23 +79,43 @@ func templateIn() (string, error) {
 		"\tauto = 0\n" +
 		"[maintenance]\n" +
 		"\tauto = false\n"
-	// The temp file sits beside the template, not in it: a concurrent git init
-	// copies every file it lists there, and this one is renamed away mid-copy.
-	tmp, err := os.CreateTemp(filepath.Dir(dir), filepath.Base(dir)+"-config-*")
+	if _, err := os.Stat(dir); os.IsNotExist(err) {
+		tmp, err := os.MkdirTemp(filepath.Dir(dir), filepath.Base(dir)+"-")
+		if err != nil {
+			return "", err
+		}
+		defer func() { _ = os.RemoveAll(tmp) }()
+		if err := os.Mkdir(filepath.Join(tmp, "hooks"), 0o700); err != nil {
+			return "", err
+		}
+		if err := os.WriteFile(filepath.Join(tmp, "config"), []byte(config), 0o600); err != nil {
+			return "", err
+		}
+		// Another process may have published first; validate its directory below.
+		if err := os.Rename(tmp, dir); err != nil {
+			if _, statErr := os.Stat(dir); statErr != nil {
+				return "", err
+			}
+		}
+	} else if err != nil {
+		return "", err
+	}
+	if err := checkTemplateOwner(dir); err != nil {
+		return "", err
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "config"))
 	if err != nil {
 		return "", err
 	}
-	_, werr := tmp.WriteString(config)
-	if cerr := tmp.Close(); werr == nil {
-		werr = cerr
+	if string(got) != config {
+		return "", fmt.Errorf("git template %s: unexpected config", dir)
 	}
-	if werr != nil {
-		_ = os.Remove(tmp.Name())
-		return "", werr
-	}
-	if err := os.Rename(tmp.Name(), filepath.Join(dir, "config")); err != nil {
-		_ = os.Remove(tmp.Name())
+	info, err := os.Stat(filepath.Join(dir, "hooks"))
+	if err != nil {
 		return "", err
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("git template %s: hooks is not a directory", dir)
 	}
 	return dir, nil
 }

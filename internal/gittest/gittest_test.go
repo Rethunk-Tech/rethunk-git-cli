@@ -81,3 +81,32 @@ func TestTemplateLeavesOneFixedEntry(t *testing.T) {
 		t.Errorf("template dir holds %d entries; want config and hooks only", len(left))
 	}
 }
+
+func TestTemplateRemainsUnchangedAcrossPublishers(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	template, err := templateIn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(template, "config")
+	before, err := os.Stat(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := templateIn(); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(before, after) {
+		t.Fatal("a second publisher replaced config while git could be enumerating the template")
+	}
+
+	dir := t.TempDir()
+	Git(t.Context(), t, dir, "init", "-q", "--template="+template)
+	if got := Git(t.Context(), t, dir, "config", "user.email"); got != "rgit-test@example.com\n" {
+		t.Errorf("user.email = %q; want fixture identity", got)
+	}
+}
