@@ -2347,8 +2347,10 @@ func tail(s string, n int) []string {
 // landKnown holds what a repo's land reads from git up front and nothing in the land changes.
 type landKnown struct {
 	arg, repo string
-	// def and remote are empty when origin/HEAD is unset: the fetch may create it and name another branch.
+	// def and remote are empty when no default branch is found.
 	def, remote string
+	// push is the push remote, filled on first use.
+	push string
 	// err is why arg has no toplevel.
 	err error
 }
@@ -2359,9 +2361,10 @@ func resolveKnown(r string, d landDeps) *landKnown {
 	if err != nil {
 		return k
 	}
-	if ref := gitLine(repo, d, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"); ref != "" {
-		k.def = strings.TrimPrefix(ref, "refs/remotes/origin/")
-		k.remote = upstreamRemote(repo, k.def, d)
+	d.known = nil
+	if def, ok := defaultBranchChecked(repo, d); ok {
+		k.def = def
+		k.remote = upstreamRemote(repo, def, d)
 	}
 	return k
 }
@@ -2488,6 +2491,17 @@ func remoteHolds(dir string, d landDeps, remote, pushed, to string) bool {
 // pushRemote is the remote a bare `git push` of the default branch goes to, by git's own precedence,
 // so the rules, the push and the ls-remote check all talk to that one remote.
 func pushRemote(repo, def string, d landDeps) string {
+	k := d.known
+	if k == nil || repo != k.repo || def != k.def {
+		return configuredPushRemote(repo, def, d)
+	}
+	if k.push == "" {
+		k.push = configuredPushRemote(repo, def, d)
+	}
+	return k.push
+}
+
+func configuredPushRemote(repo, def string, d landDeps) string {
 	for _, key := range []string{"branch." + def + ".pushRemote", "remote.pushDefault"} {
 		if r := gitLine(repo, d, "config", "--get", key); r != "" {
 			return r

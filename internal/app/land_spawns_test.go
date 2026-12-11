@@ -118,3 +118,31 @@ func TestPinPublishedAsksOnceForAllTags(t *testing.T) {
 		t.Error("a pin on a remote tag counted as unpublished")
 	}
 }
+
+// A default branch found by asking the remote is asked for once per land, and so is the push remote.
+func TestLandDiscoversDefaultBranchOnce(t *testing.T) {
+	t.Parallel()
+	dir, _ := gittest.RepoWithFile(t.Context(), t, "base.txt", "base\n", "base")
+	gitOut(t, dir, "branch", "-m", "trunk")
+	bare := t.TempDir()
+	gitOut(t, bare, "init", "--bare", "-b", "trunk")
+	gitOut(t, dir, "remote", "add", "origin", bare)
+	d, _, _ := landDepsOut(t)
+	git := newCountVerbs(d.git)
+	d.git = git
+	runLandOK(t, d, "", "--repos", dir)
+	if n := git.n["ls-remote --symref origin HEAD"]; n != 1 {
+		t.Errorf("the remote's HEAD was asked for %d times; want 1", n)
+	}
+
+	d.known = resolveKnown(dir, d)
+	before := git.n["config --get remote.pushDefault"]
+	for range 2 {
+		if got := pushRemote(dir, "trunk", d); got != "origin" {
+			t.Errorf("pushRemote = %q; want origin", got)
+		}
+	}
+	if n := git.n["config --get remote.pushDefault"] - before; n != 1 {
+		t.Errorf("remote.pushDefault was read %d times; want 1", n)
+	}
+}
