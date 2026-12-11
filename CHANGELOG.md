@@ -22,6 +22,8 @@ Notable changes to `rgit`. The format follows
 - `rgit land` passes `-R OWNER/REPO` (the land destination's slug) to every `gh pr` command.
 - `rgit land` refuses a gate whose HEAD, status or untracked listing cannot be read, requires `--branch` to start from a clean worktree, and caps the untracked-file list in its refusals.
 - `rgit doctor` reports whether `gh` is authenticated.
+- `rgit land` publishes a default branch that has no upstream when the remote does not have the branch yet: it gates HEAD, pushes, sets the upstream and prints `DIR: pushed SHA (first push, upstream set)`. A branch the remote already has stays skipped, naming `git branch --set-upstream-to`.
+- `rgit land --branch` run from a linked worktree lands in the repo's main checkout instead of exiting 129; only a worktree of a bare repository is refused.
 - `rgit land` caches GitHub branch rules and allowed merge methods for 24 hours, and drops a repo's entries when a push or PR is refused over changed settings.
 
 ### Changed

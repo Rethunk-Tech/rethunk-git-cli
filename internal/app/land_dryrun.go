@@ -72,11 +72,15 @@ func dryRunRepo(r string, d landDeps) landDryRunRepo {
 	if !ok {
 		return skip("cannot determine default branch")
 	}
-	why, behind := landPreconditions(repo, def, d)
+	why, behind, first := landPreconditions(repo, def, d)
 	if why != "" {
 		return skip(why)
 	}
-	log, err := d.git.run(repo, "log", "--format=%h %s", "@{u}..HEAD")
+	ahead := "@{u}..HEAD"
+	if first != "" {
+		ahead = "HEAD"
+	}
+	log, err := d.git.run(repo, "log", "--format=%h %s", ahead)
 	if err != nil {
 		return skip("no upstream")
 	}
@@ -93,7 +97,8 @@ func dryRunRepo(r string, d landDeps) landDryRunRepo {
 	p.Ahead = strings.Split(log, "\n")
 	remote := pushRemote(repo, def, d)
 	var rules []string
-	if slug := slugFromOrigin(gitLine(repo, d, "config", "--get", "remote."+remote+".url")); slug != "" {
+	// A first push creates the branch, so no rule on it is consulted.
+	if slug := slugFromOrigin(gitLine(repo, d, "config", "--get", "remote."+remote+".url")); slug != "" && first == "" {
 		rules = lookupRules(slug, def, d)
 	}
 	needPR, mergeQueue := rulesNeedPR(rules)

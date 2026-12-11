@@ -430,6 +430,10 @@ merge or merge-queue request.
   remote reports, which is then recorded; with no remote, or an empty one, the branch the main checkout
   is on; last, `init.defaultBranch`, `main` or `master` if that branch exists. REMOTE is the current
   branch's remote, else `origin`, else the only remote.
+- **First push:** a default branch with no upstream is gated and published (`DIR: pushed SHA (first push,
+  upstream set)`) when the remote (the branch's, else `origin`, else the only one) does not have that
+  branch yet; no branch rule is consulted. If the remote already has it, the repo is skipped (exit 14)
+  with the `git branch --set-upstream-to` command to run. `--sha` and `release` still need an upstream.
 - **Push remote:** where a bare `git push` of the default branch goes: `branch.<default>.pushRemote`, then
   `remote.pushDefault`, then the branch's upstream remote, then `origin`. Rules, PRs and the push use it
   (a remote under another name replaces `origin` in the `origin moved` line); ahead and behind are counted

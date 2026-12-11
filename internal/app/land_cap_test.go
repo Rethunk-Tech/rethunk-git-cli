@@ -87,6 +87,51 @@ func TestLandBranchFromLinkedWorktree(t *testing.T) {
 	}
 }
 
+// A default branch with no upstream is gated and published when the remote does not have it yet;
+// one the remote already has is skipped with the command that links them.
+func TestLandFirstPush(t *testing.T) {
+	t.Parallel()
+	dir, _ := gittest.RepoWithFile(t.Context(), t, "base.txt", "base\n", "base")
+	gitOut(t, dir, "branch", "-m", "trunk")
+	bare := t.TempDir()
+	gitOut(t, bare, "init", "--bare", "-b", "trunk")
+	gitOut(t, dir, "remote", "add", "origin", bare)
+	tip := gittest.Head(t.Context(), t, dir)
+
+	d, stdout, _ := landDepsOut(t)
+	gated := 0
+	d.gate = func(string, bool) (string, error) {
+		gated++
+		return "", nil
+	}
+	if out := runLandOK(t, d, "", "--dry-run", "--repos", dir); !strings.Contains(out, dir+": would push") || gated != 0 {
+		t.Errorf("dry run = %q, gate ran %d times; want would push, ungated", out, gated)
+	}
+	stdout.Reset()
+	if out := runLandOK(t, d, "", "--repos", dir); out != dir+": pushed "+tip+" (first push, upstream set)\n" || gated != 1 {
+		t.Errorf("stdout = %q, gate ran %d times", out, gated)
+	}
+	if got := gittest.Head(t.Context(), t, bare); got != tip {
+		t.Errorf("remote trunk at %s; want %s", got, tip)
+	}
+	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "--abbrev-ref", "trunk@{u}")); got != "origin/trunk" {
+		t.Errorf("upstream = %q; want origin/trunk", got)
+	}
+
+	gitOut(t, dir, "branch", "--unset-upstream")
+	gittest.Write(t, dir, "more.txt", "x\n")
+	gittest.Commit(t.Context(), t, dir, "more")
+	stdout.Reset()
+	code := runLandWith(t.Context(), "", []string{"--repos", dir}, d)
+	want := dir + ": skipped (no upstream; origin has trunk: run git branch --set-upstream-to=origin/trunk)\n"
+	if code != exitcode.Code(14) || stdout.String() != want {
+		t.Errorf("existing remote branch: code = %v stdout = %q; want 14 and %q", code, stdout.String(), want)
+	}
+	if got := gittest.Head(t.Context(), t, bare); got != tip {
+		t.Errorf("remote trunk moved to %s", got)
+	}
+}
+
 // The default branch is found without origin/HEAD and under any name: from the remote's own HEAD
 // (then stored), from a remote not called origin, and from the main checkout when there is no remote.
 func TestLandDefaultBranchDiscovery(t *testing.T) {

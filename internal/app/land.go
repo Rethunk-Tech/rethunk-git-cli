@@ -1037,7 +1037,7 @@ func landOne(r string, d landDeps) landResult {
 	if d.sha != "" {
 		return landSha(repo, def, d)
 	}
-	why, behind := landPreconditions(repo, def, d)
+	why, behind, first := landPreconditions(repo, def, d)
 	if why != "" {
 		res.Kind = landSkipped
 		res.Lines = []string{repo + ": skipped (" + why + ")"}
@@ -1045,6 +1045,9 @@ func landOne(r string, d landDeps) landResult {
 			res.Lines = []string{dirtySkipLine(repo, dirtyTracked(repo, d))}
 		}
 		return res
+	}
+	if first != "" {
+		return landFirstPush(repo, def, first, d)
 	}
 	if behind > 0 {
 		if !pullRebase(repo, d) {
@@ -1088,31 +1091,86 @@ func landOne(r string, d landDeps) landResult {
 
 // landPreconditions names why a land of repo would skip it before any catch-up, gate or push, or returns "" with how far it is behind its upstream.
 // The real land and --dry-run both call it, so they refuse the same repos.
-func landPreconditions(repo, def string, d landDeps) (why string, behind int) {
+func landPreconditions(repo, def string, d landDeps) (why string, behind int, first string) {
 	if len(dirtyTracked(repo, d)) > 0 {
-		return "dirty tracked files", 0
+		return "dirty tracked files", 0, ""
 	}
 	cur, err := currentBranch(repo, d)
 	if err != nil {
-		return "cannot determine current branch", 0
+		return "cannot determine current branch", 0, ""
 	}
 	if cur != def {
-		return fmt.Sprintf("on %s, not %s", cur, def), 0
+		return fmt.Sprintf("on %s, not %s", cur, def), 0, ""
 	}
 	if !d.fetched || upstreamRemote(repo, def, d) != "origin" {
 		_, _ = d.git.run(repo, "fetch", "-q")
 	}
 	ahead, behind, err := aheadBehind(repo, d)
 	if err != nil {
-		return "no upstream", 0
+		first, why = firstPushRemote(repo, def, d)
+		return why, 0, first
 	}
 	if ahead == 0 {
-		return "not ahead", 0
+		return "not ahead", 0, ""
 	}
 	if behind > 0 && d.noGate {
-		return fmt.Sprintf("behind %d; --no-gate lands only the commit the caller gated", behind), 0
+		return fmt.Sprintf("behind %d; --no-gate lands only the commit the caller gated", behind), 0, ""
 	}
-	return "", behind
+	return "", behind, ""
+}
+
+// firstPushRemote names the remote a default branch with no upstream is first published to, or why it is skipped:
+// only a branch the remote does not have yet is published, since an existing one may hold other history.
+func firstPushRemote(repo, def string, d landDeps) (remote, why string) {
+	if gitLine(repo, d, "config", "--get", "branch."+def+".remote") != "" {
+		return "", "no upstream"
+	}
+	remote = defaultRemote(repo, d)
+	if remote == "" {
+		return "", "no upstream"
+	}
+	out, err := d.git.run(repo, "ls-remote", remote, "refs/heads/"+def)
+	if err != nil {
+		return "", "no upstream"
+	}
+	if strings.TrimSpace(out) != "" {
+		return "", fmt.Sprintf("no upstream; %s has %s: run git branch --set-upstream-to=%s/%s", remote, def, remote, def)
+	}
+	return remote, ""
+}
+
+// landFirstPush gates HEAD and publishes it as the remote's new default branch, then sets the upstream.
+func landFirstPush(repo, def, remote string, d landDeps) landResult {
+	res := landResult{Repo: repo, Default: def, Kind: landRed}
+	gated := headSHA(repo, d)
+	if gated == "" {
+		res.Lines = []string{summaryRed(repo, "cannot resolve HEAD to gate; nothing pushed")}
+		return res
+	}
+	if line, log, ok := gateHeadAt(repo, gated, d); !ok {
+		res.Lines = []string{line}
+		res.Log = log
+		return res
+	}
+	// Every pin is new to a remote with no branch, so the range starts at the empty tree.
+	flag, refusal := pushSubmodulePin(repo, gitLine(repo, d, "hash-object", "-t", "tree", os.DevNull)+".."+gated, d)
+	if refusal != "" {
+		res.Lines = []string{summaryRed(repo, refusal)}
+		return res
+	}
+	// The gated commit is pushed by SHA, which -u cannot track, so the upstream is set afterwards.
+	if out, err := pushRetryingDrop(d, repo, "push", flag, remote, gated+":refs/heads/"+def); err != nil && !remoteHolds(repo, d, remote, gated, def) {
+		res.Lines = []string{summaryRed(repo, out)}
+		return res
+	}
+	res.Kind = landPushed
+	res.Route = "direct"
+	res.SHA = gated
+	res.Lines = []string{summaryPushed(repo, gated) + " (first push, upstream set)"}
+	if out, err := d.git.run(repo, "branch", "--set-upstream-to="+remote+"/"+def, def); err != nil {
+		res.Lines = []string{summaryPushed(repo, gated) + " (first push)", repo + ": warning: upstream not set (" + gitErrDetail(out, err) + ")"}
+	}
+	return res
 }
 
 // pullRebase rebases onto the upstream and aborts a rebase that fails, under the commit lock: an rgit
