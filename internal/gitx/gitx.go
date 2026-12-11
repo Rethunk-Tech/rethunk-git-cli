@@ -2246,21 +2246,48 @@ func (r *Repo) lsFilesStage(ctx context.Context, spec string) (mode string, foun
 	return "", false, nil
 }
 
-// IsGitlink reports whether path itself is a submodule entry (mode 160000)
-// in the index, whether or not the submodule is checked out. Unlike
+// FirstGitlink returns the first of paths that is itself a submodule entry
+// (mode 160000) in the index, checked out or not, or "" if none is. Unlike
 // LsFilesStage, a directory that merely contains a gitlink does not match.
-func (r *Repo) IsGitlink(ctx context.Context, path string) (bool, error) {
-	out, err := r.checked(ctx, "ls-files", "--stage", "-z", "--", ":(literal)"+path)
-	if err != nil {
-		return false, err
+func (r *Repo) FirstGitlink(ctx context.Context, paths []string) (string, error) {
+	if len(paths) == 0 {
+		return "", nil
 	}
-	for rec := range strings.SplitSeq(string(out), "\x00") {
-		meta, name, ok := strings.Cut(rec, "\t")
-		if ok && name == path && strings.HasPrefix(meta, "160000 ") {
-			return true, nil
+	// shortcut: a gitlink with neither .gitmodules nor its .git on disk (an
+	// embedded repository whose .git was deleted) is missed and fails later in
+	// git's own words; read the index once per plan if that case ever matters.
+	if _, err := os.Lstat(filepath.Join(r.root, ".gitmodules")); err != nil {
+		nested := false
+		for _, p := range paths {
+			if _, err := os.Lstat(filepath.Join(r.root, p, ".git")); err == nil {
+				nested = true
+				break
+			}
+		}
+		if !nested {
+			return "", nil
 		}
 	}
-	return false, nil
+	args := []string{"ls-files", "--stage", "-z", "--"}
+	for _, p := range paths {
+		args = append(args, ":(literal)"+p)
+	}
+	out, err := r.checked(ctx, args...)
+	if err != nil {
+		return "", err
+	}
+	links := map[string]bool{}
+	for rec := range strings.SplitSeq(string(out), "\x00") {
+		if meta, name, ok := strings.Cut(rec, "\t"); ok && strings.HasPrefix(meta, "160000 ") {
+			links[name] = true
+		}
+	}
+	for _, p := range paths {
+		if links[p] {
+			return p, nil
+		}
+	}
+	return "", nil
 }
 
 // Blame runs `git blame` on path, bounded to the 1-based, inclusive line

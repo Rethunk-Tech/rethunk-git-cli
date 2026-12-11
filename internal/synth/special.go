@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/exitcode"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
@@ -292,26 +291,21 @@ func refusalFor(path string, kind pathKind) error {
 // "is in submodule". The gitlink is read from the index, not from a .git on
 // disk, so a deinitialised submodule is refused too.
 func checkBelowSubmodule(ctx context.Context, repo *gitx.Repo, path string) error {
-	for i := strings.IndexByte(path, '/'); i >= 0; {
-		dir := path[:i]
-		gitlink, err := repo.IsGitlink(ctx, dir)
-		if err != nil {
-			return err
+	var dirs []string
+	for i, c := range path {
+		if c == '/' {
+			dirs = append(dirs, path[:i])
 		}
-		if gitlink {
-			return &PathError{
-				Code:   exitcode.SpecialPathRefused,
-				Path:   path,
-				Reason: fmt.Sprintf("inside submodule %s; run rgit -C %s commit %s", dir, dir, path[i+1:]),
-			}
-		}
-		next := strings.IndexByte(path[i+1:], '/')
-		if next < 0 {
-			break
-		}
-		i += 1 + next
 	}
-	return nil
+	dir, err := repo.FirstGitlink(ctx, dirs)
+	if err != nil || dir == "" {
+		return err
+	}
+	return &PathError{
+		Code:   exitcode.SpecialPathRefused,
+		Path:   path,
+		Reason: fmt.Sprintf("inside submodule %s; run rgit -C %s commit %s", dir, dir, path[len(dir)+1:]),
+	}
 }
 
 // checkGitignoreRefusal implements "gitignored and untracked" exit 7,
