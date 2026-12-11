@@ -1567,3 +1567,31 @@ func sortResults(results []TargetResult) {
 		)
 	})
 }
+
+// FileBlob is one symbol-targeted file as the plan would stage it: the base
+// blob and the synthesized one, byte for byte what Apply writes.
+type FileBlob struct {
+	Path     string
+	Old, New []byte
+	// Created is true when the base has no such file; Deleted when the
+	// synthesized result removes it.
+	Created, Deleted bool
+}
+
+// Blobs reports the base and synthesized content of every file a symbol
+// target touched, in plan order. Pathspec targets stage through git add and
+// have no synthesized blob, so they are absent.
+func (p *Plan) Blobs() []FileBlob {
+	out := make([]FileBlob, 0, len(p.files))
+	for _, fp := range p.files {
+		content := inheritEOF(fp, applyEdits(fp.headSrc, fp.ops))
+		out = append(out, FileBlob{
+			Path:    fp.path,
+			Old:     fp.headSrc,
+			New:     content,
+			Created: !fp.headExists,
+			Deleted: !fp.worktreeExists && len(content) == 0,
+		})
+	}
+	return out
+}

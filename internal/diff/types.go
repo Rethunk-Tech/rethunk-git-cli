@@ -217,6 +217,10 @@ type Options struct {
 	// git reads it as -p, which would append a patch to the numstat output.
 	PatchArgs []string
 
+	// SymPatch, when set, writes the patch instead of git's: the caller's
+	// own for a symbol-filtered report.
+	SymPatch func(io.Writer) error
+
 	// RevPaths is the two-blob "A:f.go B:f.go" scope: exactly two
 	// cli.RevPath values naming the identical path at two revisions
 	// (BucketClassified's own pairing rule, classify.go), or empty for

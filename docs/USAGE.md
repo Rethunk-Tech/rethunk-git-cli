@@ -138,6 +138,12 @@ not.
 `-p`/`--patch` appends git's own patch after the report. Exclusive with
 `--porcelain`.
 
+With `--sym` or a bare anchor (and no pathspec), `-p` instead prints the patch
+between each file's base blob and the blob `rgit commit FILE:SYMBOL` would
+stage, so it shows only the named symbols. This holds for the default and
+`--unstaged` scopes (base HEAD and the index); `--staged`, ranges and
+revisions keep git's whole-file patch.
+
 ## Show
 
 ```console

@@ -1820,3 +1820,24 @@ func TestRun_CommitBracketPathRenamedAwayStaysLiteral(t *testing.T) {
 	files := gittest.Git(t.Context(), t, dir, "show", "--name-only", "--format=", "--no-renames", "HEAD")
 	qt.Assert(t, qt.Equals(strings.TrimSpace(files), "app/[id]/page.py\napp/new.py"))
 }
+
+// TestRun_DiffPatchSymIsTheStagedBlobPatch: -p under --sym shows the patch
+// `rgit commit FILE:SYMBOL` would stage, so the other symbol's edit is absent
+// and applying it to HEAD reproduces the staged blob.
+func TestRun_DiffPatchSymIsTheStagedBlobPatch(t *testing.T) {
+	t.Parallel()
+	dir := tempRepo(t)
+	writeAppFile(t, dir, "a.go", "package a\n\n// A returns one.\nfunc A() int {\n\treturn 111\n}\n\nfunc B() int {\n\treturn 222\n}\n")
+
+	stdout, stderr, code := runApp(t, "-C", dir, "diff", "-p", "--sym", "a.go:B")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	qt.Assert(t, qt.StringContains(stdout, "+\treturn 222"))
+	qt.Assert(t, qt.Not(qt.StringContains(stdout, "return 111")))
+	qt.Assert(t, qt.StringContains(stdout, "diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n"))
+
+	_, stderr, code = runApp(t, "-C", dir, "commit", "a.go:B", "-m", "feat: b")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	committed := gitOut(t, dir, "show", "--format=", "HEAD")
+	qt.Assert(t, qt.StringContains(committed, "+\treturn 222"))
+	qt.Assert(t, qt.Not(qt.StringContains(committed, "return 111")))
+}

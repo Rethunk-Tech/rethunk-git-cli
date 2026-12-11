@@ -84,12 +84,7 @@ func runDiff(ctx context.Context, dir string, args []string, stdout, stderr io.W
 		return exitcode.InvalidUsage
 	}
 	asJSON := jsonFlag(ctx) || f.asJSON
-	if f.unifiedSet && !patchTyped && (f.porcelain || asJSON) {
-		format := "--porcelain"
-		if !f.porcelain {
-			format = "--json"
-		}
-		fmt.Fprintf(stderr, "rgit: -U/--unified implies --patch, which is mutually exclusive with %s\n", format)
+	if refuseUnifiedFormat(&f, patchTyped, asJSON, stderr) {
 		return exitcode.InvalidUsage
 	}
 	if code := refuseDiffFormatConflict(f.porcelain, asJSON, f.patch, f.quiet, stderr); code != exitcode.Success {
@@ -297,12 +292,15 @@ func buildDiffOptions(ctx context.Context, f *diffFlags, positionals []string, r
 		// for the extra `git diff` invocation.
 		Patch: f.patch && !f.quiet,
 	}
-	f.forwardGitFlags(&opts)
+	f.forwardGitFlags(ctx, repo, root, &opts)
 	return opts, exitcode.Success
 }
 
 // forwardGitFlags sets the options git diff itself implements.
-func (f *diffFlags) forwardGitFlags(opts *diffpkg.Options) {
+func (f *diffFlags) forwardGitFlags(ctx context.Context, repo *gitx.Repo, root string, opts *diffpkg.Options) {
+	if opts.Patch {
+		opts.SymPatch = f.symPatchWriter(ctx, repo, root, *opts)
+	}
 	if f.ignoreSpace {
 		opts.ExtraDiffArgs = append(opts.ExtraDiffArgs, "-w")
 	}
@@ -477,4 +475,18 @@ func symRefsFromFlag(ctx context.Context, syms []string, paths *cli.GitPathCheck
 		out = append(out, diffpkg.SymRef{File: file, Name: name})
 	}
 	return out, nil
+}
+
+// refuseUnifiedFormat refuses -U beside a structured format, naming -U rather
+// than the --patch it implies when --patch was not typed.
+func refuseUnifiedFormat(f *diffFlags, patchTyped, asJSON bool, stderr io.Writer) bool {
+	if !f.unifiedSet || patchTyped || (!f.porcelain && !asJSON) {
+		return false
+	}
+	format := "--porcelain"
+	if !f.porcelain {
+		format = "--json"
+	}
+	fmt.Fprintf(stderr, "rgit: -U/--unified implies --patch, which is mutually exclusive with %s\n", format)
+	return true
 }

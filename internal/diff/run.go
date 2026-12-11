@@ -58,6 +58,9 @@ func Run(ctx context.Context, repo *gitx.Repo, root string, opts Options) (*Repo
 		report.writePatch = func(w io.Writer) error {
 			return repo.DiffPatchTo(ctx, w, patchArgs...)
 		}
+		if opts.SymPatch != nil {
+			report.writePatch = opts.SymPatch
+		}
 	}
 	// A container-escalation notice is only worth printing when --sym is
 	// narrowing the listing: with no filter every sibling member already
