@@ -258,6 +258,19 @@ func TestRun_SymResolvesButUnchangedIsNotAnError(t *testing.T) {
 	}
 }
 
+func TestRun_IgnoreSpaceDropsWhitespaceOnlySymbolRows(t *testing.T) {
+	before := "def a():\n    return 1\n\n\ndef b():\n    return 2\n"
+	dir, repo := gittest.RepoWithFile(t.Context(), t, "w.py", before, "chore: fixture")
+	gittest.Write(t, dir, "w.py", "def a():\n        return 1\n\n\ndef b():\n    return 3\n")
+	report, err := Run(t.Context(), repo, dir, Options{ExtraDiffArgs: []string{"-w"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := RenderPorcelain(report), "w.py\tb\tMOD\t1\t1\n"; got != want {
+		t.Errorf("porcelain = %q; want %q", got, want)
+	}
+}
+
 // TestRun_PatchPopulatesReportPatch pins Options.Patch against the default
 // scope: opting in populates Report.Patch with a real patch body covering
 // the same file the symbol-attributed report already names, and leaving it

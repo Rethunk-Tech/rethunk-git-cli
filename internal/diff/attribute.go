@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	udiff "github.com/aymanbagabas/go-udiff"
 
@@ -630,7 +631,7 @@ func indexRegions(regions []region) map[string]resolve.Extent {
 // file's true total" true by construction. It clamps at zero: isolated
 // per-symbol diffs and git's whole-file diff can align ambiguous content
 // (duplicate lines, say) differently.
-func attributeSymbolsOpen(lang resolve.Language, oldSrc, newSrc []byte, oldFile, newFile declResolver, totalAdded, totalDeleted int) ([]Row, []string, error) {
+func attributeSymbolsOpen(lang resolve.Language, oldSrc, newSrc []byte, oldFile, newFile declResolver, totalAdded, totalDeleted int, ignoreSpace bool) ([]Row, []string, error) {
 	oldRegions, err := resolveRegions(lang, oldSrc, oldFile)
 	if err != nil {
 		return nil, nil, err
@@ -676,6 +677,9 @@ func attributeSymbolsOpen(lang resolve.Language, oldSrc, newSrc []byte, oldFile,
 		case inOld && inNew:
 			oldText := oldTree.exclusiveText(oldSrc, name, oldExt)
 			newText := newTree.exclusiveText(newSrc, name, newExt)
+			if ignoreSpace {
+				oldText, newText = stripSpace(oldText), stripSpace(newText)
+			}
 			added, deleted := LineCounts(oldText, newText)
 			if added == 0 && deleted == 0 {
 				return
@@ -793,6 +797,17 @@ func LineCounts(oldText, newText []byte) (added, deleted int) {
 		added += countLines([]byte(e.New))
 	}
 	return added, deleted
+}
+
+// stripSpace drops every whitespace byte but the newline, so a line diff of
+// the result ignores whitespace as `git diff -w` does.
+func stripSpace(b []byte) []byte {
+	return bytes.Map(func(r rune) rune {
+		if r != '\n' && unicode.IsSpace(r) {
+			return -1
+		}
+		return r
+	}, b)
 }
 
 // countLines counts s as git counts numstat lines: each embedded newline is

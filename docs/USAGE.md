@@ -644,7 +644,7 @@ first colon. Failure (no repo, not on
 | `--stat` | (`diff`) Accepted as a no-op: every row already carries `+N/-M`. |
 | `--name-only` | (`diff`) One line per changed file. Exclusive with `--name-status`, `--porcelain`, `--json`, `-p`. |
 | `--name-status` | (`diff`) `FILE<TAB>STATUS`, one line per status the file's rows carry. Same exclusions. |
-| `-w`, `--ignore-all-space` | (`diff`) Forwarded to git: file totals and the `-p` patch ignore whitespace, and a file whose only change is whitespace is not listed. Per-symbol counts still count it. |
+| `-w`, `--ignore-all-space` | (`diff`) Forwarded to git: file totals and the `-p` patch ignore whitespace, and a file whose only change is whitespace is not listed. Per-symbol counts ignore it too, so a symbol changed only in whitespace has no row. |
 | `-U<n>`, `--unified=<n>` | (`diff`) Patch with `n` lines of context; implies `-p`. |
 | `-w`, `-M`, `-C`, `-e`, `-s`, `--date FORMAT` | (`blame`) Forwarded to `git blame`. |
 | `--porcelain` | (`show`) Length-framed extents. |

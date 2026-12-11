@@ -83,7 +83,7 @@ func Run(ctx context.Context, repo *gitx.Repo, root string, opts Options) (*Repo
 			return nil, err
 		}
 		files, warnings, err := parallelFileReports(ctx, len(window), func(i int) (*FileReport, []string, error) {
-			return buildFileReport(ctx, repo, root, scope, window[i], symFiltered, cache)
+			return buildFileReport(ctx, repo, root, scope, window[i], symFiltered, slices.Contains(opts.ExtraDiffArgs, "-w"), cache)
 		})
 		if err != nil {
 			return nil, err
@@ -230,7 +230,7 @@ loop:
 // that fan-out (the sequential loop this replaced could get away with it,
 // concurrent callers cannot) -- the caller merges every call's own return
 // values back into the one Report once all of them have finished.
-func buildFileReport(ctx context.Context, repo *gitx.Repo, root string, scope Scope, e gitx.NumstatEntry, symFiltered bool, cache *blobCache) (fr *FileReport, warnings []string, err error) {
+func buildFileReport(ctx context.Context, repo *gitx.Repo, root string, scope Scope, e gitx.NumstatEntry, symFiltered, ignoreSpace bool, cache *blobCache) (fr *FileReport, warnings []string, err error) {
 	oldPath, newPath := entryPaths(e)
 	addedStr, deletedStr := e.Added, e.Deleted
 	// The worktree copy of a conflicted path is conflict markers, not code.
@@ -315,7 +315,7 @@ func buildFileReport(ctx context.Context, repo *gitx.Repo, root string, scope Sc
 	}
 	defer newFile.Close()
 
-	rows, notices, err := attributeSymbolsOpen(lang, oldSrc, newSrc, oldFile, newFile, added, deleted)
+	rows, notices, err := attributeSymbolsOpen(lang, oldSrc, newSrc, oldFile, newFile, added, deleted, ignoreSpace)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -401,7 +401,7 @@ func buildUntrackedReport(ctx context.Context, repo *gitx.Repo, root, path strin
 	}
 	defer oldFile.Close()
 
-	rows, notices, err := attributeSymbolsOpen(lang, nil, content, oldFile, newFile, countLines(content), 0)
+	rows, notices, err := attributeSymbolsOpen(lang, nil, content, oldFile, newFile, countLines(content), 0, false)
 	if err != nil {
 		return nil, nil, err
 	}
