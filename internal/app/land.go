@@ -2728,11 +2728,18 @@ func pinPublished(sub, sha string, d landDeps) bool {
 	if err != nil {
 		return false
 	}
+	var oids []string
 	for line := range strings.SplitSeq(tags, "\n") {
 		if f := strings.Fields(line); len(f) > 0 {
-			if _, err := d.git.run(sub, "merge-base", "--is-ancestor", sha, f[0]); err == nil {
-				return true
-			}
+			oids = append(oids, f[0])
+		}
+	}
+	// Chunked so a remote with tens of thousands of tags stays under the argv limit.
+	for chunk := range slices.Chunk(oids, 1000) {
+		// sha is listed unless one of the tags reaches it; a tag never fetched is ignored, not an error.
+		args := append([]string{"rev-list", "-n", "1", "--ignore-missing", sha, "--not"}, chunk...)
+		if out, err := d.git.run(sub, args...); err == nil && strings.TrimSpace(out) == "" {
+			return true
 		}
 	}
 	return false
