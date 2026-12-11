@@ -1867,7 +1867,7 @@ func landBranches(ctx context.Context, repoArg string, branches []string, instal
 		}
 		seen[b] = true
 	}
-	unlock, err := gitx.New(repoArg).LockLand(ctx)
+	unlock, err := d.lockLand(ctx, repoArg)
 	if err != nil {
 		fmt.Fprintf(d.stderr, "error: cannot take the land lock for %s: %v\n", repoArg, err)
 		return exitcode.GitFailure
