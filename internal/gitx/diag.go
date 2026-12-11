@@ -8,7 +8,7 @@ import (
 
 // HasStash reports whether the repository has a stash ref.
 func (r *Repo) HasStash(ctx context.Context) (bool, error) {
-	_, ok, err := r.RevParseVerify(ctx, "refs/stash")
+	_, ok, err := r.OpAndStash(ctx)
 	return ok, err
 }
 

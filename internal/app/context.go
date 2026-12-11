@@ -164,17 +164,12 @@ func runContext(ctx context.Context, dir string, args []string, stdout, stderr i
 		return code
 	}
 
-	sequencerOp, sequencerActive, err := repo.SequencerOp(ctx)
+	sequencerOp, hasStash, err := repo.OpAndStash(ctx)
 	if err != nil {
 		fmt.Fprintf(stderr, "rgit: %v\n", err)
 		return exitcode.GitFailure
 	}
-
-	hasStash, err := repo.HasStash(ctx)
-	if err != nil {
-		fmt.Fprintf(stderr, "rgit: %v\n", err)
-		return exitcode.GitFailure
-	}
+	sequencerActive := sequencerOp != ""
 	sparseCheckout, err := repo.SparseCheckout(ctx)
 	if err != nil {
 		fmt.Fprintf(stderr, "rgit: %v\n", err)

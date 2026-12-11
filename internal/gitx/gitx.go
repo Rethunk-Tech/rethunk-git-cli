@@ -837,24 +837,37 @@ func (r *Repo) UnmergedPaths(ctx context.Context) (map[string]bool, error) {
 // checked in precedence order because git can leave more than one around
 // while an operation is being continued.
 func (r *Repo) SequencerOp(ctx context.Context) (op string, ok bool, err error) {
-	refs := []struct {
-		ref string
-		op  string
-	}{
-		{ref: "MERGE_HEAD", op: "merge"},
-		{ref: "CHERRY_PICK_HEAD", op: "cherry-pick"},
-		{ref: "REVERT_HEAD", op: "revert"},
-		{ref: "REBASE_HEAD", op: "rebase"},
-		{ref: "BISECT_HEAD", op: "bisect"},
+	op, _, err = r.OpAndStash(ctx)
+	return op, op != "", err
+}
+
+// OpAndStash answers SequencerOp and HasStash with one `git cat-file
+// --batch-check`, which resolves pseudo-refs (per worktree) like rev-parse.
+func (r *Repo) OpAndStash(ctx context.Context) (op string, hasStash bool, err error) {
+	names := []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD", "BISECT_HEAD", "refs/stash"}
+	ops := []string{"merge", "cherry-pick", "revert", "rebase", "bisect"}
+	args := []string{"cat-file", "--batch-check"}
+	res, err := r.run(ctx, strings.NewReader(strings.Join(names, "\n")+"\n"), args...)
+	if err != nil {
+		return "", false, err
 	}
-	for _, candidate := range refs {
-		if _, found, err := r.RevParseVerify(ctx, candidate.ref); err != nil {
-			return "", false, err
-		} else if found {
-			return candidate.op, true, nil
+	if res.ExitCode != 0 {
+		return "", false, gitError(args, res)
+	}
+	lines := strings.Split(strings.TrimSpace(string(res.Stdout)), "\n")
+	if len(lines) != len(names) {
+		return "", false, fmt.Errorf("git cat-file --batch-check answered %d lines for %d names", len(lines), len(names))
+	}
+	found := func(i int) bool {
+		return !strings.HasSuffix(lines[i], " missing") && !strings.HasSuffix(lines[i], " ambiguous")
+	}
+	for i, name := range ops {
+		if found(i) {
+			op = name
+			break
 		}
 	}
-	return "", false, nil
+	return op, found(len(names) - 1), nil
 }
 
 // IgnoreCase reports git's core.ignorecase setting. The result is cached for

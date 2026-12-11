@@ -351,6 +351,14 @@ type commitRun struct {
 	// the caller named the file from -- see messageFile.
 	invocationDir  string
 	stdout, stderr io.Writer
+
+	// seq memoizes the sequencer probe: every call site runs before the
+	// commit itself can change the answer.
+	seq struct {
+		done bool
+		op   string
+		ok   bool
+	}
 }
 
 func (r *commitRun) writeHookOutput(stderrOut, stdoutHooks []byte, failed bool) {
@@ -463,11 +471,16 @@ func (r *commitRun) positionals(fs *pflag.FlagSet) ([]string, exitcode.Code) {
 
 // concludableSequencer reports the merge, cherry-pick, or revert in progress, if any.
 func (r *commitRun) concludableSequencer(ctx context.Context, repo *gitx.Repo) (op string, ok bool, code exitcode.Code) {
-	op, ok, err := repo.SequencerOp(ctx)
-	if err != nil {
-		fmt.Fprintf(r.stderr, "rgit: %v\n", err)
-		return "", false, exitcode.GitFailure
+	if !r.seq.done {
+		var err error
+		r.seq.op, r.seq.ok, err = repo.SequencerOp(ctx)
+		if err != nil {
+			fmt.Fprintf(r.stderr, "rgit: %v\n", err)
+			return "", false, exitcode.GitFailure
+		}
+		r.seq.done = true
 	}
+	op, ok = r.seq.op, r.seq.ok
 	return op, ok && (op == "merge" || op == "cherry-pick" || op == "revert"), exitcode.Success
 }
 
