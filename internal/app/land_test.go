@@ -1944,10 +1944,28 @@ func runLandOK(t *testing.T, d landDeps, dir string, args ...string) string {
 
 func repoWithOrigin(t *testing.T) (dir, bare string) {
 	t.Helper()
-	dir, _ = gittest.RepoWithFile(t.Context(), t, "base.txt", "base\n", "base")
-	bare = initBareOrigin(t, dir)
+	dir = copyFixture(t, originTemplate(t))
+	bare = copyFixture(t, originTemplate(t)+"-bare")
+	gitOut(t, dir, "remote", "set-url", "origin", bare)
 	return dir, bare
 }
+
+// originTemplate builds the repoWithOrigin pair once per test binary: the
+// work repository at the returned path, its bare origin at path+"-bare".
+var originTemplate = onceFixture(func(t *testing.T, dir string) {
+	gittest.Git(t.Context(), t, dir, "init", "-q", "-b", "main")
+	gittest.Write(t, dir, "base.txt", "base\n")
+	gittest.Commit(t.Context(), t, dir, "base")
+	bare := dir + "-bare"
+	if err := os.Mkdir(bare, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	gitOut(t, bare, "init", "--bare", "-b", "main")
+	gitOut(t, dir, "remote", "add", "origin", bare)
+	gitOut(t, dir, "push", "-u", "origin", "HEAD")
+	gitOut(t, dir, "fetch", "origin")
+	gitOut(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+})
 
 func branchWorktree(t *testing.T, dir, branch, file, content string) (wt, tip string) {
 	t.Helper()

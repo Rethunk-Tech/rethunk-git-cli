@@ -19,7 +19,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/go-quicktest/qt"
 
@@ -44,10 +46,62 @@ func runApp(t *testing.T, args ...string) (stdout, stderr string, code exitcode.
 // reach it with `-C dir` rather than t.Chdir so they can run in parallel.
 func tempRepo(t *testing.T) string {
 	t.Helper()
-	dir, _ := gittest.New(t.Context(), t)
+	return copyFixture(t, tempRepoTemplate(t))
+}
 
+// tempRepoTemplate builds the tempRepo fixture once per test binary.
+var tempRepoTemplate = onceFixture(func(t *testing.T, dir string) {
+	gittest.Git(t.Context(), t, dir, "init", "-q", "-b", "main")
 	writeAppFile(t, dir, "a.go", "package a\n\n// A returns one.\nfunc A() int {\n\treturn 1\n}\n\nfunc B() int {\n\treturn 2\n}\n")
 	gittest.Commit(t.Context(), t, dir, "chore: initial")
+})
+
+// onceFixture runs build once, in a directory that outlives every test, and
+// returns the accessor for it.
+func onceFixture(build func(t *testing.T, dir string)) func(t *testing.T) string {
+	var once sync.Once
+	var dir string
+	return func(t *testing.T) string {
+		t.Helper()
+		once.Do(func() {
+			sweepStaleFixtures()
+			var err error
+			if dir, err = os.MkdirTemp("", "rgit-app-fixture-"); err != nil {
+				t.Fatal(err)
+			}
+			build(t, dir)
+		})
+		if dir == "" {
+			t.Fatal("fixture build failed")
+		}
+		return dir
+	}
+}
+
+// sweepStaleFixtures removes template directories earlier test binaries left
+// behind (TestMain has no teardown hook for them); an hour is far longer than
+// any run, so a concurrent binary's templates are never touched.
+func sweepStaleFixtures() {
+	old, _ := filepath.Glob(filepath.Join(os.TempDir(), "rgit-app-fixture-*"))
+	for _, p := range old {
+		if fi, err := os.Stat(p); err == nil && time.Since(fi.ModTime()) > time.Hour {
+			_ = os.RemoveAll(p)
+		}
+	}
+}
+
+// copyFixture gives the test its own filesystem copy of a template
+// repository. The copy has fresh mtimes, so the index is refreshed to keep
+// the stat cache truthful.
+func copyFixture(t *testing.T, src string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS(src)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+		gittest.Git(t.Context(), t, dir, "update-index", "-q", "--refresh")
+	}
 	return dir
 }
 
