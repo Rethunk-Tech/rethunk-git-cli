@@ -467,13 +467,15 @@ unchanged. `SYMBOL` is last (unbounded); split on the first tab.
       "file": "auth.go",
       "start": "12",
       "end": "27",
+      "kind": "function",
       "symbol": "ValidateToken"
     }
   ]
 }
 ```
 
-`file` when `--with-filename` or several files. `start`/`end` with
+`file` when `--with-filename` or several files. `kind` is find's short kind
+(`function`, `method`, ...). `start`/`end` with
 `--with-lines`, as strings. `--json` with `--porcelain` is 129.
 
 ### `rgit find --json`

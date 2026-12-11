@@ -374,7 +374,8 @@ with no output.
 `--with-lines` is git's `-L` range
 ([`CODES.md`](CODES.md#rgit-symbols---with-lines)). Several files prefix
 `FILE<TAB>` as `grep` does; `--with-filename` forces it for one.
-`--limit N` caps the listing; `--match REGEX` keeps names that match.
+`--limit N` caps the listing; `--match REGEX` keeps names that match;
+`--source REV` lists the file as of REV (files only, no directory expansion).
 `--porcelain` is NUL-terminated. `--json`:
 [`CODES.md`](CODES.md#rgit-symbols---json). Exclusive with `--porcelain`
 (129). All files resolve before any write. Filter and limit apply after
@@ -592,7 +593,7 @@ first colon. Failure (no repo, not on
 `--author`, `--grep`, `--first-parent`, `--help`.
 `show`: `--source`, `--follow-rename`, `--porcelain`, `--help`.
 `symbols`: `--for-commit`, `--with-lines`, `--with-filename`,
-`--limit`, `--match`, `--porcelain`, `--json`, `--help`.
+`--limit`, `--match`, `--source`, `--porcelain`, `--json`, `--help`.
 `find`: `--bodies`, `--limit`, `--names`, `--json`, `--help`.
 `doctor`: `--porcelain`, `--json`, `--deep`, `--help`.
 `context`: `--json`, `--brief`, `--help`/`-h`.
@@ -652,6 +653,7 @@ first colon. Failure (no repo, not on
 | `--with-filename` | (`symbols`) `FILE<TAB>` prefix. |
 | `--limit N` | (`symbols`) At most N records, after `--match`. |
 | `--match REGEX` | (`symbols`) Keep symbol names matching REGEX. |
+| `--source REV` | (`symbols`) List `REV:FILE` instead of the worktree; files only. |
 | `--porcelain` | (`symbols`) NUL records. |
 | `--json` | Global. One object on stdout for `diff`, `commit`, `log`, `context`, `languages`, `doctor`, `symbols`, `find`, `land`. Before or after the command. Other commands: 129. |
 | `land --stream` | With `--json`: also one `{"repo":{...}}` line per repo as it is decided, before the final object. Needs `--json`. |

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	diffpkg "github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/diff"
@@ -19,7 +20,7 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/util"
 )
 
-const symbolsHelp = `usage: rgit symbols [--for-commit] [--with-lines] [--with-filename] [--limit N] [--match REGEX] [--porcelain | --json] <file>... (parsers: use --porcelain for NUL-terminated records)
+const symbolsHelp = `usage: rgit symbols [--for-commit] [--with-lines] [--with-filename] [--limit N] [--match REGEX] [--source REV] [--porcelain | --json] <file>... (parsers: use --porcelain for NUL-terminated records)
 
 List every declared symbol that can be resolved from each worktree file or its
 HEAD blob. A directory expands to the tracked and untracked-not-ignored files
@@ -44,6 +45,10 @@ beneath it, skipping unsupported ones, with the FILE<TAB> prefix.
                  Mutually exclusive with --porcelain.
 --limit N        Print at most N records, after --match.
 --match REGEX    Keep symbols whose name matches REGEX (Go regular expression).
+--source REV     List the symbols of REV:FILE instead of the worktree, so the
+                 names a show --source REV anchor can use are not guessed.
+                 Files only: a directory is not expanded. Exit 128 for an
+                 unknown REV or a file absent at REV.
 
 Every file is resolved before any line is written, so an unreadable or
 unsupported file anywhere in the list leaves stdout untouched rather than half
@@ -55,6 +60,7 @@ Full reference: docs/USAGE.md
 type symbolsOpts struct {
 	forCommit, withLines, withFilename, porcelain, asJSON bool
 	limit                                                 int
+	source                                                string
 	match                                                 *regexp.Regexp
 	positionals                                           []string
 }
@@ -94,6 +100,17 @@ func parseSymbolsArgs(ctx context.Context, args []string, stdout, stderr io.Writ
 				return opts, code, true
 			}
 			opts.limit = n
+			if next {
+				i++
+			}
+		case arg == "--source" || strings.HasPrefix(arg, "--source="):
+			value, next, ok := flagValue(args, i, "--source")
+			if !ok || value == "" {
+				fmt.Fprintln(stderr, "rgit: --source requires a revision")
+				printUsage(stderr, symbolsHelp)
+				return opts, exitcode.InvalidUsage, true
+			}
+			opts.source = value
 			if next {
 				i++
 			}
@@ -171,6 +188,15 @@ func runSymbols(ctx context.Context, dir string, args []string, stdout, stderr i
 	if ignoreCaseCode != exitcode.Success {
 		return ignoreCaseCode
 	}
+	if opts.source != "" && opts.source != "HEAD" {
+		if _, ok, err := repo.RevParseVerify(ctx, opts.source); err != nil {
+			fmt.Fprintf(stderr, "rgit: %v\n", err)
+			return exitcode.GitFailure
+		} else if !ok {
+			fmt.Fprintf(stderr, "rgit: not a valid revision: %s\n", opts.source)
+			return exitcode.GitFailure
+		}
+	}
 
 	// Every file is resolved before anything is written, matching show's own
 	// all-or-nothing rule: a listing cut off midway reads as "that file has
@@ -181,11 +207,7 @@ func runSymbols(ctx context.Context, dir string, args []string, stdout, stderr i
 	}
 
 	showName := opts.withFilename || len(opts.positionals) > 1 || expanded
-	records, err := symbolRecords(names, listings, showName, opts.withLines)
-	if err != nil {
-		fmt.Fprintf(stderr, "rgit: symbols: %v\n", err)
-		return exitcode.GitFailure
-	}
+	records := symbolRecords(names, listings, showName, opts.withLines)
 	records = filterSymbolRecords(records, opts.match, opts.limit)
 	if opts.asJSON {
 		if err := writeSymbolsJSON(stdout, records); err != nil {
@@ -226,7 +248,15 @@ type symbolRecord struct {
 	File   string `json:"file,omitempty"`
 	Start  string `json:"start,omitempty"`
 	End    string `json:"end,omitempty"`
+	Kind   string `json:"kind,omitempty"`
 	Symbol string `json:"symbol"`
+}
+
+// symbolItem is one resolved declaration. start, end and kind are filled only
+// when the run asked for line ranges or JSON.
+type symbolItem struct {
+	anchor, kind string
+	start, end   int
 }
 
 type symbolsReport struct {
@@ -234,32 +264,21 @@ type symbolsReport struct {
 	Symbols []symbolRecord `json:"symbols"`
 }
 
-func symbolRecords(positionals []string, listings [][]string, showName, withLines bool) ([]symbolRecord, error) {
+func symbolRecords(positionals []string, listings [][]symbolItem, showName, withLines bool) []symbolRecord {
 	out := make([]symbolRecord, 0)
-	for i, lines := range listings {
-		for _, line := range lines {
-			rec := symbolRecord{}
+	for i, items := range listings {
+		for _, item := range items {
+			rec := symbolRecord{Kind: item.kind, Symbol: item.anchor}
 			if showName {
 				rec.File = positionals[i]
 			}
 			if withLines {
-				rangePart, symbol, ok := strings.Cut(line, "\t")
-				if !ok {
-					return nil, fmt.Errorf("line record %q has no symbol", line)
-				}
-				start, end, ok := strings.Cut(rangePart, ",")
-				if !ok || start == "" || end == "" {
-					return nil, fmt.Errorf("line record %q has no range", line)
-				}
-				rec.Start, rec.End, rec.Symbol = start, end, symbol
-				out = append(out, rec)
-				continue
+				rec.Start, rec.End = strconv.Itoa(item.start), strconv.Itoa(item.end)
 			}
-			rec.Symbol = line
 			out = append(out, rec)
 		}
 	}
-	return out, nil
+	return out
 }
 
 func writeSymbolsJSON(w io.Writer, records []symbolRecord) error {
@@ -287,7 +306,7 @@ func flagValue(args []string, i int, name string) (value string, next, ok bool) 
 // so the multi-file loop resolves every file before the first line is
 // written; every refusal has already been reported to stderr when code is
 // not Success.
-func symbolLines(ctx context.Context, root, prefix string, repo *gitx.Repo, ignoreCase bool, classifier *synth.PathClassifier, positional string, forCommit, withLines bool, stderr io.Writer) ([]string, exitcode.Code) {
+func symbolLines(ctx context.Context, root, prefix string, repo *gitx.Repo, ignoreCase bool, classifier *synth.PathClassifier, positional string, opts symbolsOpts, stderr io.Writer) ([]symbolItem, exitcode.Code) {
 	path := positional
 	if filepath.IsAbs(path) {
 		var err error
@@ -309,11 +328,20 @@ func symbolLines(ctx context.Context, root, prefix string, repo *gitx.Repo, igno
 		}
 	}
 
-	if code := refuseSpecialForReadWith(ctx, repo, root, path, "", classifier, stderr); code != exitcode.Success {
+	if code := refuseSpecialForReadWith(ctx, repo, root, path, opts.source, classifier, stderr); code != exitcode.Success {
 		return nil, code
 	}
 
-	src, _, exists, err := readWorktreeOrHEAD(ctx, repo, root, path)
+	var (
+		src    []byte
+		exists bool
+		err    error
+	)
+	if opts.source != "" {
+		src, exists, err = repo.CatFile(ctx, opts.source, path)
+	} else {
+		src, _, exists, err = readWorktreeOrHEAD(ctx, repo, root, path)
+	}
 	if err == nil && !exists {
 		err = os.ErrNotExist
 	}
@@ -345,25 +373,25 @@ func symbolLines(ctx context.Context, root, prefix string, repo *gitx.Repo, igno
 		fmt.Fprintf(stderr, "rgit: unsupported language for %q%s\n", positional, unsupportedLanguageHint(filepath.Ext(path), ignoreCase))
 		return nil, exitcode.UnsupportedLanguage
 	}
-	if forCommit && resolve.IsStructuredData(lang) {
+	if opts.forCommit && resolve.IsStructuredData(lang) {
 		return nil, exitcode.Success
 	}
 
-	if withLines {
+	if opts.withLines || opts.asJSON {
 		decls, err := resolve.DeclExtentsContext(ctx, lang, src)
 		if err != nil {
 			fmt.Fprintf(stderr, "rgit: cannot resolve symbols in %q: %v\n", positional, err)
 			return nil, exitcode.GitFailure
 		}
-		lines := make([]string, 0, len(decls))
+		items := make([]symbolItem, 0, len(decls))
 		// The index answers as lineRange does, so blame and log turn the
 		// same extent into the same range.
 		index := newLineIndex(src)
 		for _, decl := range decls {
 			start, end := index.lineRange(decl.Extent)
-			lines = append(lines, fmt.Sprintf("%d,%d\t%s", start, end, decl.Anchor))
+			items = append(items, symbolItem{anchor: decl.Anchor, kind: shortFindKind(decl.Kind), start: start, end: end})
 		}
-		return lines, exitcode.Success
+		return items, exitcode.Success
 	}
 
 	symbols, err := resolve.DeclOrderContext(ctx, lang, src)
@@ -371,7 +399,11 @@ func symbolLines(ctx context.Context, root, prefix string, repo *gitx.Repo, igno
 		fmt.Fprintf(stderr, "rgit: cannot resolve symbols in %q: %v\n", positional, err)
 		return nil, exitcode.GitFailure
 	}
-	return symbols, exitcode.Success
+	items := make([]symbolItem, len(symbols))
+	for i, anchor := range symbols {
+		items[i] = symbolItem{anchor: anchor}
+	}
+	return items, exitcode.Success
 }
 
 // expandSymbolsDir lists the tracked and untracked-not-ignored files under
@@ -410,15 +442,18 @@ func expandSymbolsDir(ctx context.Context, chdir, root string, repo *gitx.Repo, 
 	return files, true, exitcode.Success
 }
 
-func collectSymbolListings(ctx context.Context, dir, root, prefix string, repo *gitx.Repo, ignoreCase bool, opts symbolsOpts, stderr io.Writer) (names []string, listings [][]string, expanded bool, code exitcode.Code) {
+func collectSymbolListings(ctx context.Context, dir, root, prefix string, repo *gitx.Repo, ignoreCase bool, opts symbolsOpts, stderr io.Writer) (names []string, listings [][]symbolItem, expanded bool, code exitcode.Code) {
 	names = make([]string, 0, len(opts.positionals))
-	listings = make([][]string, 0, len(opts.positionals))
+	listings = make([][]symbolItem, 0, len(opts.positionals))
 	var classifier *synth.PathClassifier
 	if len(opts.positionals) > 1 {
 		classifier = synth.NewPathClassifier(ctx, repo, root)
 	}
 	for _, positional := range opts.positionals {
-		files, isDir, code := expandSymbolsDir(ctx, dir, root, repo, positional, stderr)
+		files, isDir, code := []string(nil), false, exitcode.Success
+		if opts.source == "" {
+			files, isDir, code = expandSymbolsDir(ctx, dir, root, repo, positional, stderr)
+		}
 		if code != exitcode.Success {
 			return nil, nil, false, code
 		}
@@ -431,7 +466,7 @@ func collectSymbolListings(ctx context.Context, dir, root, prefix string, repo *
 			if isDir {
 				fileErr = io.Discard
 			}
-			lines, code := symbolLines(ctx, root, prefix, repo, ignoreCase, classifier, file, opts.forCommit, opts.withLines, fileErr)
+			lines, code := symbolLines(ctx, root, prefix, repo, ignoreCase, classifier, file, opts, fileErr)
 			if isDir && (code == exitcode.UnsupportedLanguage || code == exitcode.SpecialPathRefused) {
 				continue
 			}

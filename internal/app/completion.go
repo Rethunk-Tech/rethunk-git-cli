@@ -128,7 +128,7 @@ const (
 	rgitBlameFlags      = "-p --porcelain --follow-rename --source -w -M -C -e -s --date -h --help"
 	rgitLogFlags        = "--porcelain --json -p --patch --follow --follow-rename --source --since --until -n --max-count --author --grep --first-parent -h --help"
 	rgitContextFlags    = "--json --brief -h --help"
-	rgitSymbolsFlags    = "--for-commit --with-lines --with-filename --limit --match --porcelain --json -h --help"
+	rgitSymbolsFlags    = "--for-commit --with-lines --with-filename --limit --match --source --porcelain --json -h --help"
 	rgitFindFlags       = "--bodies --limit --names --json -h --help"
 	rgitReleaseFlags    = "--repo --dry-run -h --help"
 	rgitLandFlags       = "--repos --branch --sha --no-gate --dry-run --push --keep-worktree --json --stream --jobs --install -h --help"

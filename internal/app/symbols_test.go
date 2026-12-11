@@ -567,6 +567,38 @@ func TestRun_SymbolsJSONAgreesWithPorcelain(t *testing.T) {
 	}
 }
 
+func TestSymbols_SourceListsRevisionAndJSONCarriesKind(t *testing.T) {
+	t.Parallel()
+	dir := tempRepo(t)
+	writeAppFile(t, dir, "a.go", "package a\n\nfunc Z() {}\n")
+
+	stdout, stderr, code := runApp(t, "-C", dir, "symbols", "--source", "HEAD", "a.go")
+	qt.Assert(t, qt.Equals(code, exitcode.Success))
+	qt.Assert(t, qt.Equals(stderr, ""))
+	qt.Assert(t, qt.Equals(stdout, "A\nB\n"))
+
+	stdout, _, code = runApp(t, "-C", dir, "symbols", "--source=HEAD", "--json", "--with-lines", "a.go")
+	qt.Assert(t, qt.Equals(code, exitcode.Success))
+	var top struct {
+		Symbols []map[string]string `json:"symbols"`
+	}
+	qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(stdout), &top)))
+	qt.Assert(t, qt.Equals(len(top.Symbols), 2))
+	qt.Assert(t, qt.Equals(top.Symbols[0]["kind"], "function"))
+	qt.Assert(t, qt.Equals(top.Symbols[0]["symbol"], "A"))
+
+	stdout, _, code = runApp(t, "-C", dir, "symbols", "--json", "a.go")
+	qt.Assert(t, qt.Equals(code, exitcode.Success))
+	qt.Assert(t, qt.StringContains(stdout, `"kind": "function"`))
+
+	_, stderr, code = runApp(t, "-C", dir, "symbols", "--source", "no-such-rev", "a.go")
+	qt.Assert(t, qt.Equals(code, exitcode.GitFailure))
+	qt.Assert(t, qt.StringContains(stderr, "not a valid revision"))
+
+	_, _, code = runApp(t, "-C", dir, "symbols", "--source", "HEAD", "missing.go")
+	qt.Assert(t, qt.Not(qt.Equals(code, exitcode.Success)))
+}
+
 // TestSymbols_HonoursDoubleDashAndJSONFlag pins the hand-parsed argument
 // loop against the two things every other rgit command already guarantees:
 // a bare "--" separates flags from file names instead of being read as a file,
