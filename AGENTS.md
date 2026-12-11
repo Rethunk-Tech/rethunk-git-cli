@@ -63,7 +63,7 @@ No persistent state beyond land's caches under `$XDG_CACHE_HOME` (default `~/.ca
 | Path | Holds |
 | --- | --- |
 | `land/`, `land-branch/` under the cache | Gate logs, pruned past 14 days on each write |
-| `rgit/github-settings.json` under the cache | Branch rules and merge methods, 24 h; an expired entry still answers when the lookup fails |
+| `rgit/github-settings.json` (and its `.lock`) under the cache | Branch rules and merge methods, 24 h; an expired entry still answers when the lookup fails. The lock serializes writers across processes; a writer that waits 10 s proceeds unlocked |
 | `rgit-commit.lock` in the git directory | The OS lock serializing every real `commit` |
 | `rgit-land.lock` in the common git directory | One `land` per repo at a time; a second waits |
 | `rgit-only-*` in system temp | `commit --only`'s private index; a killed run's is swept after an hour by the next one |
