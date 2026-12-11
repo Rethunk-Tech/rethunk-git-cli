@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -375,10 +376,23 @@ func htmlServerNamesCollide(syms []lsp.Symbol) bool {
 }
 
 func qualifyLSPSymbol(s lsp.Symbol, sep string) string {
+	name := callbackAnchor(s.Name)
 	if s.Container == "" {
-		return normalizeAnchorInput(s.Name)
+		return normalizeAnchorInput(name)
 	}
-	return joinQualified(implTypeOf(s.Container), s.Name, sep)
+	return joinQualified(implTypeOf(callbackAnchor(s.Container)), name, sep)
+}
+
+// lspCallback matches typescript-language-server's name for a call's
+// callback argument, e.g. `describe("parser") callback`.
+var lspCallback = regexp.MustCompile(`^(\w+)\("(.*)"\) callback$`)
+
+// callbackAnchor spells such a name as the resolver's CALLEE:LIT anchor part.
+func callbackAnchor(name string) string {
+	if m := lspCallback.FindStringSubmatch(name); m != nil {
+		return m[1] + ":" + m[2]
+	}
+	return name
 }
 
 // implTypeOf reduces rust-analyzer's container for an impl block ("impl

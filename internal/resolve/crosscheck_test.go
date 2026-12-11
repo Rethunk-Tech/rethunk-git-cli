@@ -548,6 +548,22 @@ func TestTrailingCommentTrimKeepsTheEOFNewline(t *testing.T) {
 // for an impl block compares as the type the resolver qualifies its members
 // by, so "DisplayedLine<'a>::new" finds its server symbol rather than going
 // unnamed.
+func TestQualifyLSPSymbol_TSCallback(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		s    lsp.Symbol
+		want string
+	}{
+		{lsp.Symbol{Name: `describe("parser") callback`}, "describe:parser"},
+		{lsp.Symbol{Name: `it("adds two numbers") callback`, Container: `describe("parser") callback`}, "describe:parser.it:adds two numbers"},
+		{lsp.Symbol{Name: "render", Container: "Widget"}, "Widget.render"},
+	} {
+		if got := qualifyLSPSymbol(c.s, "."); got != c.want {
+			t.Errorf("%+v qualified as %q, want %q", c.s, got, c.want)
+		}
+	}
+}
+
 func TestQualifyLSPSymbol_RustImplContainer(t *testing.T) {
 	t.Parallel()
 	for container, want := range map[string]string{
