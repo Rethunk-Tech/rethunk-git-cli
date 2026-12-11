@@ -576,7 +576,9 @@ with none, `no version site found; tagging only`. Go CLIs versioned from
 `rgit completion bash|zsh|fish|pwsh` prints a script to stdout.
 
 Completes subcommands, flags, paths, and names after `FILE:` via `rgit
-symbols FILE` (or `--for-commit` for `commit`). Failure (no repo, not on
+symbols FILE` (or `--for-commit` for `commit`), including names that hold colons (`a.test.ts:describe:x`,
+`a:hover`): the file ends at the first colon after an existing path, else the
+first colon. Failure (no repo, not on
 `PATH`) offers nothing. Install: [`INSTALL.md`](INSTALL.md#shell-completion).
 
 ## Flags

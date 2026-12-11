@@ -53,10 +53,10 @@ func runCompletion(args []string, stdout, stderr io.Writer) exitcode.Code {
 	}
 	switch shell {
 	case "bash":
-		fmt.Fprint(stdout, bashCompletionScript)
+		_, _ = io.WriteString(stdout, bashCompletionScript)
 		return exitcode.Success
 	case "zsh":
-		fmt.Fprint(stdout, zshCompletionScript)
+		_, _ = io.WriteString(stdout, zshCompletionScript)
 		return exitcode.Success
 	case "fish":
 		// io.WriteString, not fmt.Fprint: the script's own printf '%s\n'
@@ -145,6 +145,19 @@ _rgit_symbols() {
     else
         rgit "${c[@]}" symbols "$file" 2>/dev/null
     fi
+}
+
+# The file of an anchor ends at the first colon after an existing path, else
+# at the first colon: symbols carry colons (a:hover, describe:x.it:y), file
+# names almost never do.
+_rgit_anchor_file() {
+    local s="$1" i first=""
+    for (( i = 0; i < ${#s}; i++ )); do
+        [[ "${s:$i:1}" == ":" ]] || continue
+        [[ -z "$first" ]] && first="${s:0:$i}"
+        if [[ -e "${s:0:$i}" ]]; then printf '%s' "${s:0:$i}"; return; fi
+    done
+    printf '%s' "$first"
 }
 `
 
@@ -251,21 +264,25 @@ _rgit_completion() {
     # Readline splits the word at ":" (COMP_WORDBREAKS), so FILE:SYM arrives as
     # FILE, ":", SYM and only the text after the colon is replaced: reply with
     # bare symbol names. An unsplit word is replaced whole, so it keeps FILE:.
-    local file="" symprefix="" bare=0
-    if [[ "$cur" == ":" ]]; then
-        file="${COMP_WORDS[COMP_CWORD-1]}"; bare=1
-    elif [[ "${COMP_WORDS[COMP_CWORD-1]}" == ":" ]]; then
-        file="${COMP_WORDS[COMP_CWORD-2]}"; symprefix="$cur"; bare=1
-    elif [[ "$cur" == *:* ]]; then
-        file="${cur%:*}"; symprefix="${cur##*:}"
-    fi
-    if [[ -n "$file" ]]; then
+    # Anchors hold colons themselves (a.test.ts:describe:x.it:y, a:hover), so
+    # the whole anchor is rebuilt from the split words and cut at the colon
+    # that ends the file.
+    local full="$cur" i=$COMP_CWORD
+    while (( i > 0 )) && [[ "${COMP_WORDS[i]}" == ":" || "${COMP_WORDS[i-1]}" == ":" ]]; do
+        full="${COMP_WORDS[i-1]}$full"; (( i-- ))
+    done
+    if [[ "$full" == *:* ]]; then
+        local file symprefix
+        file="$(_rgit_anchor_file "$full")"; symprefix="${full:$(( ${#file} + 1 ))}"
         case "$cmd" in
             diff|commit|show|blame|log)
-                if (( bare )); then
-                    COMPREPLY=( $(compgen -W "$(_rgit_symbols "$file" "$cmd" "${cdirs[@]}")" -- "$symprefix") )
-                else
-                    COMPREPLY=( $(compgen -P "${file}:" -W "$(_rgit_symbols "$file" "$cmd" "${cdirs[@]}")" -- "$symprefix") )
+                local -a syms=()
+                mapfile -t syms < <(_rgit_symbols "$file" "$cmd" "${cdirs[@]}")
+                local IFS=$'\n'
+                COMPREPLY=( $(compgen -P "${file}:" -W "${syms[*]}" -- "$symprefix") )
+                if [[ "$full" != "$cur" ]]; then
+                    local lead="${full%"${full##*:}"}" n
+                    for n in "${!COMPREPLY[@]}"; do COMPREPLY[n]="${COMPREPLY[n]#"$lead"}"; done
                 fi
                 return 0
                 ;;
@@ -364,7 +381,7 @@ _rgit() {
     if [[ "$cur" == *:* ]]; then
         case "$cmd" in
             diff|commit|show|blame|log)
-                local file="${cur%:*}"
+                local file="$(_rgit_anchor_file "$cur")"
                 local out
                 out="$(_rgit_symbols "$file" "$cmd" "${cdirs[@]}")"
                 # Splitting "" with (f) still yields one empty element, not
@@ -419,6 +436,21 @@ function __rgit_symbols_flags; string split ' ' -- '` + rgitSymbolsFlags + `'; e
 function __rgit_find_flags; string split ' ' -- '` + rgitFindFlags + `'; end
 function __rgit_land_flags; string split ' ' -- '` + rgitLandFlags + `'; end
 function __rgit_release_flags; string split ' ' -- '` + rgitReleaseFlags + `'; end
+
+# The file of an anchor ends at the first colon after an existing path, else at
+# the first colon: symbols carry colons (a:hover, describe:x.it:y).
+function __rgit_anchor_file
+    set -l parts (string split ':' -- $argv[1])
+    set -l first $parts[1]
+    for i in (seq 1 (math (count $parts) - 1))
+        set -l p (string join ':' -- $parts[1..$i])
+        if test -e "$p"
+            printf '%s\n' $p
+            return
+        end
+    end
+    printf '%s\n' $first
+end
 
 # Symbol candidates come from rgit symbols FILE (commit uses --for-commit).
 function __rgit_symbols
@@ -516,7 +548,7 @@ function __rgit_complete
     # four commands that actually take a FILE:SYMBOL anchor, matching the
     # bash and zsh scripts' own restriction.
     if string match -q -- '*:*' $cur; and contains $cmd diff commit show blame log
-        set -l file (string split -m1 -r ':' -- $cur)[1]
+        set -l file (__rgit_anchor_file $cur)
         for s in (__rgit_symbols "$file" "$cmd" $cdirs)
             printf '%s:%s\n' $file $s
         end
@@ -680,7 +712,15 @@ Register-ArgumentCompleter -Native -CommandName rgit -ScriptBlock {
         return
     }
 
-    $colon = $wordToComplete.LastIndexOf(':')
+    # The file ends at the first colon after an existing path, else the first
+    # colon: symbols carry colons (a:hover, describe:x.it:y).
+    $colon = $wordToComplete.IndexOf(':')
+    for ($at = $colon; $at -ge 0; $at = $wordToComplete.IndexOf(':', $at + 1)) {
+        if (Test-Path -LiteralPath $wordToComplete.Substring(0, $at)) {
+            $colon = $at
+            break
+        }
+    }
     if ($colon -ge 0 -and $command -in @('diff', 'commit', 'show', 'blame', 'log')) {
         $file = $wordToComplete.Substring(0, $colon)
         $symbolArgs = @()
