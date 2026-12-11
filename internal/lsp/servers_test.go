@@ -151,6 +151,10 @@ func TestServers(t *testing.T) {
 		t.Errorf("Servers() bins are not sorted: %v", order)
 	}
 
+	if !slices.Equal(slices.Sorted(slices.Values(lsptest.ServerBinaries)), order) {
+		t.Errorf("lsptest.ServerBinaries = %v; want exactly Servers()'s bins %v", lsptest.ServerBinaries, order)
+	}
+
 	for lang, spec := range servers {
 		langs := byBin[spec.bin]
 		if !slices.Contains(langs, lang) {

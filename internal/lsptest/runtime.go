@@ -1,6 +1,7 @@
 package lsptest
 
 import (
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -35,5 +36,37 @@ func RunWithoutManagedDaemon(m *testing.M) int {
 		fmt.Fprintln(os.Stderr, "lsptest:", err)
 		return 1
 	}
+	if !flag.Parsed() {
+		flag.Parse()
+	}
+	if testing.Short() {
+		stubs, err := os.MkdirTemp("", "rgit-test-stubs-")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "lsptest:", err)
+			return 1
+		}
+		defer func() { _ = os.RemoveAll(stubs) }()
+		for _, name := range ServerBinaries {
+			if err := os.WriteFile(filepath.Join(stubs, name), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil { //nolint:gosec // executable test stub
+				fmt.Fprintln(os.Stderr, "lsptest:", err)
+				return 1
+			}
+		}
+		if err := os.Setenv("PATH", stubs+string(os.PathListSeparator)+os.Getenv("PATH")); err != nil {
+			fmt.Fprintln(os.Stderr, "lsptest:", err)
+			return 1
+		}
+	}
 	return m.Run()
+}
+
+// ServerBinaries is every language-server binary rgit can dial. Under -short
+// RunWithoutManagedDaemon shadows each with an exit-1 stub, since the
+// untrusted runtime directory only stops the brokered servers, not a
+// one-shot spawn. lsptest cannot import lsp, so a test there pins this list
+// to lsp.Servers().
+var ServerBinaries = []string{
+	"bash-language-server", "gopls", "marksman", "pyright-langserver", "rust-analyzer",
+	"vscode-css-language-server", "vscode-html-language-server", "vscode-json-language-server",
+	"vtsls", "yaml-language-server",
 }
