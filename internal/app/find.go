@@ -436,9 +436,12 @@ func trimFindHits(hits []findHit, limit int) []findHit {
 }
 
 func findHasGrammar(ctx context.Context, root string, repo *gitx.Repo, path string, ignoreCase bool) bool {
-	_, ok, _, err := resolve.LanguageForPathFolding(root, path, ignoreCase, func() ([]byte, bool, error) {
-		return repo.CatFileSample(ctx, "HEAD", path, resolve.ShebangPeekBytes)
-	})
+	_, ok, _, err := resolve.LanguageForPathFolding(root, path, ignoreCase, resolve.FirstShebangSample(
+		resolve.WorktreeShebangSample(root, path),
+		func() ([]byte, bool, error) {
+			return repo.CatFileSample(ctx, "HEAD", path, resolve.ShebangPeekBytes)
+		},
+	))
 	return err == nil && ok
 }
 

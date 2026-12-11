@@ -317,6 +317,13 @@ func TestRunFindShebangScripts(t *testing.T) {
 	qt.Assert(t, qt.DeepEquals(findHeaderNames(t, stdout), []string{"hello"}))
 	qt.Assert(t, qt.StringContains(stdout, "hello:"))
 
+	// A script staged but never committed has no HEAD blob to sample.
+	gittest.Write(t, dir, "staged", "#!/usr/bin/env python3\ndef staged_only():\n    return 1\n")
+	gittest.Git(t.Context(), t, dir, "add", "staged")
+	stdout, stderr, code = runApp(t, "-C", dir, "find", "--names", "staged_only")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr = %q", stderr))
+	qt.Assert(t, qt.DeepEquals(findHeaderNames(t, stdout), []string{"staged_only"}))
+
 	if err := os.Remove(filepath.Join(dir, "hello")); err != nil {
 		t.Fatal(err)
 	}
