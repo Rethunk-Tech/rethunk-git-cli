@@ -55,6 +55,7 @@ Notable changes to `rgit`. The format follows
 - `rgit commit SUB` on a submodule with uncommitted changes inside warns `commit inside SUB` and exits 11 instead of previewing `+0/-0`; a path or anchor below a submodule exits 10 naming `rgit -C SUB commit` instead of 128 with git's text.
 - `rgit land --sha` and `rgit release` publish a default branch that has no upstream through the same first push as a bare `rgit land`, instead of stopping at `no upstream`.
 - A first push that a GitHub ruleset forbids (branch creation restricted) is skipped before the gate with `no upstream; a ruleset on OWNER/REPO blocks creating BRANCH`, instead of gating and relaying the rejected push.
+- A first push that another branch rule refuses (a pull-request or status-check rule, `GH013`) is red with one line naming the rule and the branch, instead of the raw rejected push.
 - Two `rgit land` processes saving the cached GitHub settings at once no longer drop each other's entries: the load, change and save run under a file lock (`github-settings.json.lock`).
 - Shell completion of anchors whose symbol holds colons or spaces (`a.test.ts:describe:x.it:y`, CSS `a:hover`) works in bash, zsh, fish and pwsh.
 - `rgit find` walks every grammar file, so a name past the 4096th file is found instead of reported missing, and it finds staged but uncommitted shebang scripts.

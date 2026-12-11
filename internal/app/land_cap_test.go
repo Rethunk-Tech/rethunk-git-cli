@@ -183,6 +183,22 @@ func unpublishedTrunk(t *testing.T) (dir, bare string) {
 }
 
 // --sha and release publish a default branch that has no upstream, as a bare land does.
+// A first push a branch rule refuses is named; there is no PR route without the base branch.
+func TestLandFirstPushRefusedByRuleIsNamed(t *testing.T) {
+	t.Parallel()
+	dir, bare := unpublishedTrunk(t)
+	hook := "#!/bin/sh\necho 'remote: error: GH013: Repository rule violations found for refs/heads/trunk.' >&2\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(bare, "hooks", "pre-receive"), []byte(hook), 0o700); err != nil { //nolint:gosec // a hook must be executable
+		t.Fatal(err)
+	}
+	d, stdout, _ := landDepsOut(t)
+	code := runLandWith(t.Context(), "", []string{"--repos", dir}, d)
+	want := dir + ": red (a branch rule on origin refused creating trunk; create it with the rule bypassed, then land)\n"
+	if code == exitcode.Success || stdout.String() != want {
+		t.Errorf("code = %v stdout = %q; want red and %q", code, stdout.String(), want)
+	}
+}
+
 func TestLandShaAndReleaseFirstPush(t *testing.T) {
 	t.Parallel()
 	dir, bare := unpublishedTrunk(t)

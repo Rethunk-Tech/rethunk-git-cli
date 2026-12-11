@@ -1181,6 +1181,10 @@ func landFirstPush(repo, def, remote, sha string, d landDeps) landResult {
 	// The gated commit is pushed by SHA, which -u cannot track, so the upstream is set afterwards.
 	if out, err := pushRetryingDrop(d, repo, "push", flag, remote, gated+":refs/heads/"+def); err != nil && !remoteHolds(repo, d, remote, gated, def) {
 		res.Lines = []string{summaryRed(repo, out)}
+		if pushRejectedProtected(out) {
+			// No PR route exists yet: a PR needs the base branch this push would create.
+			res.Lines = []string{repo + ": red (a branch rule on " + remote + " refused creating " + def + "; create it with the rule bypassed, then land)"}
+		}
 		return res
 	}
 	res.Kind = landPushed
