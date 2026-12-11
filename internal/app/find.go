@@ -352,7 +352,7 @@ func (b *findHitBag) exactFilled(limit int) bool {
 // parse holds many times its source in tree nodes, so a worker count alone
 // lets a run of multi-megabyte files multiply by the CPU count; ordinary
 // source files never reach this.
-const findSourceBudget = 8 << 20
+const findSourceBudget = 16 << 20
 
 type findBudget struct {
 	mu          sync.Mutex
