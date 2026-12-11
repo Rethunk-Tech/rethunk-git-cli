@@ -61,7 +61,7 @@ A plain path or no anchor: **129**.
 
 ### `blame` shares the anchor codes, not the staging ones
 
-3, 4, 9, 10. Staging codes (1, 5–8, 11–12) do not apply. Past resolution,
+3, 4, 9, 10. Staging codes (1, 5–7, 11–12) do not apply. Past resolution,
 `git blame`'s exit folds into 128. `--source` as `show`. Combined with
 `--follow-rename`, the walk starts at that revision.
 
@@ -501,10 +501,10 @@ numbers.
 ### `rgit show --porcelain`
 
 ```text
-auth.go:ValidateToken 118
+auth.go:ValidateToken	118
 func ValidateToken(tok string) error {
  ...
-}auth.go:@imports 34
+}auth.go:@imports	34
 import (
  "errors"
 )

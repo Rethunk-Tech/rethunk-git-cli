@@ -287,7 +287,7 @@ commands print hand-written usage. A bare `rgit` is 129, not help.
 
 ```console
 $ rgit --version
-rgit v3.0.0
+rgit v4.0.0
 optional grammars: sql
 built with go1.27.1, linux/amd64
 ```
@@ -584,11 +584,12 @@ first colon. Failure (no repo, not on
 
 ## Flags
 
-`blame`: `-p`/`--porcelain`, `--follow-rename`, `--source`, `--help`.
+`blame`: `-p`/`--porcelain`, `--follow-rename`, `--source`, `-w`, `-M`, `-C`,
+`-e`, `-s`, `--date`, `--help`.
 `languages`: `--porcelain`, `--json`, `--in-repo`, `--help`.
 `log`: `--porcelain`, `--json`, `-p`/`--patch`, `--follow`,
-`--follow-rename`, `--source`, `-n`/`--max-count`, `--since`/`--until`,
-`--help`.
+`--follow-rename`, `--source`, `-n`/`--max-count`/`-N`, `--since`/`--until`,
+`--author`, `--grep`, `--first-parent`, `--help`.
 `show`: `--source`, `--follow-rename`, `--porcelain`, `--help`.
 `symbols`: `--for-commit`, `--with-lines`, `--with-filename`,
 `--limit`, `--match`, `--porcelain`, `--json`, `--help`.
@@ -669,7 +670,7 @@ first colon. Failure (no repo, not on
 | `--json` | (`log`) `hash`/`subject` object. Exclusive with `--porcelain` and `-p`. |
 
 `commit` needs `-m` or `-F` unless `--amend`, `--fixup`, `--squash`,
-`--reuse-message`, `--dry-run`, or `--stage-only`. It needs a target unless those or `--allow-empty`.
+`--reuse-message`, `--dry-run`, or `--stage-only`. It needs a target unless `--amend`, `--fixup`, `--squash`, `--reuse-message` or `--allow-empty` is given (`--dry-run` and `--stage-only` alone exit 129).
 Zero targets means skip staging, not `git add -A`. Named targets imply
 `--only`. During merge, cherry-pick, or revert, omitting `-m`/`-F` reuses
 Git's message; naming a target then needs `-i` (partial commit is refused).
@@ -692,8 +693,7 @@ before decode. Closes #42." \
 **Invalid combinations:** `--include` + `--only`; `--stage-only` with any
 of its exclusions (including `--include`);
 `--staged`/`--unstaged` + a revision; `--staged` + `--unstaged`; `--range`
-
-- a positional range; `-m` + `-F`; `--porcelain` + `--quiet` (`diff`);
++ a positional range; `-m` + `-F`; `--porcelain` + `--quiet` (`diff`);
 `--porcelain` + `-p` (`diff`, `log`); `--json` + `-p` (`diff`, `log`);
 `--porcelain` + `--json` (`diff`, `commit`, `languages`, `doctor`, `symbols`, `log`);
 `--json` + `--quiet` (`diff`, `commit`) → 129.
