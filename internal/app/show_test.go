@@ -376,3 +376,31 @@ func TestAnchorCommands_RefuseASecondSource(t *testing.T) {
 		qt.Assert(t, qt.StringContains(stderr, "--source given more than once"), qt.Commentf("%s", cmd))
 	}
 }
+
+// TestShow_AnchorAfterSeparatorNamesTheWayOut pins that "--" is named as the
+// reason an anchor-shaped token was taken for a pathspec.
+func TestShow_AnchorAfterSeparatorNamesTheWayOut(t *testing.T) {
+	t.Parallel()
+	cwd := tempRepo(t)
+
+	_, stderr, code := runApp(t, "-C", cwd, "show", "--", "a.go:A")
+	qt.Assert(t, qt.Equals(code, exitcode.InvalidUsage))
+	qt.Assert(t, qt.StringContains(stderr, "drop the --"))
+}
+
+// TestShow_SymForcesAnAnchorOverAColonNamedPath pins --sym on the anchor
+// commands: a file literally named a.go:A must not hijack the token.
+func TestShow_SymForcesAnAnchorOverAColonNamedPath(t *testing.T) {
+	t.Parallel()
+	cwd := tempRepo(t)
+	writeAppFile(t, cwd, "a.go:A", "x\n")
+
+	_, _, code := runApp(t, "-C", cwd, "show", "a.go:A")
+	qt.Assert(t, qt.Equals(code, exitcode.InvalidUsage))
+
+	for _, cmd := range []string{"show", "blame", "log"} {
+		stdout, stderr, code := runApp(t, "-C", cwd, cmd, "--sym", "a.go:A")
+		qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s: %s", cmd, stderr))
+		qt.Assert(t, qt.Not(qt.Equals(stdout, "")))
+	}
+}

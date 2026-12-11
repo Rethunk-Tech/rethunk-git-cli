@@ -611,6 +611,7 @@ func resolveAnchorExtent(ctx context.Context, dir string, stderr io.Writer, open
 		}
 	}
 	root, prefix, repo := opened.root, opened.prefix, opened.repo
+	positional, forced := strings.CutPrefix(positional, forcedAnchorPrefix)
 
 	// sourceRev is verified here, before classification consults it: rule 4
 	// asks git whether the FILE half exists at that revision, and a revision
@@ -633,15 +634,31 @@ func resolveAnchorExtent(ctx context.Context, dir string, stderr io.Writer, open
 	// misread as an anchor with an empty name.
 	checker := opened.checker
 	checker.ExtraRevs = []string{sourceRev}
-	classified, err := cli.ClassifyArgs(ctx, []string{positional}, false, checker, cli.GitRevisionResolver{Repo: repo})
+	var classified []cli.Classification
+	var err error
+	if forced {
+		symFile, symName, ok, serr := splitAnchor(ctx, positional, checker)
+		if serr != nil || !ok {
+			fmt.Fprintf(stderr, "rgit: %s: --sym %q is not a FILE:NAME anchor\n", cmdName, positional)
+			printUsage(stderr, help)
+			return nil, "", nil, nil, "", exitcode.InvalidUsage
+		}
+		classified = []cli.Classification{{Kind: cli.KindAnchor, Anchor: cli.Anchor{File: symFile, Name: symName}}}
+	} else {
+		classified, err = cli.ClassifyArgs(ctx, []string{positional}, false, checker, cli.GitRevisionResolver{Repo: repo})
+	}
 	if err != nil {
-		return nil, "", nil, nil, "", printClassifyError(stderr, err)
+		code = printClassifyError(stderr, err)
+		if _, ok := errors.AsType[*cli.UnresolvedArgError](err); ok && looksLikeRevision(ctx, repo, positional) {
+			fmt.Fprintf(stderr, "rgit: %s: a revision is not an anchor prefix; use --source REV FILE:SYMBOL\n", cmdName)
+		}
+		return nil, "", nil, nil, "", code
 	}
 	if len(classified) == 0 {
 		// A bare "--" is consumed whole by rule 1 (everything after "--" is
 		// a pathspec, always) and classifies to nothing -- the same refusal
 		// as no positional at all, not a classified[0] panic.
-		fmt.Fprintf(stderr, "rgit: %s requires a FILE:SYMBOL anchor\n", cmdName)
+		fmt.Fprintf(stderr, "rgit: %s requires a FILE:SYMBOL anchor; -- makes what follows a pathspec, drop the --\n", cmdName)
 		printUsage(stderr, help)
 		return nil, "", nil, nil, "", exitcode.InvalidUsage
 	}
@@ -961,6 +978,18 @@ func lineRange(src []byte, ext resolve.Extent) (start, end int) {
 	return startLine + 1, endLine + 1
 }
 
+// looksLikeRevision reports whether token, or the part before its first
+// colon (REV:FILE:NAME), names a revision.
+func looksLikeRevision(ctx context.Context, repo *gitx.Repo, token string) bool {
+	rev, _, _ := strings.Cut(token, ":")
+	for _, r := range []string{token, rev} {
+		if _, ok, err := repo.RevParseVerify(ctx, r); err == nil && ok && r != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // anchorCommandFlag is one flag parseAnchorCommandArgs recognizes alongside
 // the single FILE:SYMBOL positional -- a token (or, for a short and long
 // spelling, several) and the destination it fills when seen. Exactly one of
@@ -981,6 +1010,23 @@ type anchorCommandFlag struct {
 	accept       func(flag, value string) bool
 	quoteMissing bool
 	glued        bool
+	// pass forwards a boolean token to git as typed, once per occurrence, so
+	// a repeated -C keeps its meaning. digits also takes the glued numeric
+	// forms (-M5, -C20).
+	pass   *[]string
+	digits bool
+}
+
+// forcedAnchorPrefix marks a positional that --sym named: it is an anchor
+// whatever exists on disk under that spelling.
+const forcedAnchorPrefix = "\x00sym\x00"
+
+func displayAnchor(s string) string { return strings.TrimPrefix(s, forcedAnchorPrefix) }
+
+// passDigits reports whether a is tok followed by one or more digits.
+func passDigits(tok, a string) bool {
+	rest, ok := strings.CutPrefix(a, tok)
+	return ok && rest != "" && strings.Trim(rest, "0123456789") == ""
 }
 
 // parseAnchorCommandArgs is the FILE:SYMBOL arg loop blame, show, and
@@ -1019,6 +1065,21 @@ func parseAnchorCommandArgs(cmdName string, args []string, flags []anchorCommand
 			return nil, exitcode.Success, true
 		}
 
+		if a == "--sym" || strings.HasPrefix(a, "--sym=") {
+			value, ok := strings.CutPrefix(a, "--sym=")
+			if !ok {
+				if i+1 >= len(args) {
+					fmt.Fprintf(stderr, "rgit: %s: --sym requires a value\n", cmdName)
+					printUsage(stderr, help)
+					return nil, exitcode.InvalidUsage, true
+				}
+				i++
+				value = args[i]
+			}
+			positionals = append(positionals, forcedAnchorPrefix+value)
+			continue
+		}
+
 		matched := false
 		for _, f := range flags {
 			var failed bool
@@ -1039,11 +1100,7 @@ func parseAnchorCommandArgs(cmdName string, args []string, flags []anchorCommand
 		positionals = append(positionals, a)
 	}
 	if len(positionals) == 0 {
-		if cmdName == "log" {
-			fmt.Fprintf(stderr, "rgit: log requires a FILE:SYMBOL anchor, a path, or --since/--until\n")
-		} else {
-			fmt.Fprintf(stderr, "rgit: %s requires a FILE:SYMBOL anchor\n", cmdName)
-		}
+		fmt.Fprintf(stderr, "rgit: %s requires a FILE:SYMBOL anchor\n", cmdName)
 		printUsage(stderr, help)
 		return nil, exitcode.InvalidUsage, true
 	}
@@ -1089,6 +1146,13 @@ func (p *anchorParser) assign(f anchorCommandFlag, flag, value string) (failed b
 // argument used. failed means a refusal is already written.
 func (p *anchorParser) tryFlag(f anchorCommandFlag, args []string, i int) (next int, matched, failed bool) {
 	a := args[i]
+	if f.pass != nil {
+		if slices.Contains(f.tokens, a) || (f.digits && slices.ContainsFunc(f.tokens, func(tok string) bool { return passDigits(tok, a) })) {
+			*f.pass = append(*f.pass, a)
+			return i, true, false
+		}
+		return i, false, false
+	}
 	if !slices.Contains(f.tokens, a) {
 		matched, failed = p.tryInlineValue(f, a)
 		return i, matched, failed

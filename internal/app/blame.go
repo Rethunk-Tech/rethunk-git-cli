@@ -16,7 +16,7 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve"
 )
 
-const blameHelp = `usage: rgit blame FILE:SYMBOL... [--source <rev>] [--follow-rename] [-p|--porcelain] [-w] [-M] [-C] [-e] [-s] [--date=FORMAT]
+const blameHelp = `usage: rgit blame FILE:SYMBOL... [--source <rev>] [--follow-rename] [-p|--porcelain|--line-porcelain] [-w] [-M[N]] [-C[N]] [-e] [-s] [-l] [-t] [-f] [-n] [-c] [--root] [--date=FORMAT] [--since=DATE] [--ignore-rev REV] [--ignore-revs-file FILE]
 
 Blame bounded to one symbol's own extent: git blame -L over just the lines
 the anchor resolves to, never the whole file. Several anchors are blamed
@@ -44,10 +44,13 @@ blame's own flag exactly: unlike "git log -p" or "git diff -p", git blame's
 its own to opt into; it annotates lines, it does not diff them). The
 default is git's own human-readable blame output, likewise unmodified.
 
--w, -M, -C, -e, -s and
---date=FORMAT are git blame's own, forwarded as typed: ignore whitespace,
-detect lines moved within the file or copied from others, show the author
-email, drop author and time, and pick the date format.
+-w, -M[N], -C[N], -e, -s, -l, -t, -f, -n, -c, --root, --line-porcelain,
+--date=FORMAT, --since=DATE, --ignore-rev REV and --ignore-revs-file FILE
+are git blame's own, forwarded as typed and as often as typed (-C -C -C is
+git's third level): ignore whitespace, detect moved or copied lines, show
+the author email, drop author and time, long hashes, raw timestamps, file
+names, line numbers, the older output format, boundary roots, a per-line
+porcelain, the date format, a date bound, and revisions to skip.
 
 Full reference: docs/USAGE.md
 `
@@ -83,38 +86,28 @@ func runBlame(ctx context.Context, dir string, args []string, stdout, stderr io.
 	porcelain := false
 	followRename := false
 	source := ""
-	// Forwarded to git blame as typed, in this order.
-	passFlags := [...]string{"-w", "-M", "-C", "-e", "-s"}
-	var passBool [len(passFlags)]bool
-	date := ""
+	// Forwarded to git blame as typed, in typed order, each as often as typed:
+	// git gives -C, -C -C and -C -C -C three different meanings.
+	var extra []string
+	passValue := func(flag, value string) bool {
+		extra = append(extra, flag+"="+value)
+		return true
+	}
 	positionals, code, done := parseAnchorCommandArgs("blame", args,
 		[]anchorCommandFlag{
 			{tokens: []string{"-p", "--porcelain"}, set: &porcelain},
 			{tokens: []string{"--follow-rename"}, set: &followRename},
 			{tokens: []string{"--source"}, val: &source},
-			{tokens: []string{"-w"}, set: &passBool[0]},
-			{tokens: []string{"-M"}, set: &passBool[1]},
-			{tokens: []string{"-C"}, set: &passBool[2]},
-			{tokens: []string{"-e"}, set: &passBool[3]},
-			{tokens: []string{"-s"}, set: &passBool[4]},
-			{tokens: []string{"--date"}, val: &date},
+			{tokens: []string{"-M", "-C"}, pass: &extra, digits: true},
+			{tokens: []string{"-w", "-e", "-s", "-c", "-l", "-t", "-f", "-n", "--root", "--line-porcelain"}, pass: &extra},
+			{tokens: []string{"--date", "--ignore-rev", "--ignore-revs-file", "--since"}, accept: passValue},
 		},
 		0, blameHelp, stdout, stderr, false)
 	if done {
 		return code
 	}
-
-	var extra []string
 	if porcelain {
-		extra = append(extra, "--porcelain")
-	}
-	for i, on := range passBool {
-		if on {
-			extra = append(extra, passFlags[i])
-		}
-	}
-	if date != "" {
-		extra = append(extra, "--date="+date)
+		extra = append([]string{"--porcelain"}, extra...)
 	}
 	for _, positional := range positionals {
 		if code := blameAnchor(ctx, dir, positional, source, followRename, extra, stdout, stderr); code != exitcode.Success {

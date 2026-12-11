@@ -30,6 +30,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -42,8 +43,11 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve"
 )
 
-const logHelp = `usage: rgit log [A..B] FILE:SYMBOL [--source <rev>] [--since=DATE] [--until=DATE] [-n N|--max-count=N|-N] [--author=PATTERN] [--grep=PATTERN] [--first-parent] [--follow-rename] [--porcelain | --json | -p|--patch]
-       rgit log [REV|A..B] [--since=DATE] [--until=DATE] [-n N|--max-count=N|-N] [--author=PATTERN] [--grep=PATTERN] [--first-parent] [--follow] [--porcelain | --json | -p|--patch] [PATH...]
+const logHelp = `usage: rgit log [A..B] FILE:SYMBOL... [--source <rev>] [--since=DATE] [--until=DATE] [-n N|--max-count=N|-N] [--author=PATTERN] [--grep=PATTERN] [--first-parent] [--follow-rename] [FILTER...] [--porcelain | --json | -p|--patch]
+       rgit log [REV|A..B] [--since=DATE] [--until=DATE] [-n N|--max-count=N|-N] [--author=PATTERN] [--grep=PATTERN] [--first-parent] [--follow] [FILTER...] [--porcelain | --json | -p|--patch] [PATH...]
+
+FILTER is any of --after=DATE, --before=DATE, --oneline, -S STRING, -G REGEX,
+--skip=N, --committer=PATTERN, --no-merges, --merges, --reverse, -i, --all.
 
 History of one symbol: one record per commit whose own diff touched its
 current extent, newest first. Patch-free by default -- plain
@@ -69,8 +73,17 @@ history, with or without a date. Every positional is classified with the
 same six-rule table as commit and diff, so an existing path that contains
 a colon stays a pathspec. A positional that is no existing path but is
 a revision or an A..B / A...B range selects the history walked, as in git
-log; a deleted file is still a path; anything else is exit 129. With neither a path, a date, nor --follow, log
-requires a FILE:SYMBOL anchor.
+log; a deleted file is still a path; anything else is exit 129. With no
+argument at all, log is plain git log: the repository's history.
+
+Several FILE:SYMBOL anchors run one after another under a FILE:SYMBOL header
+line; --porcelain records then lead with FILE:SYMBOL<TAB> and --json records
+carry an "anchor" field instead.
+
+FILTER flags are git log's own and are forwarded unchanged (--oneline is
+accepted and changes nothing, as the default output already is one line a
+commit; --after and --before are --since and --until). A flag git refuses
+beside -L is git's refusal.
 
 --follow continues one path's history past renames, forwarded to git's
 own --follow. It requires exactly one path; zero paths, or two or more,
@@ -121,27 +134,54 @@ Mutually exclusive with --porcelain and with --json.
 Full reference: docs/USAGE.md
 `
 
-// hasTimeRangeFlag reports whether args names --since or --until, in
-// either of git's own two spellings for a long option taking a value
-// ("--since VALUE" or "--since=VALUE").
-//
-// A count or a commit filter selects whole-repository history the same way:
-// plain "git log -n 3" and "git log --author=X" need no path either.
-func hasTimeRangeFlag(args []string) bool {
-	for _, a := range args {
+// logPassBools are log flags forwarded unparsed, in both forms.
+var logPassBools = []string{"--no-merges", "--merges", "--reverse", "-i", "--all"}
+
+// extractLogPass splits args into what rgit parses and what it forwards to
+// the underlying command unchanged: the boolean filters above, --committer
+// and --skip (either spelling) and -S/-G (glued or as the next argument). It
+// also drops the no-op --oneline (the default output already is one) and
+// rewrites the --after/--before synonyms to --since/--until. A value flag's
+// own argument is never mistaken for one of these.
+func extractLogPass(args []string) (rest, pass []string) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
 		if a == "--" {
-			return false
+			return append(rest, args[i:]...), pass
 		}
-		if a == "--first-parent" || strings.HasPrefix(a, "-n") {
-			return true
-		}
-		for _, name := range []string{"--since", "--until", "--max-count", "--author", "--grep"} {
-			if a == name || strings.HasPrefix(a, name+"=") {
-				return true
-			}
+		hasNext := i+1 < len(args)
+		switch {
+		case isLogValueFlag(a) && hasNext:
+			rest = append(rest, a, args[i+1])
+			i++
+		case a == "--oneline":
+		case slices.Contains(logPassBools, a):
+			pass = append(pass, a)
+		case a == "--after" && hasNext:
+			rest = append(rest, "--since", args[i+1])
+			i++
+		case a == "--before" && hasNext:
+			rest = append(rest, "--until", args[i+1])
+			i++
+		case strings.HasPrefix(a, "--after="):
+			rest = append(rest, "--since="+strings.TrimPrefix(a, "--after="))
+		case strings.HasPrefix(a, "--before="):
+			rest = append(rest, "--until="+strings.TrimPrefix(a, "--before="))
+		case (a == "--committer" || a == "--skip") && hasNext:
+			pass = append(pass, a+"="+args[i+1])
+			i++
+		case strings.HasPrefix(a, "--committer="), strings.HasPrefix(a, "--skip="):
+			pass = append(pass, a)
+		case (a == "-S" || a == "-G") && hasNext:
+			pass = append(pass, a+args[i+1])
+			i++
+		case len(a) > 2 && (strings.HasPrefix(a, "-S") || strings.HasPrefix(a, "-G")):
+			pass = append(pass, a)
+		default:
+			rest = append(rest, a)
 		}
 	}
-	return false
+	return rest, pass
 }
 
 // expandLogCount rewrites git's -NUM spelling of the count limit to
@@ -168,17 +208,6 @@ func expandLogCount(args []string) []string {
 	return out
 }
 
-// hasFollowFlag reports whether args names the path form's --follow.
-// --follow-rename is a different flag and must not select this form.
-func hasFollowFlag(args []string) bool {
-	for _, a := range args {
-		if a == "--follow" || strings.HasPrefix(a, "--follow=") {
-			return true
-		}
-	}
-	return false
-}
-
 // logInteriorColonPositionals collects positionals that look like they
 // might be FILE:SYMBOL anchors: an interior colon, not leading-colon
 // pathspec magic, and not after "--". A colon is not enough on its own --
@@ -197,6 +226,13 @@ func logInteriorColonPositionals(args []string) []string {
 			continue
 		}
 		switch {
+		case a == "--sym" && i+1 < len(args):
+			out = append(out, forcedAnchorPrefix+args[i+1])
+			i++
+			continue
+		case strings.HasPrefix(a, "--sym="):
+			out = append(out, forcedAnchorPrefix+strings.TrimPrefix(a, "--sym="))
+			continue
 		case isLogValueFlag(a):
 			i++
 			continue
@@ -216,55 +252,25 @@ func logInteriorColonPositionals(args []string) []string {
 // value, so the form classifiers do not mistake that value for a positional.
 func isLogValueFlag(a string) bool {
 	switch a {
-	case "--since", "--until", "-n", "--max-count", "--source", "--author", "--grep":
+	case "--since", "--until", "-n", "--max-count", "--source", "--author", "--grep", "--sym":
 		return true
 	}
 	return false
 }
 
 func runLog(ctx context.Context, dir string, args []string, stdout, stderr io.Writer) exitcode.Code {
+	args, pass := extractLogPass(args)
 	args = expandLogCount(args)
-	// No path and no date is still the anchor form, which refuses with
-	// exit 129. A path selects path-scoped history once classification
-	// says every positional is a pathspec, date or not. --follow selects
-	// the same path form, then requires exactly one path.
-	if hasTimeRangeFlag(args) || hasFollowFlag(args) || logHasPositionals(args) {
-		anchor, opened, code := logSelectsAnchor(ctx, dir, args, stderr)
-		if code != exitcode.Success {
-			return code
-		}
-		if !anchor {
-			return runLogPathScoped(ctx, dir, args, stdout, stderr)
-		}
-		return runLogAnchor(ctx, dir, opened, args, stdout, stderr)
+	// A path selects path-scoped history once classification says every
+	// positional is a pathspec; no positional at all is plain history.
+	anchor, opened, code := logSelectsAnchor(ctx, dir, args, stderr)
+	if code != exitcode.Success {
+		return code
 	}
-	return runLogAnchor(ctx, dir, nil, args, stdout, stderr)
-}
-
-// logHasPositionals reports whether args names a path or anchor, including
-// a token after "--". Flags and their values are not positionals, so
-// "rgit log --porcelain" stays the no-argument refusal.
-func logHasPositionals(args []string) bool {
-	afterSeparator := false
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		if a == "--" {
-			afterSeparator = true
-			continue
-		}
-		if afterSeparator {
-			return true
-		}
-		switch {
-		case isLogValueFlag(a):
-			i++
-		case strings.HasPrefix(a, "-"):
-			continue
-		default:
-			return true
-		}
+	if !anchor {
+		return runLogPathScoped(ctx, dir, args, pass, stdout, stderr)
 	}
-	return false
+	return runLogAnchor(ctx, dir, opened, args, pass, stdout, stderr)
 }
 
 // logSelectsAnchor reports whether the invocation should keep the
@@ -290,6 +296,9 @@ func logSelectsAnchor(ctx context.Context, dir string, args []string, stderr io.
 	opened := &openedRepo{root: root, prefix: prefix, repo: repo, checker: &cli.GitPathChecker{Root: root, Prefix: prefix, Repo: repo}}
 	revs := cli.GitRevisionResolver{Repo: repo}
 	for _, a := range candidates {
+		if strings.HasPrefix(a, forcedAnchorPrefix) {
+			return true, opened, exitcode.Success
+		}
 		classified, err := cli.ClassifyArgs(ctx, []string{a}, false, opened.checker, revs)
 		if err != nil {
 			if _, ok := errors.AsType[*cli.UnresolvedArgError](err); ok {
@@ -305,15 +314,20 @@ func logSelectsAnchor(ctx context.Context, dir string, args []string, stderr io.
 }
 
 // runLogAnchor is rgit log's FILE:SYMBOL form. Flags go through the shared
-// anchor parser; setLogMaxCount still checks -n/--max-count.
-func runLogAnchor(ctx context.Context, dir string, opened *openedRepo, args []string, stdout, stderr io.Writer) exitcode.Code {
+// anchor parser; setLogMaxCount still checks -n/--max-count. Several anchors
+// run one after another against the same flags.
+func runLogAnchor(ctx context.Context, dir string, opened *openedRepo, args, pass []string, stdout, stderr io.Writer) exitcode.Code {
 	var opts logAnchorOptions
 	opts.asJSON = jsonFlag(ctx)
+	opts.filters = slices.Clone(pass)
+	var follow, oneline bool
 	positionals, code, done := parseAnchorCommandArgs("log", args, []anchorCommandFlag{
 		{tokens: []string{"--porcelain"}, set: &opts.porcelain},
 		{tokens: []string{"--json"}, set: &opts.asJSON},
 		{tokens: []string{"-p", "--patch"}, set: &opts.patch},
 		{tokens: []string{"--follow-rename"}, set: &opts.followRename},
+		{tokens: []string{"--follow"}, set: &follow},
+		{tokens: []string{"--oneline"}, set: &oneline},
 		{tokens: []string{"--source"}, val: &opts.source},
 		{tokens: []string{"--since"}, val: &opts.since, quoteMissing: true},
 		{tokens: []string{"--until"}, val: &opts.until, quoteMissing: true},
@@ -329,9 +343,14 @@ func runLogAnchor(ctx context.Context, dir string, opened *openedRepo, args []st
 			opts.filters = append(opts.filters, flag+"="+value)
 			return true
 		}},
-	}, 2, logHelp, stdout, stderr, true)
+	}, 0, logHelp, stdout, stderr, true)
 	if done {
 		return code
+	}
+	if follow {
+		fmt.Fprintln(stderr, "rgit: log: --follow needs a path; for FILE:SYMBOL use --follow-rename")
+		printUsage(stderr, logHelp)
+		return exitcode.InvalidUsage
 	}
 	if code := refuseLogFormatConflict(opts.porcelain, opts.asJSON, opts.patch, stderr); code != exitcode.Success {
 		return code
@@ -339,20 +358,49 @@ func runLogAnchor(ctx context.Context, dir string, opened *openedRepo, args []st
 	if opts.firstParent {
 		opts.filters = append(opts.filters, "--first-parent")
 	}
-	opts.positional = positionals[0]
+
+	// One A..B or A...B range may stand beside the anchors. An anchor always
+	// holds a colon and a range never does, so the shape tells them apart.
+	var anchors []string
+	rangeToken := ""
+	for _, p := range positionals {
+		if p == "--" {
+			fmt.Fprintf(stderr, "rgit: log: unrecognized argument %q\n", p)
+			printUsage(stderr, logHelp)
+			return exitcode.InvalidUsage
+		}
+		if !isLogRange(p) {
+			anchors = append(anchors, p)
+			continue
+		}
+		if rangeToken != "" {
+			fmt.Fprintf(stderr, "rgit: log: unrecognized argument %q\n", p)
+			printUsage(stderr, logHelp)
+			return exitcode.InvalidUsage
+		}
+		rangeToken = p
+	}
+	if len(anchors) == 0 {
+		fmt.Fprintln(stderr, "rgit: log requires a FILE:SYMBOL anchor")
+		printUsage(stderr, logHelp)
+		return exitcode.InvalidUsage
+	}
+	if opened == nil {
+		if opened, code = openAnchorRepo(ctx, dir, stderr, "log", displayAnchor(anchors[0])); code != exitcode.Success {
+			return code
+		}
+	}
+	if opened.files == nil {
+		opened.files = map[string]*anchorFile{}
+	}
+	defer opened.closeFiles()
+
 	// resolveAt is the revision whose blob gives the extent, and walk what
 	// git log -L starts from: its line numbers are read against that
 	// revision, HEAD when none is named.
 	resolveAt, walk := opts.source, opts.source
-	if len(positionals) == 2 {
-		if opened == nil {
-			if opened, code = openAnchorRepo(ctx, dir, stderr, "log", positionals[0]); code != exitcode.Success {
-				return code
-			}
-		}
-		var rangeToken string
-		rangeToken, opts.positional, code = splitLogRange(ctx, opened.repo, positionals, opts.source != "" || opts.followRename, stderr)
-		if code != exitcode.Success {
+	if rangeToken != "" {
+		if code := checkLogRange(ctx, opened.repo, rangeToken, opts.source != "" || opts.followRename, stderr); code != exitcode.Success {
 			return code
 		}
 		resolveAt, walk = diffpkg.RangeEnds(rangeToken)[1], rangeToken
@@ -370,13 +418,49 @@ func runLogAnchor(ctx context.Context, dir string, opened *openedRepo, args []st
 	if resolveAt != "" {
 		fetch = showSource(resolveAt)
 	}
+	startRev := "HEAD"
+	if opts.source != "" {
+		startRev = opts.source
+	}
+
+	run := &logRun{
+		dir: dir, opts: &opts, opened: opened, fetch: fetch, resolveAt: resolveAt, walk: walk,
+		startRev: startRev, multi: len(anchors) > 1, stdout: stdout, stderr: stderr,
+	}
+	for _, positional := range anchors {
+		if code := run.one(ctx, positional); code != exitcode.Success {
+			return code
+		}
+	}
+	return run.finish()
+}
+
+// logRun is one log invocation's shared state across its anchors.
+type logRun struct {
+	dir                       string
+	opts                      *logAnchorOptions
+	opened                    *openedRepo
+	fetch                     anchorSourceFunc
+	resolveAt, walk, startRev string
+	multi                     bool
+	stdout, stderr            io.Writer
+	out                       io.Writer
+	finish                    func() exitcode.Code
+}
+
+// one lists one anchor's history into the shared sink.
+func (r *logRun) one(ctx context.Context, positional string) exitcode.Code {
+	opts, opened, stderr := r.opts, r.opened, r.stderr
 	var resolveErr bytes.Buffer
-	repo, file, blob, res, anchorName, code := resolveAnchorExtent(ctx, dir, &resolveErr, opened, opts.positional, resolveAt, "log", logHelp, fetch)
-	if code == exitcode.AnchorUnresolvable && resolveAt == "" {
+	repo, file, blob, res, anchorName, code := resolveAnchorExtent(ctx, r.dir, &resolveErr, opened, positional, r.resolveAt, "log", logHelp, r.fetch)
+	if code == exitcode.AnchorUnresolvable && r.resolveAt == "" {
 		// The refusal alone does not say that log reads HEAD, which is the
 		// whole reason a symbol blame and show can see is missing here.
+		// The probe gets its own file cache: the HEAD read is cached.
 		hint := " (not in HEAD; try --source REV)"
-		if _, _, _, _, _, probe := resolveAnchorExtent(ctx, dir, io.Discard, opened, opts.positional, "", "log", logHelp, showSource("")); probe == exitcode.Success {
+		probeRepo := *opened
+		probeRepo.files = nil
+		if _, _, _, _, _, probe := resolveAnchorExtent(ctx, r.dir, io.Discard, &probeRepo, positional, "", "log", logHelp, showSource("")); probe == exitcode.Success {
 			hint = " (in the worktree only; log reads committed history)"
 		}
 		fmt.Fprintf(stderr, "%s%s\n", strings.TrimRight(resolveErr.String(), "\n"), hint)
@@ -388,35 +472,39 @@ func runLogAnchor(ctx context.Context, dir string, opened *openedRepo, args []st
 	}
 	warnIfOrdinalAnchor(stderr, file, anchorName, res)
 
-	extra := logDateArgs(opts.since, opts.until, opts.maxCount, opts.maxCountSet, logFormatArgs(opts.patch, opts.porcelain, opts.asJSON))
-	extra = append(opts.filters, extra...)
-
-	startRev := "HEAD"
-	if opts.source != "" {
-		startRev = opts.source
+	label := ""
+	if r.multi {
+		label = diffpkg.QuotePath(file) + ":" + anchorName
 	}
-	out, finish := logSink(stdout, stderr, opts.asJSON)
-	if opts.followRename {
-		code := runLogFollowRename(ctx, repo, startRev, file, blob, res, anchorName, extra, out, stderr)
-		if code != exitcode.Success {
-			return code
+	if r.out == nil {
+		r.out, r.finish = logSink(r.stdout, stderr, opts.asJSON)
+	}
+	if r.multi && !opts.porcelain {
+		if jw, ok := r.out.(*logJSONWriter); ok {
+			jw.anchor = label
+		} else {
+			fmt.Fprintln(r.stdout, label)
 		}
-		return finish()
+	}
+	extra := logDateArgs(opts.since, opts.until, opts.maxCount, opts.maxCountSet, logFormatArgs(opts.patch, opts.porcelain, opts.asJSON, label))
+	extra = append(slices.Clone(opts.filters), extra...)
+
+	if opts.followRename {
+		return runLogFollowRename(ctx, repo, r.startRev, file, blob, res, anchorName, extra, r.out, stderr)
 	}
 
 	start, end := lineRange(blob, res.Extent)
 	logArgs := extra
-	if walk != "" {
+	if r.walk != "" {
 		// The line numbers were taken from this revision's blob, so the
-		// walk has to start there. git log -L without a revision reads
-		// those numbers against HEAD.
-		logArgs = append([]string{walk}, extra...)
+		// walk has to start there; without a revision they read against HEAD.
+		logArgs = append([]string{r.walk}, extra...)
 	}
-	if err := repo.LogLineRangeTo(ctx, out, file, start, end, logArgs...); err != nil {
+	if err := repo.LogLineRangeTo(ctx, r.out, file, start, end, logArgs...); err != nil {
 		fmt.Fprintf(stderr, "rgit: %v\n", err)
 		return exitcode.GitFailure
 	}
-	return finish()
+	return exitcode.Success
 }
 
 type logAnchorOptions struct {
@@ -429,42 +517,31 @@ type logAnchorOptions struct {
 	patch        bool
 	followRename bool
 	source       string
-	positional   string
 	firstParent  bool
-	// filters are --author=, --grep= and --first-parent, forwarded as typed.
+	// filters are the filters and git pass-through flags, forwarded as typed.
 	filters []string
 }
 
-// splitLogRange picks the one A..B or A...B range out of the anchor form's
-// two positionals; the other is the anchor. An anchor always holds a colon
-// and a range never does, so the shape alone tells them apart.
-func splitLogRange(ctx context.Context, repo *gitx.Repo, positionals []string, exclusive bool, stderr io.Writer) (rangeToken, anchor string, code exitcode.Code) {
-	isRange := func(s string) bool { return strings.Contains(s, "..") && !strings.Contains(s, ":") }
-	switch {
-	case isRange(positionals[0]) && !isRange(positionals[1]):
-		rangeToken, anchor = positionals[0], positionals[1]
-	case isRange(positionals[1]) && !isRange(positionals[0]):
-		rangeToken, anchor = positionals[1], positionals[0]
-	default:
-		fmt.Fprintf(stderr, "rgit: log: unrecognized argument %q\n", positionals[1])
-		printUsage(stderr, logHelp)
-		return "", "", exitcode.InvalidUsage
-	}
+func isLogRange(s string) bool { return strings.Contains(s, "..") && !strings.Contains(s, ":") }
+
+// checkLogRange refuses a range beside --source/--follow-rename and one git
+// cannot resolve.
+func checkLogRange(ctx context.Context, repo *gitx.Repo, rangeToken string, exclusive bool, stderr io.Writer) exitcode.Code {
 	if exclusive {
 		fmt.Fprintln(stderr, "rgit: log: a revision range cannot be combined with --source or --follow-rename")
 		printUsage(stderr, logHelp)
-		return "", "", exitcode.InvalidUsage
+		return exitcode.InvalidUsage
 	}
 	ok, err := logResolvesAsRevision(ctx, repo, rangeToken)
 	if err != nil {
 		fmt.Fprintf(stderr, "rgit: %v\n", err)
-		return "", "", exitcode.GitFailure
+		return exitcode.GitFailure
 	}
 	if !ok {
 		fmt.Fprintf(stderr, "rgit: not a valid revision range: %s\n", rangeToken)
-		return "", "", exitcode.GitFailure
+		return exitcode.GitFailure
 	}
-	return rangeToken, anchor, exitcode.Success
+	return exitcode.Success
 }
 
 func setLogMaxCount(opts *logAnchorOptions, flag, value string, stderr io.Writer) bool {
@@ -533,7 +610,7 @@ func runLogFollowRename(ctx context.Context, repo *gitx.Repo, startRev, file str
 // more path positionals, none of them a required anchor) does not fit
 // shared.go's parseAnchorCommandArgs, which always requires at least one
 // anchor.
-func runLogPathScoped(ctx context.Context, dir string, args []string, stdout, stderr io.Writer) exitcode.Code {
+func runLogPathScoped(ctx context.Context, dir string, args, pass []string, stdout, stderr io.Writer) exitcode.Code {
 	var since, until string
 	var maxCount int
 	var porcelain, patch, follow, firstParent bool
@@ -550,6 +627,8 @@ func runLogPathScoped(ctx context.Context, dir string, args []string, stdout, st
 	fs.BoolVar(&asJSON, "json", false, "one JSON object of the porcelain records")
 	fs.BoolVarP(&patch, "patch", "p", false, "include the real patch body")
 	fs.BoolVar(&follow, "follow", false, "continue one path's history past renames")
+	fs.Bool("follow-rename", false, "FILE:SYMBOL form only")
+	fs.String("source", "", "FILE:SYMBOL form only")
 	fs.BoolVar(&firstParent, "first-parent", false, "follow only the first parent of a merge (forwarded to git)")
 	fs.StringArrayVar(&authors, "author", nil, "only commits by a matching author (forwarded to git)")
 	fs.StringArrayVar(&greps, "grep", nil, "only commits whose message matches (forwarded to git)")
@@ -559,6 +638,13 @@ func runLogPathScoped(ctx context.Context, dir string, args []string, stdout, st
 	}
 	if code := refuseLogFormatConflict(porcelain, asJSON, patch, stderr); code != exitcode.Success {
 		return code
+	}
+	for _, name := range []string{"follow-rename", "source"} {
+		if fs.Changed(name) {
+			fmt.Fprintf(stderr, "rgit: log: --%s needs FILE:SYMBOL; for a path use --follow\n", name)
+			printUsage(stderr, logHelp)
+			return exitcode.InvalidUsage
+		}
 	}
 
 	root, prefix, repo, code := openRepo(ctx, dir, stderr)
@@ -584,7 +670,7 @@ func runLogPathScoped(ctx context.Context, dir string, args []string, stdout, st
 		return exitcode.InvalidUsage
 	}
 
-	extra := logFormatArgs(patch, porcelain, asJSON)
+	extra := append(logFormatArgs(patch, porcelain, asJSON, ""), pass...)
 	for _, a := range authors {
 		extra = append(extra, "--author="+a)
 	}
@@ -730,6 +816,8 @@ type logJSONCommit struct {
 	Subject string `json:"subject"`
 	Author  string `json:"author"`
 	Date    string `json:"date"`
+	// Anchor names the FILE:SYMBOL a record belongs to when several were given.
+	Anchor string `json:"anchor,omitempty"`
 }
 
 type logJSONWriter struct {
@@ -738,6 +826,8 @@ type logJSONWriter struct {
 	n     int
 	err   error
 	began bool
+	// anchor is stamped on each record until changed.
+	anchor string
 }
 
 func newLogJSONWriter(w io.Writer) *logJSONWriter {
@@ -811,7 +901,7 @@ func (e *logJSONWriter) line(line []byte) error {
 	enc := json.NewEncoder(&rec)
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("    ", "  ")
-	if err := enc.Encode(logJSONCommit{Hash: fields[0], Subject: fields[3], Author: fields[2], Date: fields[1]}); err != nil {
+	if err := enc.Encode(logJSONCommit{Hash: fields[0], Subject: fields[3], Author: fields[2], Date: fields[1], Anchor: e.anchor}); err != nil {
 		return err
 	}
 	body := bytes.TrimRight(rec.Bytes(), "\n")
@@ -823,14 +913,20 @@ func (e *logJSONWriter) line(line []byte) error {
 		return err
 	}
 	e.n++
-	_, err := e.w.Write(body)
+	// SetIndent's prefix skips the first line, so the record's own opening
+	// brace is indented here.
+	_, err := e.w.Write(append([]byte("    "), body...))
 	return err
 }
 
 // logFormatArgs is the extra git-log arguments both of rgit log's forms
 // derive identically from patch versus record output: real patch when opted
 // in, or the record shape --porcelain and --json consume.
-func logFormatArgs(patch, porcelain, asJSON bool) []string {
+//
+// anchor, when set, leads each porcelain record as ANCHOR<TAB>HASH<TAB>SUBJECT
+// so several anchors stay attributable; the format string expands "%", so it
+// is escaped.
+func logFormatArgs(patch, porcelain, asJSON bool, anchor string) []string {
 	switch {
 	case patch:
 		// "-p" is a no-op alongside the anchor form's own "-L", which
@@ -844,6 +940,9 @@ func logFormatArgs(patch, porcelain, asJSON bool) []string {
 	case asJSON:
 		return []string{"--no-patch", "--format=%H%x1f%aI%x1f%an%x1f%s"}
 	case porcelain:
+		if anchor != "" {
+			return []string{"--no-patch", "--format=" + strings.ReplaceAll(anchor, "%", "%%") + "%x09%H%x09%s"}
+		}
 		return []string{"--no-patch", "--format=%H%x09%s"}
 	default:
 		return []string{"--no-patch", "--format=%h %s"}

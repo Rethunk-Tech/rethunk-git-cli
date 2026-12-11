@@ -9,6 +9,8 @@ Notable changes to `rgit`. The format follows
 ### Added
 
 - `rgit symbols --source REV FILE...` lists the symbols of `REV:FILE`; `symbols --json` records carry `kind`, as `find --json` does.
+- `rgit log` takes several anchors (a `FILE:SYMBOL` header line, an `anchor` field on porcelain and JSON records), `--sym`, and forwards `-S`, `-G`, `--skip`, `--committer`, `--no-merges`, `--merges`, `--reverse`, `-i`, `--all`; `--after`/`--before` alias `--since`/`--until` and `--oneline` is accepted. Bare `rgit log` is plain history.
+- `rgit blame` forwards `-l`, `-t`, `-f`, `-n`, `-c`, `--root`, `--line-porcelain`, `--since`, `--ignore-rev` and `--ignore-revs-file`, repeats `-C` as typed and accepts `-M<n>`/`-C<n>`; `show` and `blame` take `--sym`.
 - `rgit log` takes `--author=`, `--grep=`, `--first-parent` and `-NUM`, one `A..B`/`A...B` range beside `FILE:SYMBOL`, and lists whole-repo history for a bare count or filter; `--json` commits carry `author` and `date`.
 - `rgit diff --name-only` and `--name-status` list the changed files from the report's rows, and `rgit diff REV^!` is `REV^..REV`.
 - `rgit diff -w`/`--ignore-all-space` and `-U<n>`/`--unified=<n>` are forwarded to git: `-w` for both the file totals and the patch, `-U` for the patch, which it implies.

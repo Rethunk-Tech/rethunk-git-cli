@@ -37,12 +37,17 @@ func assertAnchorUsageRefusals(t *testing.T, cmd string, singleAnchor, refuseBar
 		})
 	}
 
-	t.Run("no arguments", func(t *testing.T) {
-		t.Chdir(t.TempDir())
-		_, stderr, code := runApp(t, cmd)
-		qt.Assert(t, qt.Equals(code, exitcode.InvalidUsage))
-		qt.Assert(t, qt.StringContains(stderr, "requires a FILE:SYMBOL anchor"))
-	})
+	// log with no anchor is plain history (log_test.go), so these three
+	// refusals belong to the anchor-only commands.
+	anchorOnly := cmd != "log"
+	if anchorOnly {
+		t.Run("no arguments", func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			_, stderr, code := runApp(t, cmd)
+			qt.Assert(t, qt.Equals(code, exitcode.InvalidUsage))
+			qt.Assert(t, qt.StringContains(stderr, "requires a FILE:SYMBOL anchor"))
+		})
+	}
 
 	if refuseBarePath {
 		t.Run("bare pathspec is refused, not silently split", func(t *testing.T) {
@@ -58,12 +63,14 @@ func assertAnchorUsageRefusals(t *testing.T, cmd string, singleAnchor, refuseBar
 	// pathspec, always) and yields zero classifications, so indexing
 	// classified[0] blindly panicked instead of refusing like any other
 	// non-anchor positional.
-	t.Run("bare -- does not panic", func(t *testing.T) {
-		chdirTempRepo(t)
-		_, stderr, code := runApp(t, cmd, "--")
-		qt.Assert(t, qt.Equals(code, exitcode.InvalidUsage))
-		qt.Assert(t, qt.StringContains(stderr, "requires a FILE:SYMBOL anchor"))
-	})
+	if anchorOnly {
+		t.Run("bare -- does not panic", func(t *testing.T) {
+			chdirTempRepo(t)
+			_, stderr, code := runApp(t, cmd, "--")
+			qt.Assert(t, qt.Equals(code, exitcode.InvalidUsage))
+			qt.Assert(t, qt.StringContains(stderr, "requires a FILE:SYMBOL anchor"))
+		})
+	}
 
 	if singleAnchor {
 		t.Run("extra positional is refused", func(t *testing.T) {
@@ -80,7 +87,7 @@ func assertAnchorUsageRefusals(t *testing.T, cmd string, singleAnchor, refuseBar
 	// treated as the FILE:SYMBOL positional itself.
 	t.Run("unknown flag is refused before positional classification", func(t *testing.T) {
 		chdirTempRepo(t)
-		_, stderr, code := runApp(t, cmd, "--nope")
+		_, stderr, code := runApp(t, cmd, "--nope", "a.go:A")
 		qt.Assert(t, qt.Equals(code, exitcode.InvalidUsage))
 		qt.Assert(t, qt.StringContains(stderr, `unrecognized argument "--nope"`))
 	})
@@ -149,7 +156,9 @@ func assertSourceRefusals(t *testing.T, cmd string) {
 
 	_, stderr, code = runApp(t, "-C", dir, cmd, "--source")
 	qt.Assert(t, qt.Equals(code, exitcode.InvalidUsage))
-	qt.Assert(t, qt.StringContains(stderr, "--source requires a value"))
+	if cmd != "log" { // log with no anchor is the path form, which words it as pflag does
+		qt.Assert(t, qt.StringContains(stderr, "--source requires a value"))
+	}
 }
 
 // renameReorderFixture is the three-commit history blame and log share for
@@ -548,4 +557,19 @@ func TestRun_BlamePorcelainKeepsFormFeed(t *testing.T) {
 	stdout, stderr, code := runApp(t, "-C", dir, "blame", "--porcelain", "a.go:A")
 	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
 	qt.Assert(t, qt.StringContains(stdout, "\f"))
+}
+
+// TestRun_BlameForwardsRepeatedAndGluedFlags pins that -C keeps its count
+// (git gives each level a meaning), -M<n>/-C<n> are accepted, and the
+// other pass-through flags reach the underlying blame as typed.
+func TestRun_BlameForwardsRepeatedAndGluedFlags(t *testing.T) {
+	t.Parallel()
+	cwd := tempRepo(t)
+
+	for _, flags := range [][]string{{"-C", "-C", "-C"}, {"-M5", "-C20"}, {"--line-porcelain"}, {"-l", "-t", "-f", "-n", "-c"}, {"--root"}, {"--since=1.week"}, {"--ignore-rev", "HEAD"}} {
+		stdout, stderr, code := runApp(t, append(append([]string{"-C", cwd, "blame"}, flags...), "a.go:A")...)
+		qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%v: %s", flags, stderr))
+		want := gitOut(t, cwd, append(append([]string{"blame", "-L3,6"}, flags...), "--", "a.go")...)
+		qt.Assert(t, qt.Equals(stdout, want), qt.Commentf("%v", flags))
+	}
 }

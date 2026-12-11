@@ -20,7 +20,7 @@ import (
 )
 
 func TestRun_LogHelpAndUsage(t *testing.T) {
-	assertAnchorUsageRefusals(t, "log", true, false) // shared with blame_test.go
+	assertAnchorUsageRefusals(t, "log", false, false) // shared with blame_test.go
 
 	t.Run("--porcelain and --patch are mutually exclusive", func(t *testing.T) {
 		chdirTempRepo(t)
@@ -424,9 +424,9 @@ func TestRun_LogRejectsLoneSeparatorAnchor(t *testing.T) {
 	t.Parallel()
 	cwd := tempRepo(t)
 
-	_, stderr, code := runApp(t, "-C", cwd, "log", "--")
+	_, stderr, code := runApp(t, "-C", cwd, "log", "a.go:A", "--")
 	qt.Assert(t, qt.Equals(code, exitcode.InvalidUsage))
-	qt.Assert(t, qt.StringContains(stderr, `cannot be used as a FILE:SYMBOL anchor`))
+	qt.Assert(t, qt.StringContains(stderr, `unrecognized argument "--"`))
 }
 
 // TestRun_LogPathScopedPaths pins the other half of the second shape: zero
@@ -587,12 +587,12 @@ func TestRun_LogPathWithoutDate(t *testing.T) {
 		qt.Assert(t, qt.Equals(len(fields), 2))
 	})
 
-	t.Run("flags without a path or a date still require an anchor", func(t *testing.T) {
+	t.Run("no path or date is plain repository history", func(t *testing.T) {
 		t.Parallel()
 		for _, args := range [][]string{{}, {"--porcelain"}} {
-			_, stderr, code := runApp(t, append([]string{"-C", dir, "log"}, args...)...)
-			qt.Assert(t, qt.Equals(code, exitcode.InvalidUsage))
-			qt.Assert(t, qt.StringContains(stderr, "requires a FILE:SYMBOL anchor, a path, or --since/--until"))
+			stdout, stderr, code := runApp(t, append([]string{"-C", dir, "log"}, args...)...)
+			qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+			qt.Assert(t, qt.Equals(stdout, gitOut(t, dir, "log", "--no-patch", "--format="+map[bool]string{true: "%H%x09%s", false: "%h %s"}[len(args) > 0])))
 		}
 	})
 }
@@ -653,7 +653,7 @@ func TestRun_LogPathFollow(t *testing.T) {
 		t.Parallel()
 		_, stderr, code := runApp(t, "-C", dir, "log", "a.go:A", "--follow")
 		qt.Assert(t, qt.Equals(code, exitcode.InvalidUsage))
-		qt.Assert(t, qt.StringContains(stderr, `unrecognized argument "--follow"`))
+		qt.Assert(t, qt.StringContains(stderr, "use --follow-rename"))
 	})
 }
 
@@ -1031,4 +1031,85 @@ func TestRunLogAnchorOpensRepoOnce(t *testing.T) {
 			qt.Assert(t, qt.Equals(info.Size(), int64(1)))
 		})
 	}
+}
+
+// TestRun_LogForwardsFiltersAndAliases pins the flags log hands on unchanged
+// in both forms: pickaxe, merge and order filters, the date synonyms, and
+// --oneline as a no-op.
+func TestRun_LogForwardsFiltersAndAliases(t *testing.T) {
+	dir := tempRepo(t)
+	writeAppFile(t, dir, "a.go", "package a\n\n// A returns one.\nfunc A() int {\n\treturn 111\n}\n\nfunc B() int {\n\treturn 2\n}\n")
+	gittest.Commit(t.Context(), t, dir, "fix(a): bump A")
+
+	for _, args := range [][]string{
+		{"-S", "111"},
+		{"-S111"},
+		{"-G", "111"},
+		{"--no-merges"},
+		{"--reverse"},
+		{"--skip=1"},
+		{"--skip", "1"},
+		{"-i", "--grep=BUMP"},
+		{"--all"},
+		{"--committer=Test"},
+		{"--oneline"},
+		{"--after=2000-01-01"},
+		{"--before=2999-01-01"},
+	} {
+		for _, target := range [][]string{{}, {"a.go"}} {
+			_, stderr, code := runApp(t, append(append([]string{"-C", dir, "log"}, args...), target...)...)
+			qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%v %v: %s", args, target, stderr))
+		}
+	}
+	stdout, _, _ := runApp(t, "-C", dir, "log", "-S", "111", "a.go:A")
+	qt.Assert(t, qt.Equals(strings.Count(stdout, "\n"), 1))
+	stdout, _, _ = runApp(t, "-C", dir, "log", "--reverse", "--porcelain", "a.go:A")
+	qt.Assert(t, qt.StringContains(strings.SplitN(stdout, "\n", 2)[0], "chore: initial"))
+}
+
+// TestRun_LogSeveralAnchors pins one run per anchor: a header line, an
+// anchor on porcelain and JSON records, and an indented JSON record.
+func TestRun_LogSeveralAnchors(t *testing.T) {
+	dir := tempRepo(t)
+
+	stdout, stderr, code := runApp(t, "-C", dir, "log", "a.go:A", "a.go:B")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	qt.Assert(t, qt.StringContains(stdout, "a.go:A\n"))
+	qt.Assert(t, qt.StringContains(stdout, "a.go:B\n"))
+
+	stdout, _, code = runApp(t, "-C", dir, "log", "--porcelain", "a.go:A", "a.go:B")
+	qt.Assert(t, qt.Equals(code, exitcode.Success))
+	lines := strings.Split(strings.TrimRight(stdout, "\n"), "\n")
+	qt.Assert(t, qt.Equals(len(lines), 2))
+	qt.Assert(t, qt.IsTrue(strings.HasPrefix(lines[0], "a.go:A\t")))
+	qt.Assert(t, qt.IsTrue(strings.HasPrefix(lines[1], "a.go:B\t")))
+
+	stdout, _, code = runApp(t, "-C", dir, "log", "--json", "a.go:A", "a.go:B")
+	qt.Assert(t, qt.Equals(code, exitcode.Success))
+	var top struct {
+		Commits []struct {
+			Anchor string `json:"anchor"`
+		} `json:"commits"`
+	}
+	qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(stdout), &top)))
+	qt.Assert(t, qt.Equals(len(top.Commits), 2))
+	qt.Assert(t, qt.Equals(top.Commits[1].Anchor, "a.go:B"))
+	qt.Assert(t, qt.StringContains(stdout, "\n    {\n"))
+}
+
+// TestRun_LogRefusalsNameTheCounterpart pins the targeted messages for a
+// flag that belongs to the other log form, and a revision beside an anchor.
+func TestRun_LogRefusalsNameTheCounterpart(t *testing.T) {
+	dir := tempRepo(t)
+
+	for _, args := range [][]string{{"--follow-rename", "a.go"}, {"--source", "HEAD", "a.go"}} {
+		_, stderr, code := runApp(t, append([]string{"-C", dir, "log"}, args...)...)
+		qt.Assert(t, qt.Equals(code, exitcode.InvalidUsage))
+		qt.Assert(t, qt.StringContains(stderr, "needs FILE:SYMBOL; for a path use --follow"))
+	}
+
+	_, stderr, code := runApp(t, "-C", dir, "log", "HEAD", "a.go:A")
+	qt.Assert(t, qt.Equals(code, exitcode.InvalidUsage))
+	qt.Assert(t, qt.StringContains(stderr, `"HEAD"`))
+	qt.Assert(t, qt.StringContains(stderr, "--source REV FILE:SYMBOL"))
 }

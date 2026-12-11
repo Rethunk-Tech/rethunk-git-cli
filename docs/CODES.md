@@ -68,7 +68,7 @@ A plain path or no anchor: **129**.
 ### `log` shares the anchor codes too, resolved against `HEAD`
 
 Same as `blame`, but against `HEAD`. `--source` as above. Path form with
-no anchor: 3/4/9 do not apply. Neither path, date, nor `--follow`: 129.
+no anchor: 3/4/9 do not apply. With no argument at all, plain history.
 `--follow` needs exactly one path. See
 [`USAGE.md`](USAGE.md#log-by-date-and-path).
 
@@ -443,7 +443,7 @@ Full object id. Newest first. Mutually exclusive with `-p`/`--patch`.
 }
 ```
 
-`date` is the author date, strict ISO 8601. Empty history is `"commits": []`. `--json` with `--porcelain` or `-p` is
+`date` is the author date, strict ISO 8601. With several anchors each record also carries `anchor` (`FILE:SYMBOL`). Empty history is `"commits": []`. `--json` with `--porcelain` or `-p` is
 129.
 
 ### `rgit symbols --with-lines`

@@ -183,8 +183,11 @@ the walk starts at that revision. Unresolvable: 3/4/9, never a
 whole-file blame.
 
 `-p` is `--porcelain` (git blame's meaning, not patch). `--porcelain`
-passes through to `git blame --porcelain`. `-w`, `-M`, `-C`, `-e`, `-s`
-and `--date=FORMAT` are forwarded to `git blame` as typed. Several anchors
+passes through to `git blame --porcelain`. `-w`, `-M[N]`, `-C[N]`, `-e`, `-s`,
+`-l`, `-t`, `-f`, `-n`, `-c`, `--root`, `--line-porcelain`, `--date=FORMAT`,
+`--since=DATE`, `--ignore-rev REV` and `--ignore-revs-file FILE` are
+forwarded to `git blame` as typed and as often as typed (`-C -C -C` is git's
+third level). Several anchors
 are blamed one after another, stopping at the first that fails.
 
 ## Log
@@ -237,7 +240,7 @@ a1b2c3d fix(auth): reject expired tokens
 Path positionals (with or without `--since`/`--until`) and no
 `FILE:SYMBOL` select ordinary git history — same six-rule table, so
 `src/notes:draft.md` stays a pathspec. Dates are forwarded unparsed.
-Neither path, date, nor `--follow`: 129.
+With no argument at all, `log` is plain `git log`: the repository's history.
 
 A positional that is not an existing path but resolves as a revision or
 an `A..B`/`A...B` range selects the history walked, as in `git log`. A
@@ -246,6 +249,19 @@ deleted file is still a path. Anything else is 129.
 `--follow` is git's `--follow` on exactly one path (else 129). A
 `FILE:SYMBOL` does not accept `--follow`; that form uses `--follow-rename`.
 `-n`/`--max-count` limits either form; `-N` is the same count.
+A path form given `--follow-rename` or `--source` is 129 ("needs FILE:SYMBOL;
+for a path use `--follow`"); an anchor given `--follow` is 129 too.
+
+Several `FILE:SYMBOL` anchors run one after another under a `FILE:SYMBOL`
+header line. With `--porcelain` each record leads with `FILE:SYMBOL<TAB>`
+instead of a header, and `--json` records carry an `anchor` field. A single
+anchor is unchanged.
+
+Forwarded to git unchanged in both forms: `-S STRING`, `-G REGEX`,
+`--skip=N`, `--committer=PATTERN`, `--no-merges`, `--merges`, `--reverse`,
+`-i`, `--all`. `--after`/`--before` are `--since`/`--until`; `--oneline`
+is accepted and changes nothing. A flag git refuses beside `-L` is git's
+refusal.
 
 `--author=PATTERN`, `--grep=PATTERN` (each repeatable) and `--first-parent`
 filter either form, forwarded to git. A count, date or filter with no path
@@ -601,7 +617,7 @@ first colon. Failure (no repo, not on
 
 | Flag | Behavior |
 | --- | --- |
-| `--sym FILE:NAME` | Explicit anchor. Repeatable. |
+| `--sym FILE:NAME` | Explicit anchor. Repeatable. Also on `show`, `blame` and `log`. |
 | `--file PATH` | Explicit pathspec. Repeatable. |
 | `--pathspec-from-file FILE` | (`commit`, `diff`) One target per line, or stdin when `-`. Exclusive with `-F -` when both would take stdin (129). |
 | `--pathspec-file-nul` | NUL-delimited `--pathspec-from-file`. |
