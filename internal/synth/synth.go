@@ -99,8 +99,19 @@ func applyEdits(head []byte, ops []editOp) []byte {
 	sorted := mergeInsertTies(coalesceOverlaps(ops))
 	slices.SortStableFunc(sorted, func(a, b editOp) int { return cmp.Compare(b.start, a.start) })
 
-	out := append([]byte(nil), head...)
+	// The blob so far is pre followed by tail. Descending order means an op
+	// only rewrites what follows its start, so that part moves to the front
+	// of tail once and pre, a prefix of head, is never copied per op.
+	pre := head
+	tail := frontBuf{}
 	for _, op := range sorted {
+		if next, ok := spliceFront(pre, &tail, op); ok {
+			pre = next
+			continue
+		}
+		// The end-of-file rules read the whole blob; they apply to the last
+		// symbols of a file only, so those splice the long way.
+		out := tail.after(pre)
 		switch op.kind {
 		case editReplace:
 			out = spliceReplace(out, op.start, op.end, op.text)
@@ -109,8 +120,85 @@ func applyEdits(head []byte, ops []editOp) []byte {
 		case editInsert:
 			out = spliceInsert(out, op)
 		}
+		pre, tail = out, frontBuf{}
 	}
-	return out
+	return tail.after(pre)
+}
+
+// frontBuf is a byte buffer that grows at its front.
+type frontBuf struct {
+	buf []byte
+	pos int
+}
+
+func (f *frontBuf) bytes() []byte { return f.buf[f.pos:] }
+
+func (f *frontBuf) prepend(b []byte) {
+	if len(b) > f.pos {
+		grown := make([]byte, 2*len(f.buf)+len(b))
+		f.pos = len(grown) - copy(grown[len(grown)-len(f.bytes()):], f.bytes())
+		f.buf = grown
+	}
+	f.pos -= len(b)
+	copy(f.buf[f.pos:], b)
+}
+
+// keep drops everything ahead of the buffer's last n bytes.
+func (f *frontBuf) keep(n int) { f.pos = len(f.buf) - n }
+
+// after returns pre followed by the buffer, in a slice of its own.
+func (f *frontBuf) after(pre []byte) []byte {
+	out := make([]byte, 0, len(pre)+len(f.bytes()))
+	return append(append(out, pre...), f.bytes()...)
+}
+
+// spliceFront applies op to the blob pre+tail by moving bytes to the front of
+// tail, and returns the shortened pre. It is spliceReplace, spliceExcise and
+// spliceInsert for every case that reads nothing but the bytes around the op:
+// ok is false, with nothing changed, when the op reaches end-of-file or lies
+// past pre, which an earlier end-of-file splice may have shortened.
+func spliceFront(pre []byte, tail *frontBuf, op editOp) (next []byte, ok bool) {
+	end := op.end
+	if op.kind == editInsert {
+		end = op.start
+	}
+	if op.start > end || end > uint(len(pre)) {
+		return nil, false
+	}
+	// A CRLF split across the two halves would be trimmed as one break by
+	// the whole-blob splice and as none here.
+	if rest := tail.bytes(); len(rest) > 0 && rest[0] == '\n' && len(pre) > 0 && pre[len(pre)-1] == '\r' {
+		return nil, false
+	}
+	if op.kind == editReplace {
+		tail.prepend(pre[end:])
+		tail.prepend(op.text)
+		return pre[:op.start], true
+	}
+
+	// What follows the op, leading line breaks trimmed, is what both a
+	// deletion and an insertion rejoin; none left means end-of-file.
+	if rest := trimLeadingLineBreaks(pre[end:]); len(rest) > 0 {
+		tail.prepend(rest)
+	} else if rest := trimLeadingLineBreaks(tail.bytes()); len(rest) > 0 {
+		tail.keep(len(rest))
+	} else {
+		return nil, false
+	}
+	if op.kind == editDelete {
+		return pre[:op.start], true
+	}
+
+	before := trimTrailingLineBreaks(pre[:op.start])
+	text := trimTrailingLineBreaks(trimLeadingLineBreaks(op.text))
+	if len(before) > 0 || len(text) > 0 {
+		tail.prepend(widerGap(op.member, op.trailGap, op.nl))
+	}
+	tail.prepend(text)
+	if len(before) > 0 && len(text) > 0 {
+		tail.prepend(widerGap(op.member, op.leadGap, op.nl))
+	}
+	return before, true
 }
 
 // coalesceOverlaps implements docs/ANCHORS.md's "overlapping or nested

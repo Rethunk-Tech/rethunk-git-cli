@@ -1,6 +1,9 @@
 package synth
 
 import (
+	"cmp"
+	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -115,5 +118,73 @@ func TestApplyEdits_RenamedLastSymbol(t *testing.T) {
 	})
 	if want := "# T\n\n### Keep\n\nk\n\n### New\n\nbody2\n"; string(got) != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// applyEdits moves each op's bytes once instead of copying the blob per op;
+// whatever it builds must be what splicing the whole blob op by op builds.
+func TestApplyEdits_MatchesWholeBlobSplices(t *testing.T) {
+	t.Parallel()
+
+	// ok is false for a batch the splices cannot take at all: an extent ending
+	// in the blank lines a later end-of-file deletion trims away.
+	wholeBlob := func(head []byte, ops []editOp) (out []byte, ok bool) {
+		defer func() { ok = recover() == nil }()
+		sorted := mergeInsertTies(coalesceOverlaps(ops))
+		slices.SortStableFunc(sorted, func(a, b editOp) int { return cmp.Compare(b.start, a.start) })
+		out = append([]byte{}, head...)
+		for _, op := range sorted {
+			switch op.kind {
+			case editReplace:
+				out = spliceReplace(out, op.start, op.end, op.text)
+			case editDelete:
+				out = spliceExcise(out, op.start, op.end)
+			case editInsert:
+				out = spliceInsert(out, op)
+			}
+		}
+		return out, true
+	}
+	rng := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // a fixed seed keeps the generated batches the same every run
+	pieces := []string{"a", "b {}", "\n", "\n\n", "\r\n", "\r", "x"}
+	text := func(n int) []byte {
+		var b []byte
+		for range rng.IntN(n + 1) {
+			b = append(b, pieces[rng.IntN(len(pieces))]...)
+		}
+		return b
+	}
+	gaps := [][]byte{nil, []byte("\n"), []byte("\n\n\n"), []byte("\r\n\r\n")}
+	compared := 0
+	for range 5000 {
+		head := text(30)
+		var ops []editOp
+		// Disjoint extents in ascending order, as resolved symbols are.
+		for at := uint(rng.IntN(4)); at <= uint(len(head)) && len(ops) < 8; at += uint(rng.IntN(6)) {
+			op := editOp{
+				kind: editKind(rng.IntN(3)), start: at, end: at, text: text(4), seq: len(ops),
+				member:  rng.IntN(2) == 0,
+				leadGap: gaps[rng.IntN(len(gaps))], trailGap: gaps[rng.IntN(len(gaps))],
+			}
+			if op.kind != editInsert {
+				op.end = min(at+1+uint(rng.IntN(6)), uint(len(head)))
+				if op.end == at {
+					break
+				}
+				at = op.end
+			}
+			ops = append(ops, op)
+		}
+		want, ok := wholeBlob(head, ops)
+		if !ok {
+			continue
+		}
+		compared++
+		if got := applyEdits(head, ops); string(got) != string(want) {
+			t.Fatalf("applyEdits(%q, %+v)\n got %q\nwant %q", head, ops, got, want)
+		}
+	}
+	if compared < 4000 {
+		t.Errorf("compared %d of 5000 batches; the generator no longer exercises the splices", compared)
 	}
 }
