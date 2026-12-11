@@ -607,10 +607,9 @@ func TestApplyFilters_NoSymsIsANoOp(t *testing.T) {
 // TestRun_BatchesGitCatFileAcrossManyChangedFiles is the measured half of
 // the batching claim: buildFileReport's own read of each side, for N
 // changed files each with a real content edit against a rev (not the
-// worktree, which never shells out to cat-file at all), costs exactly one
-// `git cat-file` subprocess total, regardless of N, because Run's own loop
-// calls prefetchBlobs (and so BatchCatFile) a single time before the
-// per-file loop even starts.
+// worktree, which never shells out to cat-file at all), costs two `git
+// cat-file` subprocesses total, regardless of N: blobWindows' one size check
+// and the one BatchCatFile for the single window the blobs fit in.
 func TestRun_BatchesGitCatFileAcrossManyChangedFiles(t *testing.T) {
 	// cannot Parallel because t.Setenv below
 	dir, repo := gittest.New(t.Context(), t)
@@ -660,12 +659,10 @@ func TestRun_BatchesGitCatFileAcrossManyChangedFiles(t *testing.T) {
 	if err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
-	// Exactly one: prefetchBlobs makes exactly one BatchCatFile call for the
-	// whole loop, regardless of how many files it covers -- not merely
-	// "fewer than fileCount", which a smaller but still per-file improvement
-	// would also satisfy.
-	if count := len(countBytes); count != 1 {
-		t.Errorf("cat-file invoked %d times for %d files; want exactly 1 (one batched call)", count, fileCount)
+	// Exactly two, not merely "fewer than fileCount", which a smaller but
+	// still per-file improvement would also satisfy.
+	if count := len(countBytes); count != 2 {
+		t.Errorf("cat-file invoked %d times for %d files; want exactly 2 (one size check, one batched read)", count, fileCount)
 	}
 }
 
@@ -694,21 +691,57 @@ func TestRun_DirtySubmoduleIsOneSubmoduleRow(t *testing.T) {
 	}
 }
 
-// TestRun_FetchesBlobsAWindowAtATime: a diff one file larger than a window
-// reads its blobs in two batches, so the first window's are released before
-// the second's are held, and still reports every file.
-func TestRun_FetchesBlobsAWindowAtATime(t *testing.T) {
-	// cannot Parallel because t.Setenv below
+// TestRun_FetchesBlobsWithinAByteBudget: windows are sized by the blobs'
+// bytes, so no window holds more than the budget except a single file larger
+// than it, and every file is still reported. Costs one size check plus one
+// batch per window.
+func TestRun_FetchesBlobsWithinAByteBudget(t *testing.T) {
+	// cannot Parallel because t.Setenv and the prefetchBudget seam below
 	dir, repo := gittest.New(t.Context(), t)
-	const fileCount = prefetchWindow + 1
-	for i := range fileCount {
-		gittest.Write(t, dir, fmt.Sprintf("f%d.go", i), "package p\n\nfunc F() int { return 1 }\n")
+	const small = 5
+	body := func(n int) string { return fmt.Sprintf("package p\n\nfunc F() int { return %d }\n", n) }
+	for i := range small {
+		gittest.Write(t, dir, fmt.Sprintf("f%d.go", i), body(1))
 	}
+	gittest.Write(t, dir, "big.go", body(1)+"// "+strings.Repeat("x", 500)+"\n")
 	gittest.Commit(t.Context(), t, dir, "chore: initial")
-	for i := range fileCount {
-		gittest.Write(t, dir, fmt.Sprintf("f%d.go", i), "package p\n\nfunc F() int { return 2 }\n")
+	for i := range small {
+		gittest.Write(t, dir, fmt.Sprintf("f%d.go", i), body(2))
 	}
+	gittest.Write(t, dir, "big.go", body(2)+"// "+strings.Repeat("x", 500)+"\n")
 	gittest.Commit(t.Context(), t, dir, "chore: edit all")
+
+	// Two small files, both sides, fit; a third does not.
+	budget := int64(4*len(body(1)) + 1)
+	prefetchBudget = budget
+	t.Cleanup(func() { prefetchBudget = 256 << 20 })
+
+	scope := Scope{Old: revSide("HEAD~1"), New: revSide("HEAD")}
+	entries, err := repo.DiffRawNumstat(t.Context(), "HEAD~1", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	windows, err := blobWindows(t.Context(), repo, scope, entries, budget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// big.go sorts first and exceeds the budget alone; then 2, 2, 1.
+	if len(windows) != 4 {
+		t.Fatalf("len(windows) = %d; want 4", len(windows))
+	}
+	for i, w := range windows {
+		cache, err := prefetchBlobs(t.Context(), repo, scope, nil, w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var held int64
+		for _, res := range cache.byKey {
+			held += int64(len(res.Content))
+		}
+		if held > budget && len(w) != 1 {
+			t.Errorf("window %d holds %d bytes over %d files; budget %d", i, held, len(w), budget)
+		}
+	}
 
 	bin, countFile := gittest.CountingGit(t, "cat-file")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -716,15 +749,15 @@ func TestRun_FetchesBlobsAWindowAtATime(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if len(report.Files) != fileCount {
-		t.Errorf("len(report.Files) = %d; want %d", len(report.Files), fileCount)
+	if len(report.Files) != small+1 {
+		t.Errorf("len(report.Files) = %d; want %d", len(report.Files), small+1)
 	}
 	count, err := os.ReadFile(filepath.Clean(countFile))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(count) != 2 {
-		t.Errorf("cat-file ran %d time(s) for %d files; want 2, one per window", len(count), fileCount)
+	if len(count) != 5 {
+		t.Errorf("cat-file ran %d time(s); want 5, one size check and one batch per window", len(count))
 	}
 }
 

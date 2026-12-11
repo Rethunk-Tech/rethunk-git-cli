@@ -124,6 +124,7 @@ Notable changes to `rgit`. The format follows
 - `rgit diff` and symbol staging stop scheduling file work when cancelled.
 - `rgit diff` accepts open-ended revision ranges, defaulting omitted endpoints to `HEAD`.
 - `rgit diff -p` streams git's patch instead of holding the whole body on the report.
+- `rgit diff` reads changed blobs in windows of at most 256 MiB (one file always admitted) instead of 256 files, sized by one `git cat-file --batch-check` on diffs of more than 16 blobs.
 - `rgit diff`/`commit` blob batching keeps TooLarge on a promisor retry instead of materializing an oversize blob.
 - `rgit commit --only` skips a three-way staged merge when a side exceeds the 16MiB blob cap, and sweeps leftover `rgit-merge-*` dirs.
 - `rgit commit PATH` commits the removal of a tracked file that `.gitignore` now matches, instead of failing on git's "paths are ignored" hint.

@@ -71,9 +71,13 @@ func Run(ctx context.Context, repo *gitx.Repo, root string, opts Options) (*Repo
 	}
 	// Blobs are fetched a window of files at a time and dropped before the
 	// next, so memory follows the window and not the size of the diff.
+	windows, err := blobWindows(ctx, repo, scope, entries, prefetchBudget)
+	if err != nil {
+		return nil, err
+	}
 	var trackedFiles []FileReport
 	var trackedWarnings []string
-	for window := range slices.Chunk(entries, prefetchWindow) {
+	for _, window := range windows {
 		cache, err := prefetchBlobs(ctx, repo, scope, unmerged, window)
 		if err != nil {
 			return nil, err
@@ -134,9 +138,9 @@ func Run(ctx context.Context, repo *gitx.Repo, root string, opts Options) (*Repo
 // files does not start hundreds of parses at once.
 const maxConcurrentFileReports = 8
 
-// prefetchWindow is how many changed files have their blobs held at once.
-// Each window costs one `git cat-file --batch` process.
-const prefetchWindow = 256
+// prefetchBudget is how many bytes of blobs are held at once. Each window
+// costs one `git cat-file --batch` process. A variable so a test can shrink it.
+var prefetchBudget int64 = 256 << 20
 
 var openForReport = resolve.OpenContext
 

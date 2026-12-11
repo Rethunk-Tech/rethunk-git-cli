@@ -288,24 +288,10 @@ func entryPaths(e gitx.NumstatEntry) (oldPath, newPath string) {
 func prefetchBlobs(ctx context.Context, repo *gitx.Repo, scope Scope, unmerged map[string]bool, entries []gitx.NumstatEntry) (*blobCache, error) {
 	var requests []gitx.BatchCatFileRequest
 	byKey := map[string]gitx.BatchCatFileResult{}
-	addSide := func(s contentSide, path, mode string) {
-		if s.kind == sideWorktree {
-			return
-		}
-		// rev is "" for the index side, which is how CatFile names it too.
-		if mode == absentMode || mode == gitlinkMode {
-			byKey[blobCacheKey(s.rev, path)] = gitx.BatchCatFileResult{}
-			return
-		}
-		requests = append(requests, gitx.BatchCatFileRequest{Rev: s.rev, Path: path})
-	}
 	for _, e := range entries {
-		if (e.Added == "-" && e.Deleted == "-") || (e.Added == "0" && e.Deleted == "0") {
-			continue
-		}
-		oldPath, newPath := entryPaths(e)
-		addSide(scope.Old, oldPath, e.OldMode)
-		addSide(scope.New, newPath, e.NewMode)
+		requests = append(requests, blobRequests(scope, e, func(rev, path string) {
+			byKey[blobCacheKey(rev, path)] = gitx.BatchCatFileResult{}
+		})...)
 	}
 	results, err := repo.BatchCatFile(ctx, requests)
 	if err != nil {
@@ -315,6 +301,74 @@ func prefetchBlobs(ctx context.Context, repo *gitx.Repo, scope Scope, unmerged m
 		byKey[blobCacheKey(req.Rev, req.Path)] = results[i]
 	}
 	return &blobCache{byKey: byKey, unmerged: unmerged}, nil
+}
+
+// blobRequests is prefetchBlobs' rule for one entry: the blobs to request,
+// with absent called for each side known to have none.
+func blobRequests(scope Scope, e gitx.NumstatEntry, absent func(rev, path string)) []gitx.BatchCatFileRequest {
+	if (e.Added == "-" && e.Deleted == "-") || (e.Added == "0" && e.Deleted == "0") {
+		return nil
+	}
+	var requests []gitx.BatchCatFileRequest
+	addSide := func(s contentSide, path, mode string) {
+		if s.kind == sideWorktree {
+			return
+		}
+		// rev is "" for the index side, which is how CatFile names it too.
+		if mode == absentMode || mode == gitlinkMode {
+			absent(s.rev, path)
+			return
+		}
+		requests = append(requests, gitx.BatchCatFileRequest{Rev: s.rev, Path: path})
+	}
+	oldPath, newPath := entryPaths(e)
+	addSide(scope.Old, oldPath, e.OldMode)
+	addSide(scope.New, newPath, e.NewMode)
+	return requests
+}
+
+// blobWindows splits entries into runs whose prefetched blobs total at most
+// budget bytes, so memory follows the budget and not the size of the diff.
+// An entry larger than the budget is a window of its own. Sizes cost one
+// `git cat-file --batch-check`, skipped when even blobs at the per-blob cap
+// could not pass the budget.
+func blobWindows(ctx context.Context, repo *gitx.Repo, scope Scope, entries []gitx.NumstatEntry, budget int64) ([][]gitx.NumstatEntry, error) {
+	if len(entries) == 0 {
+		return nil, nil
+	}
+	var requests []gitx.BatchCatFileRequest
+	perEntry := make([]int, len(entries))
+	for i, e := range entries {
+		reqs := blobRequests(scope, e, func(string, string) {})
+		perEntry[i] = len(reqs)
+		requests = append(requests, reqs...)
+	}
+	if int64(len(requests))*gitx.BatchCatFileMaxBlob <= budget {
+		return [][]gitx.NumstatEntry{entries}, nil
+	}
+	sizes, err := repo.BatchCheckSizes(ctx, requests)
+	if err != nil {
+		return nil, err
+	}
+	var windows [][]gitx.NumstatEntry
+	start, next := 0, 0
+	var held int64
+	for i := range entries {
+		var cost int64
+		for range perEntry[i] {
+			// A blob past the cap is discarded by BatchCatFile, never held.
+			if sizes[next] <= gitx.BatchCatFileMaxBlob {
+				cost += sizes[next]
+			}
+			next++
+		}
+		if i > start && held+cost > budget {
+			windows = append(windows, entries[start:i])
+			start, held = i, 0
+		}
+		held += cost
+	}
+	return append(windows, entries[start:]), nil
 }
 
 // Scope is one resolved rgit diff scope: the two sides to compare for

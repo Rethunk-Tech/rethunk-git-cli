@@ -429,6 +429,36 @@ func (r *Repo) BatchCatFile(ctx context.Context, requests []BatchCatFileRequest)
 	return results, nil
 }
 
+// BatchCheckSizes returns each rev:path's object size through one `git
+// cat-file --batch-check`, reading no content. A selector git cannot answer
+// is size 0: sizes only budget a later read, which reports the miss itself.
+func (r *Repo) BatchCheckSizes(ctx context.Context, requests []BatchCatFileRequest) ([]int64, error) {
+	if len(requests) == 0 {
+		return nil, nil
+	}
+	var stdin bytes.Buffer
+	for _, req := range requests {
+		if err := rejectBatchSelector(req.Rev, req.Path); err != nil {
+			return nil, err
+		}
+		stdin.WriteString(req.Rev + ":" + req.Path + "\n")
+	}
+	out, err := r.checkedStdin(ctx, &stdin, "cat-file", "--batch-check=%(objectsize)")
+	if err != nil {
+		return nil, err
+	}
+	lines := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
+	if len(lines) != len(requests) {
+		return nil, fmt.Errorf("gitx: cat-file --batch-check: %d answers for %d requests", len(lines), len(requests))
+	}
+	sizes := make([]int64, len(lines))
+	for i, line := range lines {
+		// Anything but a bare number is git's "<selector> missing" form.
+		sizes[i], _ = strconv.ParseInt(line, 10, 64)
+	}
+	return sizes, nil
+}
+
 // batchCatFile answers each selector line through one `git cat-file --batch`.
 // blobsOnly reports any other object type as absent.
 func (r *Repo) batchCatFile(ctx context.Context, selectors []string, blobsOnly bool) ([]BatchCatFileResult, error) {
