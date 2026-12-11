@@ -1006,10 +1006,10 @@ func parseRawNumstat(out []byte) ([]NumstatEntry, error) {
 	}
 	byPath := map[string]raw{}
 	unmerged := map[string]bool{}
-	rest := string(out)
-	for strings.HasPrefix(rest, ":") {
-		meta, tail, ok := strings.Cut(rest, "\x00")
-		f := strings.Fields(meta[1:])
+	rest := out
+	for bytes.HasPrefix(rest, []byte(":")) {
+		meta, tail, ok := bytes.Cut(rest, []byte{0})
+		f := strings.Fields(string(meta[1:]))
 		if !ok || len(f) != 5 || f[4] == "" {
 			return nil, fmt.Errorf("gitx: malformed raw diff record %q", meta)
 		}
@@ -1017,20 +1017,21 @@ func parseRawNumstat(out []byte) ([]NumstatEntry, error) {
 		if f[4][0] == 'R' || f[4][0] == 'C' {
 			paths = 2
 		}
-		var path string
+		var pathBytes []byte
 		for range paths {
-			if path, tail, ok = strings.Cut(tail, "\x00"); !ok || path == "" {
+			if pathBytes, tail, ok = bytes.Cut(tail, []byte{0}); !ok || len(pathBytes) == 0 {
 				return nil, fmt.Errorf("gitx: raw diff record %q names no path", meta)
 			}
 		}
 		rest = tail
+		path := string(pathBytes)
 		if f[4][0] == 'U' {
 			unmerged[path] = true
 			continue
 		}
 		byPath[path] = raw{oldMode: f[0], newMode: f[1], status: f[4][0], same: f[2] == f[3]}
 	}
-	entries, err := parseNumstat([]byte(rest))
+	entries, err := parseNumstat(rest)
 	if err != nil {
 		return nil, err
 	}
