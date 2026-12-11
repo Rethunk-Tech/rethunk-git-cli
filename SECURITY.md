@@ -59,7 +59,9 @@ are ones where it writes something the caller did not name:
   check failing degrades to `[ts-only]` (`internal/lsp/dial.go`'s
   `privateSocketDir`). Windows has no UID to scope by (`os.Getuid` returns
   `-1`, naming the directory `rgit--1`) and needs no ownership check: its
-  per-user temp directory is already ACL-restricted by the platform.
+  per-user temp directory is already ACL-restricted by the platform. A
+  caller-supplied `$RGIT_LSP_SOCKET` is exempt: it is the caller's path to
+  manage, not one `rgit` vouches for.
 - **A wrong extent that stages too little.** That is a correctness bug;
   please file it as an ordinary issue.
 

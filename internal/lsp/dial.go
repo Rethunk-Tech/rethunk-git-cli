@@ -173,6 +173,9 @@ func unlinkDeadSocket(ctx context.Context, sockPath string) {
 // broker can be had (untrusted runtime directory, cap reached, a lost spawn
 // race) it spawns a server of its own for this invocation.
 func dialStdio(ctx context.Context, spec serverSpec, repoRoot string) (*Client, bool) {
+	if client := dialCallerSocket(ctx, spec, repoRoot); client != nil {
+		return client, false
+	}
 	if _, err := exec.LookPath(spec.bin); err != nil {
 		return nil, true
 	}
@@ -180,6 +183,28 @@ func dialStdio(ctx context.Context, spec serverSpec, repoRoot string) (*Client, 
 		return client, client == nil
 	}
 	return dialOneShot(ctx, spec, repoRoot)
+}
+
+// dialCallerSocket dials the gopls socket $RGIT_LSP_SOCKET names, ahead of
+// the broker. The path is the caller's own: rgit never unlinks it or stops
+// what listens there, and any failure returns nil so the broker serves.
+func dialCallerSocket(ctx context.Context, spec serverSpec, repoRoot string) *Client {
+	path := os.Getenv("RGIT_LSP_SOCKET")
+	if path == "" || spec.name != "gopls" {
+		return nil
+	}
+	conn, err := (&net.Dialer{Timeout: dialBudget()}).DialContext(ctx, "unix", path)
+	if err != nil {
+		return nil
+	}
+	handshakeCtx, cancel := context.WithTimeout(ctx, dialBudget()+queryDeadline())
+	defer cancel()
+	// newClient closes conn itself when the handshake fails.
+	client, err := newClient(handshakeCtx, conn, repoRoot, spec.initOptions)
+	if err != nil {
+		return nil
+	}
+	return client
 }
 
 // dialOneShot spawns spec's server fresh: vtsls and pyright have no

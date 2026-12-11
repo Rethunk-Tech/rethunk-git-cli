@@ -157,7 +157,6 @@ Notable changes to `rgit`. The format follows
 
 ### Removed
 
-- `$RGIT_LSP_SOCKET`: `gopls` runs behind the same keep-alive broker as the other servers, so there is no daemon socket to point at.
 - `rgit land --wait`: land returns after the push or merge request and bosun watches the PR and its CI.
 
 ## [3.0.7] - 2026-11-21

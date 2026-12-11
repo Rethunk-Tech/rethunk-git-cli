@@ -117,6 +117,7 @@ runtime directory `rgit` cannot trust, starts a server per invocation. **TOML, S
 
 | Variable | Effect |
 | --- | --- |
+| `RGIT_LSP_SOCKET` | Existing `gopls` socket. Checked first; unset, the broker serves `gopls`. No effect on other servers. |
 | `RGIT_LSP_DIAL_TIMEOUT` | Dial wait before `[ts-only]` (default `150ms`). Go duration; unset/malformed/≤0 keep the default. |
 | `RGIT_LSP_QUERY_TIMEOUT` | Cross-check deadline (default `2s`). Same fail-closed rules. |
 | `RGIT_LSP_IDLE_TIMEOUT` | Life of an unused stdio server (default `30m`). Same fail-closed rules. |

@@ -427,3 +427,30 @@ func TestUnlinkDeadSocket_LeavesLiveSocketAlone(t *testing.T) {
 		t.Errorf("socket file = %v; want left in place -- something is listening", err)
 	}
 }
+
+// A caller-supplied $RGIT_LSP_SOCKET is dialed ahead of the broker, and one
+// whose handshake fails is left in place for the broker to take over.
+func TestDialCallerSocket(t *testing.T) {
+	// cannot Parallel because t.Setenv below
+	spec := servers["go"]
+	good := filepath.Join(shortTempDir(t), "good.sock")
+	lsptest.Listen(t, good, func(conn net.Conn) {
+		_ = lsptest.ServeMockLSP(conn, `[]`, lsptest.MockServerHooks{})
+	})
+	t.Setenv("RGIT_LSP_SOCKET", good)
+	client := dialCallerSocket(t.Context(), spec, t.TempDir())
+	if client == nil {
+		t.Fatal("dialCallerSocket() = nil; want a client on the caller's socket")
+	}
+	_ = client.Close()
+
+	bad := filepath.Join(shortTempDir(t), "bad.sock")
+	lsptest.Listen(t, bad, lsptest.HangUp)
+	t.Setenv("RGIT_LSP_SOCKET", bad)
+	if client := dialCallerSocket(t.Context(), spec, t.TempDir()); client != nil {
+		t.Error("dialCallerSocket() on a closed socket != nil; want nil so the broker serves")
+	}
+	if _, err := os.Stat(bad); err != nil {
+		t.Errorf("caller socket = %v; want left in place", err)
+	}
+}
