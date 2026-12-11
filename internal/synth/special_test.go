@@ -439,7 +439,7 @@ func TestCheckGitignoreRefusal_IndexEntryCountsAsTracked(t *testing.T) {
 		if pathErr.Code != exitcode.PathRefused {
 			t.Errorf("Code = %v; want PathRefused", pathErr.Code)
 		}
-		if pathErr.Reason != "gitignored and untracked" {
+		if !strings.HasPrefix(pathErr.Reason, "gitignored and untracked") {
 			t.Errorf("Reason = %q; want gitignore refusal", pathErr.Reason)
 		}
 	})

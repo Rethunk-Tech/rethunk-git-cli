@@ -319,6 +319,9 @@ func symbolLines(ctx context.Context, root, prefix string, repo *gitx.Repo, igno
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "rgit: cannot read %q: %v\n", positional, err)
+		if strings.Contains(positional, ":") {
+			fmt.Fprintln(stderr, "rgit: symbols takes FILE; use rgit show FILE:SYMBOL")
+		}
 		return nil, exitcode.GitFailure
 	}
 

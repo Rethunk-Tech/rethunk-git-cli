@@ -709,7 +709,7 @@ func (r *commitRun) concludeSequencer(ctx context.Context, repo *gitx.Repo, pref
 		return exitcode.Success
 	}
 	if targetless {
-		return r.usage("commit requires at least one target")
+		return r.usage("commit requires at least one target: name a path, FILE:SYMBOL or . (rgit diff lists them)")
 	}
 	return exitcode.Success
 }
@@ -730,7 +730,7 @@ func (r *commitRun) validateTargetCount(targetCount int) exitcode.Code {
 	case f.stageOnly:
 		return r.usage("--stage-only requires at least one target")
 	case !f.amend && !f.allowEmpty && f.fixup == "" && f.squash == "" && f.reuseMessage == "":
-		return r.usage("commit requires at least one target")
+		return r.usage("commit requires at least one target: name a path, FILE:SYMBOL or . (rgit diff lists them)")
 	}
 	return exitcode.Success
 }

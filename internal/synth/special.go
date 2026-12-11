@@ -350,5 +350,5 @@ func checkGitignoreRefusal(ctx context.Context, repo *gitx.Repo, path string, re
 	if tracked {
 		return nil
 	}
-	return &PathError{Code: exitcode.PathRefused, Path: path, Reason: "gitignored and untracked"}
+	return &PathError{Code: exitcode.PathRefused, Path: path, Reason: "gitignored and untracked; run git add -f " + path + " first"}
 }
