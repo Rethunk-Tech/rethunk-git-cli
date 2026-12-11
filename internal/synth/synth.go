@@ -353,7 +353,12 @@ func mergeInsertTies(ops []editOp) []editOp {
 // replacement of the file's final symbol still ends on exactly whatever
 // byte HEAD itself ended on (AGENTS.md: EOF newline inherited, never
 // normalized).
+//
+// A deleted last symbol, applied earlier, takes the blank lines before it,
+// and this extent may end inside them: the offsets clamp to what is left.
 func spliceReplace(out []byte, start, end uint, text []byte) []byte {
+	end = min(end, uint(len(out)))
+	start = min(start, end)
 	result := make([]byte, 0, uint(len(out))-(end-start)+uint(len(text)))
 	result = append(result, out[:start]...)
 	result = append(result, text...)
@@ -367,6 +372,9 @@ func spliceReplace(out []byte, start, end uint, text []byte) []byte {
 // with the gap; the second branch restores it separately, so deletion
 // never changes EOF newline-or-not.
 func spliceExcise(out []byte, start, end uint) []byte {
+	// Clamped for the reason spliceReplace gives.
+	end = min(end, uint(len(out)))
+	start = min(start, end)
 	after := out[end:]
 	trimmed := trimLeadingLineBreaks(after)
 	if len(trimmed) != 0 {

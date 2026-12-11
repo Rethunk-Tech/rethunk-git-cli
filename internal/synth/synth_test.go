@@ -121,18 +121,41 @@ func TestApplyEdits_RenamedLastSymbol(t *testing.T) {
 	}
 }
 
+// A deleted last symbol takes the blank lines before it, and the extent ahead
+// of it may end inside those blank lines.
+func TestApplyEdits_ExtentEndsInBlankLinesLastDeletionTrims(t *testing.T) {
+	t.Parallel()
+
+	head := []byte("a\n\n\nb\n")
+	last := editOp{kind: editDelete, start: 4, end: 6}
+	tests := []struct {
+		name string
+		op   editOp
+		want string
+	}{
+		{"replace", editOp{kind: editReplace, start: 0, end: 3, text: []byte("c\n")}, "c\n"},
+		{"delete", editOp{kind: editDelete, start: 0, end: 3}, ""},
+		{"extent of blank lines only", editOp{kind: editReplace, start: 2, end: 4, text: []byte("c\n")}, "a\nc\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := applyEdits(head, []editOp{tt.op, last}); string(got) != tt.want {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 // applyEdits moves each op's bytes once instead of copying the blob per op;
 // whatever it builds must be what splicing the whole blob op by op builds.
 func TestApplyEdits_MatchesWholeBlobSplices(t *testing.T) {
 	t.Parallel()
 
-	// ok is false for a batch the splices cannot take at all: an extent ending
-	// in the blank lines a later end-of-file deletion trims away.
-	wholeBlob := func(head []byte, ops []editOp) (out []byte, ok bool) {
-		defer func() { ok = recover() == nil }()
+	wholeBlob := func(head []byte, ops []editOp) []byte {
 		sorted := mergeInsertTies(coalesceOverlaps(ops))
 		slices.SortStableFunc(sorted, func(a, b editOp) int { return cmp.Compare(b.start, a.start) })
-		out = append([]byte{}, head...)
+		out := append([]byte{}, head...)
 		for _, op := range sorted {
 			switch op.kind {
 			case editReplace:
@@ -143,7 +166,7 @@ func TestApplyEdits_MatchesWholeBlobSplices(t *testing.T) {
 				out = spliceInsert(out, op)
 			}
 		}
-		return out, true
+		return out
 	}
 	rng := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // a fixed seed keeps the generated batches the same every run
 	pieces := []string{"a", "b {}", "\n", "\n\n", "\r\n", "\r", "x"}
@@ -155,7 +178,6 @@ func TestApplyEdits_MatchesWholeBlobSplices(t *testing.T) {
 		return b
 	}
 	gaps := [][]byte{nil, []byte("\n"), []byte("\n\n\n"), []byte("\r\n\r\n")}
-	compared := 0
 	for range 5000 {
 		head := text(30)
 		var ops []editOp
@@ -175,16 +197,9 @@ func TestApplyEdits_MatchesWholeBlobSplices(t *testing.T) {
 			}
 			ops = append(ops, op)
 		}
-		want, ok := wholeBlob(head, ops)
-		if !ok {
-			continue
-		}
-		compared++
+		want := wholeBlob(head, ops)
 		if got := applyEdits(head, ops); string(got) != string(want) {
 			t.Fatalf("applyEdits(%q, %+v)\n got %q\nwant %q", head, ops, got, want)
 		}
-	}
-	if compared < 4000 {
-		t.Errorf("compared %d of 5000 batches; the generator no longer exercises the splices", compared)
 	}
 }
