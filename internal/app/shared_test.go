@@ -55,6 +55,26 @@ func TestRun_DiffStripsControlBytesFromPaths(t *testing.T) {
 // a later commit exists in none of those three, so show, blame, and log all
 // refused an anchor naming it as unclassifiable (129) instead of reading the
 // blob the caller pointed them at.
+// TestRun_DiffExpandsEveryPathspecInOneCall pins that the path-versus-anchor
+// check lists what all the named paths stage with one git call, and still
+// refuses a path that reaches the anchor's file.
+func TestRun_DiffExpandsEveryPathspecInOneCall(t *testing.T) {
+	dir := tempRepo(t)
+	writeAppFile(t, dir, "b.go", "package a\n")
+	writeAppFile(t, dir, "sub/c.go", "package sub\n")
+	bin, countFile := gittest.CountingGit(t, "--cached --others")
+	t.Setenv("PATH", bin)
+
+	_, stderr, code := runApp(t, "-C", dir, "diff", "a.go:A", "b.go", "sub")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr = %q", stderr))
+	info, err := os.Stat(countFile)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.Equals(info.Size(), int64(1)))
+
+	_, _, code = runApp(t, "-C", dir, "diff", "a.go:A", "b.go", ".")
+	qt.Assert(t, qt.Equals(code, exitcode.ContradictoryAnchors))
+}
+
 func TestRun_SourceRevisionReadsAPathGoneFromHEAD(t *testing.T) {
 	t.Parallel()
 	dir := tempRepo(t)

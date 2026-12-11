@@ -358,19 +358,18 @@ const dashCHint = "rgit: -C goes before the command: rgit -C <path> <command> ..
 // selects. Comparing the literal pathspec left all of those contradictions
 // undetected.
 func pathAnchorContradiction(ctx context.Context, repo *gitx.Repo, paths, anchorFiles []string, stderr io.Writer) exitcode.Code {
-	if len(anchorFiles) == 0 {
+	// No pathspec at all would make ls-files list the whole tree.
+	if len(anchorFiles) == 0 || len(paths) == 0 {
 		return exitcode.Success
 	}
-	pathSet := make(map[string]bool, len(paths))
-	for _, path := range paths {
-		if err := addPathspecMatches(ctx, repo, path, pathSet); err != nil {
-			// The expansion is a check on arguments rgit already accepted,
-			// so failing it is fatal rather than a silent pass: an
-			// unevaluable pathspec is exactly one whose overlap cannot be
-			// ruled out.
-			fmt.Fprintf(stderr, "rgit: %v\n", err)
-			return exitcode.GitFailure
-		}
+	pathSet, err := pathspecMatches(ctx, repo, paths)
+	if err != nil {
+		// The expansion is a check on arguments rgit already accepted,
+		// so failing it is fatal rather than a silent pass: an
+		// unevaluable pathspec is exactly one whose overlap cannot be
+		// ruled out.
+		fmt.Fprintf(stderr, "rgit: %v\n", err)
+		return exitcode.GitFailure
 	}
 	for _, file := range anchorFiles {
 		if pathSet[file] {
@@ -381,21 +380,27 @@ func pathAnchorContradiction(ctx context.Context, repo *gitx.Repo, paths, anchor
 	return exitcode.Success
 }
 
-// addPathspecMatches adds every file pathspec stages -- tracked, ignored-but-
-// tracked, and untracked-but-addable -- to out. `git add` is the authority on
+// pathspecMatches returns every file the pathspecs stage -- tracked, ignored-
+// but-tracked, and untracked-but-addable. `git add` is the authority on
 // what a pathspec matches, so this asks git for the identical set with
 // ls-files' --cached/--others pair rather than reimplementing pathspec
 // matching here. A pathspec naming nothing contributes nothing; `git add`
-// reports that itself.
-func addPathspecMatches(ctx context.Context, repo *gitx.Repo, pathspec string, out map[string]bool) error {
-	matches, err := repo.LsFilesTrackedAndOthers(ctx, pathspec)
-	if err != nil {
-		return err
+// reports that itself. The set is only tested for membership, so all the
+// pathspecs go to one call.
+func pathspecMatches(ctx context.Context, repo *gitx.Repo, pathspecs []string) (map[string]bool, error) {
+	args := []string{"--cached", "--others", "--exclude-standard", "--"}
+	for _, spec := range pathspecs {
+		args = append(args, repo.LiteralPathspec(ctx, spec))
 	}
+	matches, err := repo.LsFilesTracked(ctx, args...)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(matches))
 	for _, path := range matches {
 		out[path] = true
 	}
-	return nil
+	return out, nil
 }
 
 // conventionalShapeRe and hasConventionalShape below are commit.go's own
