@@ -132,6 +132,12 @@ func runFind(ctx context.Context, dir string, args []string, stdout, stderr io.W
 		return code
 	}
 
+	// A zero limit still needs one hit to tell a match from none; walking with
+	// limit 0 would stop at once, since zero exact hits already fill it.
+	walkLimit := opts.limit
+	if walkLimit == 0 {
+		walkLimit = 1
+	}
 	var hits []findHit
 	var dirLabels []string
 	fileCount := 0
@@ -147,7 +153,7 @@ func runFind(ctx context.Context, dir string, args []string, stdout, stderr io.W
 		}
 		fileCount += len(files)
 		dirLabels = append(dirLabels, s.labels...)
-		hits = append(hits, collectFindHits(ctx, s.root, s.repo, ignoreCase, files, plain, opts.query, opts.limit)...)
+		hits = append(hits, collectFindHits(ctx, s.root, s.repo, ignoreCase, files, plain, opts.query, walkLimit)...)
 	}
 	hits = trimFindHits(hits, opts.limit)
 	if len(hits) == 0 {

@@ -118,6 +118,14 @@ func TestRunFindBodiesNamesLimit(t *testing.T) {
 		})
 	}
 
+	t.Run("limit 0 prints nothing and still succeeds", func(t *testing.T) {
+		t.Parallel()
+		stdout, stderr, code := runApp(t, "-C", dir, "find", "--limit", "0", "abc")
+		qt.Assert(t, qt.Equals(code, exitcode.Success))
+		qt.Assert(t, qt.Equals(stderr, ""))
+		qt.Assert(t, qt.Equals(stdout, ""))
+	})
+
 	t.Run("json bodies 1", func(t *testing.T) {
 		t.Parallel()
 		stdout, stderr, code := runApp(t, "-C", dir, "find", "--json", "--bodies", "1", "--limit", "3", "abc")

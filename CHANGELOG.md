@@ -48,6 +48,7 @@ Notable changes to `rgit`. The format follows
 
 ### Fixed
 
+- `rgit find --limit 0` no longer reports "no symbols matching" for a query that matches; it prints nothing and exits 0.
 - `rgit diff -w` ignores whitespace in per-symbol counts too, so symbol rows sum to the file totals.
 - A symbol moved to the top of a CRLF file no longer leaves a phantom `(unanchorable)` row.
 - A path or anchor below a deinitialised submodule exits 10 like an initialised one; the gitlink is read from the index.
