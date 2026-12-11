@@ -111,7 +111,7 @@ Sixteen grammars ship unconditionally; SQL is `-tags rgit_sql`.
 | Grammar | Extensions | Addresses |
 | --- | --- | --- |
 | Go | `.go` | Every top-level declaration |
-| TypeScript | `.ts`, `.mts`, `.cts` | Every top-level declaration |
+| TypeScript | `.ts`, `.mts`, `.cts` | Every top-level declaration; call statements (`describe:parser`) |
 | TSX/JavaScript | `.tsx`, `.jsx`, `.js`, `.mjs`, `.cjs` | As above; JS parses under TSX |
 | Python | `.py`, `.pyi` | Every top-level declaration |
 | Rust | `.rs` | Every item, plus fields, variants, trait/impl members, inline `mod`. Qualify with `::` (`Config::new`). Impl blocks named as Rust reads them (`impl Config`). Doc comment and outer attributes (`#[test]`) are in the extent |
@@ -127,6 +127,18 @@ Sixteen grammars ship unconditionally; SQL is `-tags rgit_sql`.
 | TOML | `.toml` | Key paths and `[table]`/`[[array]]` headers, one-level qualified |
 | HTML | `.html`, `.htm` | Id-bearing element, tag-qualified (`div#app`) |
 | SQL | `.sql` | `CREATE TABLE`/`VIEW`/`FUNCTION`/`INDEX`/`TRIGGER`/`TYPE`, schema-qualified one level. [`INSTALL.md`](INSTALL.md#sql-support) |
+
+**TypeScript/JavaScript call statements.** A statement that calls
+something with a string literal first is `callee:literal`:
+`describe("parser", …)` is `describe:parser`, `app.get("/users/:id", h)`
+is `app.get:/users/:id`. The literal is verbatim, so a name with a space
+needs quoting: `rgit commit 'a.test.ts:describe:parser.it:adds two numbers'`.
+Calls inside its callback qualify by the nearest enclosing call, any depth:
+`describe:parser.it:adds two numbers`, `describe:nested.it:deep`. Repeats
+take ordinals (`it:dup#1`). No anchor: a template literal with `${…}`, a
+callee that is itself a call (`describe.each(rows)("…")`), an awaited or
+assigned call. The language server does not name these, so a batch holding
+one is `[ts-only]`.
 
 **CSS.** A grouped rule is **one anchor per selector**, each staging the
 whole rule: `.a, .b { … }` answers to `.a` or `.b`. The list is not an

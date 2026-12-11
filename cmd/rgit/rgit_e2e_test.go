@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -1132,6 +1133,40 @@ func TestCompletion_BashCompletesSymbolsFromSymbols(t *testing.T) {
 	// match does.
 	got = runBashCompletion(t, repo, script.Stdout, "commit", "a.go:A")
 	qt.Assert(t, qt.DeepEquals(got, []string{"a.go:A"}))
+}
+
+// TestCallStatementAnchor_SymbolsDiffCompletionCommit carries one test-block
+// anchor, spaces and colons included, through every command that has to agree
+// on its spelling: what `symbols` and `diff` print is what completion is fed
+// and what `commit` takes back as a single quoted argument.
+func TestCallStatementAnchor_SymbolsDiffCompletionCommit(t *testing.T) {
+	t.Parallel()
+	const v1 = "describe(\"parser\", () => {\n  it(\"adds two numbers\", () => {\n    expect(1 + 1).toBe(2);\n  });\n  it(\"other\", () => {\n    expect(1).toBe(1);\n  });\n});\n"
+	repo := initRepoWithFile(t, "a.test.ts", v1)
+	gittest.Write(t, repo, "a.test.ts", strings.NewReplacer("toBe(2)", "toBe(3)", "toBe(1)", "toBe(4)").Replace(v1))
+	const anchor = "describe:parser.it:adds two numbers"
+
+	changedSymbols := func() []string {
+		var out []string
+		for _, r := range parsePorcelain(t, runRgit(t, repo, "diff", "--porcelain").Stdout) {
+			out = append(out, r.Symbol)
+		}
+		return out
+	}
+
+	syms := runRgit(t, repo, "symbols", "a.test.ts")
+	qt.Assert(t, qt.Equals(syms.ExitCode, 0))
+	qt.Assert(t, qt.StringContains(syms.Stdout, anchor))
+	qt.Assert(t, qt.DeepEquals(changedSymbols(), []string{anchor, "describe:parser.it:other"}))
+
+	// The list every shell's completer reads its candidates from.
+	forCommit := runRgit(t, repo, "symbols", "--for-commit", "a.test.ts")
+	qt.Assert(t, qt.Equals(forCommit.ExitCode, 0))
+	qt.Assert(t, qt.IsTrue(slices.Contains(strings.Split(forCommit.Stdout, "\n"), anchor)), qt.Commentf("%q", forCommit.Stdout))
+
+	res := runRgit(t, repo, "commit", "a.test.ts:"+anchor, "-m", "one test")
+	qt.Assert(t, qt.Equals(res.ExitCode, 0), qt.Commentf("%s", res.Stderr))
+	qt.Assert(t, qt.DeepEquals(changedSymbols(), []string{"describe:parser.it:other"}))
 }
 
 // TestCompletion_BashDegradesSilentlyOutsideARepo pins the failure mode

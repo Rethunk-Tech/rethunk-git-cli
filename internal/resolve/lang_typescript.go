@@ -1,6 +1,10 @@
 package resolve
 
-import ts "github.com/tree-sitter/go-tree-sitter"
+import (
+	"strings"
+
+	ts "github.com/tree-sitter/go-tree-sitter"
+)
 
 // TypeScript and TSX are two grammars, not one grammar with a mode flag: the
 // two disagree on whether a leading `<` opens a type assertion or a JSX
@@ -101,6 +105,10 @@ func (l *tsFamily) Declarations(src []byte, root *ts.Node) []Declaration {
 				continue
 			}
 		}
+		if target.Kind() == "expression_statement" {
+			decls = append(decls, callStatements(src, target, "")...)
+			continue
+		}
 		for _, d := range declarationFor(outer, target, src) {
 			if lead != nil {
 				d.Lead = lead
@@ -117,6 +125,69 @@ func (l *tsFamily) Declarations(src []byte, root *ts.Node) []Declaration {
 		}
 	}
 	return decls
+}
+
+// callStatements addresses a call statement whose first argument is a plain
+// string literal as "callee:literal" (describe("parser", ...) is
+// `describe:parser`), then the same shape inside each callback argument,
+// qualified by the enclosing call the way a class qualifies its members. A
+// test file is little else but these calls, so without them almost no edit
+// to one could be staged by symbol.
+//
+// The literal is taken verbatim, escapes included, so the anchor is the text
+// a reader sees in the source. A template with a substitution names nothing
+// fixed, and a callee that is itself a call (describe.each(rows)("...")) has
+// no spelling short enough to type, so both stay unaddressable.
+func callStatements(src []byte, stmt *ts.Node, container string) []Declaration {
+	call := onlyNamedChild(stmt)
+	if call == nil || call.Kind() != "call_expression" {
+		return nil
+	}
+	fn, args := call.ChildByFieldName("function"), call.ChildByFieldName("arguments")
+	if fn == nil || args == nil || args.Kind() != "arguments" {
+		return nil
+	}
+	if k := fn.Kind(); k != "identifier" && k != "member_expression" {
+		return nil
+	}
+	callee := nodeText(src, fn)
+	first := args.NamedChild(0)
+	if first == nil || strings.ContainsAny(callee, " \t\r\n()[") {
+		return nil
+	}
+	switch first.Kind() {
+	case "string":
+	case "template_string":
+		for i := uint(0); i < first.NamedChildCount(); i++ {
+			if first.NamedChild(i).Kind() == "template_substitution" {
+				return nil
+			}
+		}
+	default:
+		return nil
+	}
+	lit := nodeText(src, first)
+	if len(lit) < 3 || strings.ContainsAny(lit, "\r\n") {
+		return nil
+	}
+	bare := callee + ":" + lit[1:len(lit)-1]
+	out := []Declaration{{Node: stmt, Bare: bare, Container: container}}
+	for i := uint(1); i < args.NamedChildCount(); i++ {
+		cb := args.NamedChild(i)
+		if cb.Kind() != "arrow_function" && cb.Kind() != "function_expression" {
+			continue
+		}
+		body := cb.ChildByFieldName("body")
+		if body == nil || body.Kind() != "statement_block" {
+			continue
+		}
+		for j := uint(0); j < body.NamedChildCount(); j++ {
+			if inner := body.NamedChild(j); inner.Kind() == "expression_statement" {
+				out = append(out, callStatements(src, inner, bare)...)
+			}
+		}
+	}
+	return out
 }
 
 // declTarget unwraps a top-level statement to the declaration it names: the

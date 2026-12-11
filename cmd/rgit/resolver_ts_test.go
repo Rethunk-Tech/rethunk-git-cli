@@ -184,6 +184,55 @@ export const c = 1, d = 2;
 	qt.Assert(t, qt.DeepEquals(order, []string{"a", "b", "m", "n", "c", "d"}))
 }
 
+func TestResolve_TypeScriptCallStatements(t *testing.T) {
+	t.Parallel()
+	src := []byte("import { describe, it } from 'vitest'\n" +
+		"\n" +
+		"// parser suite\n" +
+		"describe(\"parser\", () => {\n" +
+		"  it(\"adds two numbers\", () => {\n" +
+		"    expect(1 + 1).toBe(2);\n" +
+		"  });\n" +
+		"  describe('nested', function () {\n" +
+		"    it(\"deep\", () => {});\n" +
+		"  });\n" +
+		"  it(\"dup\", () => {});\n" +
+		"  it(\"dup\", () => {});\n" +
+		"});\n" +
+		"\n" +
+		"test(`plain`, () => {});\n" +
+		"test(`sub ${x}`, () => {});\n" +
+		"describe.each(rows)(\"row\", () => {});\n" +
+		"app.get(\"/users/:id\", handler);\n" +
+		"foo();\n")
+
+	lang, ok := resolve.ForExtension(".ts")
+	qt.Assert(t, qt.IsTrue(ok))
+	order, err := resolve.DeclOrder(lang, src)
+	qt.Assert(t, qt.IsNil(err))
+	// Nearest container only, as for a nested heading: `deep` is qualified
+	// by `nested`, not by the whole chain. A substituted template, a callee
+	// that is itself a call, and a call with no literal get no name.
+	qt.Assert(t, qt.DeepEquals(order, []string{
+		"describe:parser",
+		"describe:parser.it:adds two numbers",
+		"describe:parser.describe:nested",
+		"describe:nested.it:deep",
+		"describe:parser.it:dup#1",
+		"describe:parser.it:dup#2",
+		"test:plain",
+		"app.get:/users/:id",
+	}))
+
+	qt.Assert(t, qt.Equals(mustResolveExt(t, ".ts", src, "describe:parser.it:adds two numbers"),
+		"it(\"adds two numbers\", () => {\n    expect(1 + 1).toBe(2);\n  });"))
+	qt.Assert(t, qt.Equals(mustResolveExt(t, ".ts", src, "it:deep"), `it("deep", () => {});`))
+	qt.Assert(t, qt.Equals(mustResolveExt(t, ".ts", src, "app.get:/users/:id"), `app.get("/users/:id", handler);`))
+	qt.Assert(t, qt.StringContains(mustResolveExt(t, ".ts", src, "describe:parser"), "// parser suite\ndescribe("))
+	// JavaScript parses under the TSX grammar and gets the same anchors.
+	qt.Assert(t, qt.Equals(mustResolveExt(t, ".js", src, "test:plain"), "test(`plain`, () => {});"))
+}
+
 func TestResolve_TypeScriptHeaderWithoutShebang(t *testing.T) {
 	t.Parallel()
 	// TypeScript has no package clause or other "this precedes code"
