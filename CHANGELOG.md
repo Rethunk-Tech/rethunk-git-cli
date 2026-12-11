@@ -10,6 +10,7 @@ Notable changes to `rgit`. The format follows
 
 - `rgit log` takes `--author=`, `--grep=`, `--first-parent` and `-NUM`, one `A..B`/`A...B` range beside `FILE:SYMBOL`, and lists whole-repo history for a bare count or filter; `--json` commits carry `author` and `date`.
 - `rgit diff --name-only` and `--name-status` list the changed files from the report's rows, and `rgit diff REV^!` is `REV^..REV`.
+- `rgit diff -w`/`--ignore-all-space` and `-U<n>`/`--unified=<n>` are forwarded to git: `-w` for both the file totals and the patch, `-U` for the patch, which it implies.
 - `rgit blame` forwards `-w`, `-M`, `-C`, `-e`, `-s` and `--date=` to `git blame`.
 - `rgit blame` takes several anchors and blames them one after another.
 - `rgit find` also searches untracked, non-ignored files and takes a file path as scope; `rgit symbols DIR` lists the tracked and untracked-not-ignored grammar files beneath it with the `FILE<TAB>` prefix.

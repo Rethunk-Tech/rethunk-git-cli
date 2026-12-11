@@ -208,6 +208,15 @@ type Options struct {
 	// false changes nothing about the rest of Run's behavior.
 	Patch bool
 
+	// ExtraDiffArgs are git diff options (-w) given to both the numstat
+	// and the patch call, so the report's file totals and the patch body
+	// describe the same comparison.
+	ExtraDiffArgs []string
+
+	// PatchArgs go to the patch call alone: -U<n> changes no count, and
+	// git reads it as -p, which would append a patch to the numstat output.
+	PatchArgs []string
+
 	// RevPaths is the two-blob "A:f.go B:f.go" scope: exactly two
 	// cli.RevPath values naming the identical path at two revisions
 	// (BucketClassified's own pairing rule, classify.go), or empty for

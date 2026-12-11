@@ -40,6 +40,8 @@ type diffFlags struct {
 	stat         bool
 	nameOnly     bool
 	nameStatus   bool
+	ignoreSpace  bool
+	unified      int
 	syms         []string
 	files        []string
 }
@@ -58,6 +60,14 @@ func runDiff(ctx context.Context, dir string, args []string, stdout, stderr io.W
 		return code
 	}
 
+	if fs.Changed("unified") {
+		if f.unified < 0 {
+			fmt.Fprintln(stderr, "rgit: -U takes a non-negative line count")
+			return exitcode.InvalidUsage
+		}
+		// As in git, asking for context lines asks for the patch.
+		f.patch = true
+	}
 	if f.staged && f.rangeFlag != "" {
 		fmt.Fprintln(stderr, "rgit: --staged and --range are mutually exclusive")
 		return exitcode.InvalidUsage
@@ -143,6 +153,8 @@ func registerDiffFlags(fs *pflag.FlagSet, f *diffFlags) {
 	fs.BoolVar(&f.stat, "stat", false, "accepted; rows already carry +N/-M")
 	fs.BoolVar(&f.nameOnly, "name-only", false, "one line per changed file")
 	fs.BoolVar(&f.nameStatus, "name-status", false, "FILE<TAB>STATUS, one line per status a file's rows carry")
+	fs.BoolVarP(&f.ignoreSpace, "ignore-all-space", "w", false, "ignore whitespace in file totals and the patch")
+	fs.IntVarP(&f.unified, "unified", "U", -1, "patch with `n` lines of context")
 	fs.StringVar(&f.pathspecFile, "pathspec-from-file", "", "read targets from a file, or - for stdin")
 	fs.BoolVar(&f.pathspecNUL, "pathspec-file-nul", false, "separate pathspec-file targets with NUL")
 }
@@ -264,6 +276,12 @@ func buildDiffOptions(ctx context.Context, f *diffFlags, positionals []string, r
 		// --quiet: nothing would ever read it, so there is no reason to pay
 		// for the extra `git diff` invocation.
 		Patch: f.patch && !f.quiet,
+	}
+	if f.ignoreSpace {
+		opts.ExtraDiffArgs = append(opts.ExtraDiffArgs, "-w")
+	}
+	if f.unified >= 0 {
+		opts.PatchArgs = []string{fmt.Sprintf("-U%d", f.unified)}
 	}
 	return opts, exitcode.Success
 }

@@ -795,6 +795,36 @@ func TestRun_DiffNamesAndParentShorthand(t *testing.T) {
 	qt.Assert(t, qt.StringContains(shorthand, "a.go\tA\tMOD"))
 }
 
+// TestRun_DiffForwardsWhitespaceAndContext: -w and -U<n> reach both git
+// calls, so the patch is git's own for those flags and a file whose only
+// change is whitespace leaves the report as it leaves the patch.
+func TestRun_DiffForwardsWhitespaceAndContext(t *testing.T) {
+	t.Parallel()
+	dir := tempRepo(t)
+	writeAppFile(t, dir, "ws.go", "package a\n\nfunc W() int {\n\treturn 1\n}\n")
+	gittest.Commit(t.Context(), t, dir, "chore: add ws")
+	writeAppFile(t, dir, "ws.go", "package a\n\nfunc W() int {\n\t\treturn 1\n}\n")
+	writeAppFile(t, dir, "a.go", "package a\n\n// A returns one.\nfunc A() int {\n\treturn 1\n}\n\nfunc B() int {\n\treturn 222\n}\n")
+
+	stdout, stderr, code := runApp(t, "-C", dir, "diff", "--porcelain")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	qt.Assert(t, qt.StringContains(stdout, "ws.go\t"))
+
+	stdout, stderr, code = runApp(t, "-C", dir, "diff", "--porcelain", "-w")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	qt.Assert(t, qt.Equals(stdout, "a.go\tB\tMOD\t1\t1\n"))
+
+	// -U implies the patch, as in git.
+	stdout, stderr, code = runApp(t, "-C", dir, "diff", "--ignore-all-space", "-U0")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	patch := gitOut(t, dir, "diff", "-w", "-U0")
+	qt.Assert(t, qt.Not(qt.StringContains(patch, "ws.go")))
+	qt.Assert(t, qt.IsTrue(strings.HasSuffix(stdout, patch)), qt.Commentf("%s", stdout))
+
+	_, _, code = runApp(t, "-C", dir, "diff", "-U0", "--porcelain")
+	qt.Assert(t, qt.Equals(code, exitcode.InvalidUsage))
+}
+
 // TestRun_DiffPatchFlag covers -p/--patch on rgit diff: it reaches git and
 // carries real content, is mutually exclusive with --porcelain the same way
 // --quiet already is, and -- the requirement the design settled on --

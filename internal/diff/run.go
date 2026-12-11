@@ -43,19 +43,20 @@ func Run(ctx context.Context, repo *gitx.Repo, root string, opts Options) (*Repo
 		pathspecs = effectivePathspecs(ctx, repo, opts, scope)
 	}
 
-	entries, err := repo.DiffRawNumstat(ctx, withPathspecs(scope.NumstatArgs, pathspecs)...)
+	// One argument list for the numstat and the patch, so both cover the
+	// identical comparison and pathspec filter. ExtraDiffArgs are options
+	// rgit built itself, so they sit before withPathspecs' separator.
+	diffArgs := slices.Concat(opts.ExtraDiffArgs, withPathspecs(scope.NumstatArgs, pathspecs))
+	entries, err := repo.DiffRawNumstat(ctx, diffArgs...)
 	if err != nil {
 		return nil, err
 	}
 
 	report := &Report{Ordinals: ordinals}
 	if opts.Patch {
-		// Same scope.NumstatArgs + pathspecs DiffNumstat above just used, so
-		// the patch body is guaranteed to cover the identical comparison and
-		// the identical pathspec filter as the symbol table alongside it.
-		extra := withPathspecs(scope.NumstatArgs, pathspecs)
+		patchArgs := slices.Concat(opts.PatchArgs, diffArgs)
 		report.writePatch = func(w io.Writer) error {
-			return repo.DiffPatchTo(ctx, w, extra...)
+			return repo.DiffPatchTo(ctx, w, patchArgs...)
 		}
 	}
 	// A container-escalation notice is only worth printing when --sym is
