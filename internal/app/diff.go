@@ -277,13 +277,18 @@ func buildDiffOptions(ctx context.Context, f *diffFlags, positionals []string, r
 		// for the extra `git diff` invocation.
 		Patch: f.patch && !f.quiet,
 	}
+	f.forwardGitFlags(&opts)
+	return opts, exitcode.Success
+}
+
+// forwardGitFlags sets the options git diff itself implements.
+func (f *diffFlags) forwardGitFlags(opts *diffpkg.Options) {
 	if f.ignoreSpace {
-		opts.ExtraDiffArgs = append(opts.ExtraDiffArgs, "-w")
+		opts.ExtraDiffArgs = []string{"-w"}
 	}
 	if f.unified >= 0 {
 		opts.PatchArgs = []string{fmt.Sprintf("-U%d", f.unified)}
 	}
-	return opts, exitcode.Success
 }
 
 // diffRunFailure maps an error from diffpkg.Run to its exit code.
