@@ -348,16 +348,66 @@ func (b *findHitBag) exactFilled(limit int) bool {
 	return b.exactCount >= limit
 }
 
+// findSourceBudget is how many bytes of source the workers parse at once. A
+// parse holds many times its source in tree nodes, so a worker count alone
+// lets a run of multi-megabyte files multiply by the CPU count; ordinary
+// source files never reach this.
+const findSourceBudget = 8 << 20
+
+type findBudget struct {
+	mu          sync.Mutex
+	freed       *sync.Cond
+	limit, used int64
+}
+
+func newFindBudget(limit int64) *findBudget {
+	b := &findBudget{limit: limit}
+	b.freed = sync.NewCond(&b.mu)
+	return b
+}
+
+// acquire waits until weight fits beside the sources in flight and returns
+// the weight to release. A file larger than the whole budget is charged the
+// whole budget, so it runs alone instead of never.
+func (b *findBudget) acquire(weight int64) int64 {
+	weight = min(weight, b.limit)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for b.used+weight > b.limit {
+		b.freed.Wait()
+	}
+	b.used += weight
+	return weight
+}
+
+func (b *findBudget) release(weight int64) {
+	b.mu.Lock()
+	b.used -= weight
+	b.mu.Unlock()
+	b.freed.Broadcast()
+}
+
+func findSourceSize(root, path string) int64 {
+	info, err := os.Lstat(filepath.Join(root, path))
+	if err != nil || !info.Mode().IsRegular() {
+		return 0
+	}
+	return info.Size()
+}
+
 func collectFindHits(ctx context.Context, root string, repo *gitx.Repo, ignoreCase bool, files []string, plain map[string]bool, query string, limit int) []findHit {
 	n := max(1, runtime.GOMAXPROCS(0))
 	jobs := make(chan string)
 	bag := findHitBag{hits: make([]findHit, 0, 64)}
+	budget := newFindBudget(findSourceBudget)
 	var inFlight sync.WaitGroup
 	var wg sync.WaitGroup
 	for range n {
 		wg.Go(func() {
 			for path := range jobs {
+				held := budget.acquire(findSourceSize(root, path))
 				bag.add(findHitsInFile(ctx, root, repo, ignoreCase, path, plain[path], query), limit)
+				budget.release(held)
 				inFlight.Done()
 			}
 		})

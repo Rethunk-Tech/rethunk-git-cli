@@ -6,8 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/go-quicktest/qt"
@@ -348,6 +351,35 @@ func TestRunFindWalksEveryGrammarFile(t *testing.T) {
 	stdout, stderr, code := runApp(t, "-C", dir, "find", "--names", "PastEveryOtherFile")
 	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr = %q", stderr))
 	qt.Assert(t, qt.StringContains(stdout, "zzz.go:"))
+}
+
+// TestFindBudgetBoundsWeightInFlight pins that concurrent holders never
+// exceed the budget, and that a weight over the whole budget is still
+// admitted, charged as the whole budget.
+func TestFindBudgetBoundsWeightInFlight(t *testing.T) {
+	t.Parallel()
+	const limit = 10
+	budget := newFindBudget(limit)
+	var inFlight, peak atomic.Int64
+	var wg sync.WaitGroup
+	for i := range 64 {
+		wg.Go(func() {
+			weight := int64(1 + i%4)
+			if i%16 == 0 {
+				weight = 10 * limit
+			}
+			held := budget.acquire(weight)
+			now := inFlight.Add(held)
+			for old := peak.Load(); now > old && !peak.CompareAndSwap(old, now); old = peak.Load() {
+			}
+			runtime.Gosched()
+			inFlight.Add(-held)
+			budget.release(held)
+		})
+	}
+	wg.Wait()
+	qt.Assert(t, qt.Equals(peak.Load(), int64(limit)))
+	qt.Assert(t, qt.Equals(budget.used, int64(0)))
 }
 
 // TestRunFindListsTheIndexOnce pins that find classifies ordinary tracked
