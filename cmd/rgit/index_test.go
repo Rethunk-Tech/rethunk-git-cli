@@ -1108,13 +1108,9 @@ func TestStage_HTMLElementByID(t *testing.T) {
 // dropping the preamble's.
 //
 // The row-level counts here DO sum to git's raw numstat total for the whole
-// file: @header and @imports each absorb their own mandatory trailing
-// separator (gofmt always leaves exactly one blank line after Go's package
-// clause and after its import block), so the blank line between two regions
-// belongs to whichever one precedes it rather than to nobody. Hello, being
-// last, needs no such absorption -- its extent has no trailing newline of
-// its own, and countLines' "no newline at end of file" convention already
-// credits it the one line that gap would otherwise be.
+// file: each blank separator belongs to the region after it, as rgit diff
+// attributes it, so @header is its one line and @imports and Hello each
+// carry the blank line before them.
 func TestPlanStage_PreambleRowsAppearInResults(t *testing.T) {
 	t.Parallel()
 	dir, repo := gittest.RepoWithFile(t.Context(), t, "seed.go", "package main\n\nfunc Seed() {}\n", "chore: seed")
@@ -1142,9 +1138,9 @@ func TestPlanStage_PreambleRowsAppearInResults(t *testing.T) {
 	// @header and @imports must be visible here too, not merely staged
 	// (proven by TestStage_NewFileCarriesHeaderAndImports) while invisible
 	// to the caller.
-	qt.Assert(t, qt.Equals(results[0].Added, 2)) // "package main" + its absorbed blank line
-	qt.Assert(t, qt.Equals(results[1].Added, 2)) // `import "fmt"` + its absorbed blank line
-	qt.Assert(t, qt.Equals(results[2].Added, 3)) // Hello's own 3-line body
+	qt.Assert(t, qt.Equals(results[0].Added, 1)) // "package main"
+	qt.Assert(t, qt.Equals(results[1].Added, 2)) // leading blank line + `import "fmt"`
+	qt.Assert(t, qt.Equals(results[2].Added, 4)) // leading blank line + Hello's 3-line body
 
 	qt.Assert(t, qt.IsNil(plan.Apply(t.Context(), repo, dir)))
 	got := gittest.StagedBlob(t, repo, "new.go")
