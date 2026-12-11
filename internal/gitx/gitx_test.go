@@ -9,12 +9,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -1296,17 +1296,22 @@ func ignoreConfigDefinedHooks(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	script := fmt.Sprintf(`#!/usr/bin/env python3
-import os, sys
-gitBin = %q
-args, out, i = sys.argv[1:], [], 0
-while i < len(args):
-    if args[i] == "-c" and i + 1 < len(args) and args[i + 1].startswith("hook.rgit-only-guard."):
-        i += 2
-        continue
-    out.append(args[i])
-    i += 1
-os.execv(gitBin, [gitBin] + out)
+	// Rotate each argument through "$@", skipping a -c hook.rgit-only-guard.* pair.
+	script := fmt.Sprintf(`#!/bin/sh
+n=$#
+while [ "$n" -gt 0 ]; do
+	case "$1" in
+	-c)
+		case "$2" in
+		hook.rgit-only-guard.*) shift 2; n=$((n - 2)); continue ;;
+		esac
+		;;
+	esac
+	set -- "$@" "$1"
+	shift
+	n=$((n - 1))
+done
+exec %q "$@"
 `, gitBin)
 	shim := filepath.Join(dir, "git")
 	if err := os.WriteFile(shim, []byte(script), 0o600); err != nil {
@@ -1594,14 +1599,14 @@ func TestLockCommitsNamesTheHolderWhileWaiting(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first LockCommits: %v", err)
 	}
-	var notice bytes.Buffer
+	notice := &noticeWriter{seen: make(chan struct{})}
 	released := make(chan struct{})
 	go func() {
-		time.Sleep(300 * time.Millisecond)
+		<-notice.seen
 		unlock()
 		close(released)
 	}()
-	second, err := repo.LockCommitsWithNotice(ctx, &notice, 100*time.Millisecond)
+	second, err := repo.LockCommitsWithNotice(ctx, notice, time.Millisecond)
 	if err != nil {
 		t.Fatalf("second lockCommits: %v", err)
 	}
@@ -1610,6 +1615,28 @@ func TestLockCommitsNamesTheHolderWhileWaiting(t *testing.T) {
 	if want := "pid " + strconv.Itoa(os.Getpid()); !strings.Contains(notice.String(), want) {
 		t.Errorf("notice = %q; want it to name %q", notice.String(), want)
 	}
+}
+
+// noticeWriter closes seen on its first Write, so a test can key on the waiting notice.
+type noticeWriter struct {
+	mu   sync.Mutex
+	buf  bytes.Buffer
+	once sync.Once
+	seen chan struct{}
+}
+
+func (w *noticeWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	n, err := w.buf.Write(p)
+	w.mu.Unlock()
+	w.once.Do(func() { close(w.seen) })
+	return n, err
+}
+
+func (w *noticeWriter) String() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buf.String()
 }
 
 func TestLockCommitsReturnsOnCancel(t *testing.T) {
@@ -1623,21 +1650,13 @@ func TestLockCommitsReturnsOnCancel(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
+	notice := &noticeWriter{seen: make(chan struct{})}
 	go func() {
-		time.Sleep(50 * time.Millisecond)
+		<-notice.seen
 		cancel()
 	}()
-	done := make(chan error, 1)
-	go func() {
-		_, err := repo.LockCommitsWithNotice(ctx, io.Discard, 2*time.Second)
-		done <- err
-	}()
-	select {
-	case err := <-done:
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("lockCommits after cancel = %v; want context.Canceled", err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("lockCommits still blocked 1s after cancel")
+	_, err = repo.LockCommitsWithNotice(ctx, notice, time.Millisecond)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("lockCommits after cancel = %v; want context.Canceled", err)
 	}
 }
