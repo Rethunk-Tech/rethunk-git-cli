@@ -29,6 +29,30 @@ func (c countVerbs) run(dir string, args ...string) (string, error) {
 	return c.gitRunner.run(dir, args...)
 }
 
+// A direct land asks git once for each fact that cannot change under it, and snapshots the
+// tree once before the gate and once after.
+func TestLandAsksGitOncePerRepoFact(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	gittest.Write(t, dir, "ahead.txt", "x\n")
+	gittest.Commit(t.Context(), t, dir, "ahead")
+	d, _, _ := landDepsOut(t)
+	git := newCountVerbs(d.git)
+	d.git = git
+	runLandOK(t, d, dir)
+	t.Logf("git spawns = %d", git.n[""])
+	for cmd, want := range map[string]int{
+		"rev-parse --show-toplevel":                     1,
+		"symbolic-ref --quiet refs/remotes/origin/HEAD": 1,
+		"config --get branch.main.remote":               1,
+		"ls-files":                                      2,
+	} {
+		if git.n[cmd] != want {
+			t.Errorf("%q ran %d times; want %d", cmd, git.n[cmd], want)
+		}
+	}
+}
+
 // holdFetch keeps one repo's fetch open until another repo's fetch has returned.
 type holdFetch struct {
 	gitRunner

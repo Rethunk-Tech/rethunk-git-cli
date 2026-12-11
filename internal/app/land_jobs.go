@@ -100,8 +100,9 @@ func (l *landRun) landRepo(r string) landResult {
 		return skipped(r, "draining")
 	}
 	od := l.d
+	od.known = resolveKnown(r, l.d)
 	if l.d.sha == "" {
-		failed, fetched := catchUp(l.ctx, r, l.d)
+		failed, fetched := catchUp(l.ctx, r, od)
 		od.fetched = fetched
 		l.mu.Lock()
 		l.caughtUpFail = l.caughtUpFail || failed

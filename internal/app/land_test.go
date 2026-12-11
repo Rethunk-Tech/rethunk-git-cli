@@ -1379,8 +1379,8 @@ func TestLandRootsRelativeRepos(t *testing.T) {
 		t.Fatalf("code = %v stdout=%q", code, stdout.String())
 	}
 	one, two := filepath.Join(base, "one"), filepath.Join(base, "two")
-	// Each repo is probed once by the pin scan, then once by the catch-up and once by the land.
-	want := []string{one, two, one, one, two, two}
+	// Each repo is probed once by the pin scan, then once by the land.
+	want := []string{one, two, one, two}
 	if strings.Join(git.dirs, "\x00") != strings.Join(want, "\x00") {
 		t.Errorf("dirs = %#v; want %#v", git.dirs, want)
 	}

@@ -397,8 +397,10 @@ type landDeps struct {
 	jobs int
 	// fetched is set when catchUp has just fetched origin for the repo landOne is about to read.
 	fetched bool
-	stdout  io.Writer
-	stderr  io.Writer
+	// known is set for the one repo a multi-repo land is working on; nil reads everything from git.
+	known  *landKnown
+	stdout io.Writer
+	stderr io.Writer
 	// branchJSON receives --branch's result line when --json is set.
 	branchJSON *landBranchJSON
 }
@@ -1069,19 +1071,12 @@ func landOne(r string, d landDeps) landResult {
 		res.Lines = []string{summaryRed(repo, "cannot resolve HEAD to gate; nothing pushed")}
 		return res
 	}
-	if line, log, ok := gateHead(repo, d); !ok {
+	// gateHeadAt ends on the HEAD and tree check against gated, so nothing runs between that check and the push.
+	if line, log, ok := gateHeadAt(repo, gated, d); !ok {
 		res.Kind = landRed
 		res.Lines = []string{line}
 		res.Log = log
 		return res
-	}
-	// A sibling's edit between the gate's own check and the push would ship HEAD over a tree that was never gated.
-	if !d.noGate {
-		if msg := gateMoved(repo, gated, "", d); msg != "" {
-			res.Kind = landRed
-			res.Lines = []string{msg}
-			return res
-		}
 	}
 	// Push and branch the gated commit, not whatever HEAD became after the gate.
 	res = landByRules(repo, def, d, landPushOpts{remote: upstreamRemote(repo, def, d), pushRef: gated, pushTo: def, prRef: gated, logRange: "@{u}.." + gated})
@@ -1329,6 +1324,12 @@ func (b gateBaseline) refusal() string {
 // gateHead runs the repo's full gate on its HEAD before anything is pushed. It returns the
 // summary line when the gate is red or HEAD or the tree moved during it.
 func gateHead(repo string, d landDeps) (line, logPath string, ok bool) {
+	return gateHeadAt(repo, "", d)
+}
+
+// gateHeadAt is gateHead for a caller that already chose the commit to push: a HEAD that is no
+// longer gated is refused before the gate, so a pass can only ever be for gated.
+func gateHeadAt(repo, gated string, d landDeps) (line, logPath string, ok bool) {
 	if d.noGate {
 		return "", "", true
 	}
@@ -1340,6 +1341,9 @@ func gateHead(repo string, d landDeps) (line, logPath string, ok bool) {
 		return repo + ": error: " + why + "; nothing pushed", "", false
 	}
 	headBefore, statusBefore := base.head, base.status
+	if gated != "" && strings.TrimSpace(headBefore) != gated {
+		return repo + ": error: HEAD moved before the gate; nothing pushed, re-run", "", false
+	}
 	out, gateErr := d.gate(repo, true)
 	logdir := filepath.Join(d.cacheHome(), "land")
 	sum := sha256.Sum256([]byte(repo))
@@ -1641,26 +1645,28 @@ func prepareLandBranch(repoArg, branch, chainBase string, noPush bool, d landDep
 	if chainBase != "" {
 		base = chainBase
 	}
+	remote := ""
 	if !noPush {
-		_, _ = d.git.run(repo, "fetch", "-q", upstreamRemote(repo, def, d))
+		remote = upstreamRemote(repo, def, d)
+		_, _ = d.git.run(repo, "fetch", "-q", remote)
 	}
 	if !noPush && !dirty {
 		// A clean main that fell behind its remote would make the push look like a remote move forever.
-		_, _ = ffOnly(repo, upstreamRemote(repo, def, d), def, d)
+		_, _ = ffOnly(repo, remote, def, d)
 	}
 	if dirty && !noPush {
-		base = upstreamRemote(repo, def, d) + "/" + def
+		base = remote + "/" + def
 		prep.opts = landPushOpts{
-			remote:   upstreamRemote(repo, def, d),
+			remote:   remote,
 			pushDir:  wt,
 			pushTo:   def,
 			prRef:    branch,
-			logRange: upstreamRemote(repo, def, d) + "/" + def + ".." + branch,
+			logRange: remote + "/" + def + ".." + branch,
 		}
 	}
 	if !dirty && !noPush {
 		// Gate and push from the one worktree so a pre-push hook's gate sees the root already gated.
-		prep.opts = landPushOpts{remote: upstreamRemote(repo, def, d), pushDir: wt, pushTo: def}
+		prep.opts = landPushOpts{remote: remote, pushDir: wt, pushTo: def}
 	}
 	prep.opts.afterGate = true
 	if names := dirtyTracked(wt, d); len(names) > 0 {
@@ -2107,6 +2113,9 @@ func isLinkedWorktree(repo string, d landDeps) bool {
 }
 
 func defaultBranchChecked(repo string, d landDeps) (string, bool) {
+	if k := d.known; k != nil && k.def != "" && repo == k.repo {
+		return k.def, true
+	}
 	ref, err := d.git.run(repo, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
 	if err == nil {
 		ref = strings.TrimSpace(ref)
@@ -2194,7 +2203,32 @@ func tail(s string, n int) []string {
 	return lines
 }
 
+// landKnown holds what a repo's land reads from git up front and nothing in the land changes.
+type landKnown struct {
+	arg, repo string
+	// def and remote are empty when origin/HEAD is unset: the fetch may create it and name another branch.
+	def, remote string
+	// err is why arg has no toplevel.
+	err error
+}
+
+func resolveKnown(r string, d landDeps) *landKnown {
+	repo, err := toplevel(r, d)
+	k := &landKnown{arg: r, repo: repo, err: err}
+	if err != nil {
+		return k
+	}
+	if ref := gitLine(repo, d, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"); ref != "" {
+		k.def = strings.TrimPrefix(ref, "refs/remotes/origin/")
+		k.remote = upstreamRemote(repo, k.def, d)
+	}
+	return k
+}
+
 func toplevel(r string, d landDeps) (string, error) {
+	if k := d.known; k != nil && (r == k.arg || k.err == nil && r == k.repo) {
+		return k.repo, k.err
+	}
 	out, err := d.git.run(r, "rev-parse", "--show-toplevel")
 	return strings.TrimSpace(out), err
 }
@@ -2309,6 +2343,9 @@ func remoteHolds(dir string, d landDeps, remote, pushed, to string) bool {
 // upstreamRemote is the remote the default branch tracks, so the rules, the push and
 // the ls-remote check all talk to the one remote a bare `git push` would use.
 func upstreamRemote(repo, def string, d landDeps) string {
+	if k := d.known; k != nil && repo == k.repo && def == k.def && k.remote != "" {
+		return k.remote
+	}
 	r := gitLine(repo, d, "config", "--get", "branch."+def+".remote")
 	if r == "" || r == "." {
 		return "origin"
