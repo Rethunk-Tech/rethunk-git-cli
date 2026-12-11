@@ -389,11 +389,13 @@ func TestResolve_PythonSuggestions(t *testing.T) {
 	lang, _ := ForExtension(".py")
 	src := []byte("def validate_token():\n    pass\n\nclass Outer:\n    class Inner:\n        def meth(self):\n            pass\n")
 	for anchor, want := range map[string]string{
-		"Inner.meth":  "did you mean: Outer.Inner.meth",
-		"Outer.meth":  "did you mean: Outer.Inner.meth",
-		"token":       "did you mean: validate_token",
-		"Wrong.meth":  "",
-		"Inner.other": "",
+		"Inner.meth":       "did you mean: Outer.Inner.meth",
+		"Outer.meth":       "did you mean: Outer.Inner.meth",
+		"token":            "did you mean: validate_token",
+		"Outer.Inner.mth":  "did you mean: Outer.Inner.meth",
+		"outer.inner.meth": "did you mean: Outer.Inner.meth",
+		"Wrong.meth":       "",
+		"Inner.other":      "",
 	} {
 		_, err := Resolve(lang, src, anchor)
 		if err == nil {

@@ -451,6 +451,11 @@ func (idx *index) suggest(anchor string) []string {
 		}
 		if partialQualified(anchor, s.Qualified) {
 			dist = 0
+		} else if strings.Contains(anchor, ".") {
+			// The bare name alone is always far from a qualified anchor.
+			if d := levenshtein(strings.ToLower(anchor), strings.ToLower(s.Qualified)); d < dist {
+				dist = d
+			}
 		}
 		all = append(all, scored{s.Qualified, dist})
 	}
