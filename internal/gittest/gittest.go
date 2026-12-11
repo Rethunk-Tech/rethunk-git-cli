@@ -39,6 +39,8 @@ import (
 var (
 	_ = os.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	_ = os.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	// An ssh remote fails at once with exit 128 instead of dialing the network.
+	_ = os.Setenv("GIT_SSH_COMMAND", "false")
 )
 
 // fixtureTemplate is a git template directory carrying the two things every
@@ -176,9 +178,7 @@ func Head(ctx context.Context, t testing.TB, dir string) string {
 func Clone(ctx context.Context, t testing.TB, src string) string {
 	t.Helper()
 	dir := t.TempDir()
-	Git(ctx, t, dir, "clone", "-q", src, ".")
-	Git(ctx, t, dir, "config", "user.email", "rgit-test@example.com")
-	Git(ctx, t, dir, "config", "user.name", "rgit Test")
+	Git(ctx, t, dir, "clone", "-q", "-c", "user.email=rgit-test@example.com", "-c", "user.name=rgit Test", src, ".")
 	return dir
 }
 
