@@ -31,6 +31,8 @@ Notable changes to `rgit`. The format follows
 
 ### Fixed
 
+- `rgit commit FILE:SYM` no longer commits a symbol as deleted when a syntax error in the worktree file hides it from the parse; it exits 3 naming the line the parse gave up near, and `rgit diff` marks that row `UNPARSED`.
+- `rgit land` probes `gate --help` under its own context, so SIGINT or a hung gate no longer stalls it there.
 - Deeply nested Rust `mod` blocks resolve in linear time (10000 levels: 1.3s to 0.08s).
 - `rgit commit --stage-only PATH` stages an unmerged path as resolved even when its worktree content matches `HEAD`.
 - A Markdown file with about 255 nested blockquotes (or other open blocks) no longer aborts rgit; the tree-sitter-markdown scanner is vendored with upstream v0.5.4's serialize cap.
