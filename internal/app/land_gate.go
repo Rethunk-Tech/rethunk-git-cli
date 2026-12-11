@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -53,16 +52,33 @@ func (r *gateResult) reused() bool {
 
 var errGateNoResult = errors.New("rgit land needs a gate that supports --result (see `gate --help`)")
 
-// gateHasResultFlag is checked once per process: an older gate would fail on the flag with a confusing usage error.
-var gateHasResultFlag = sync.OnceValue(func() bool {
-	out, err := exec.Command("gate", "--help").CombinedOutput()
-	return err == nil && bytes.Contains(out, []byte("--result"))
-})
+// gateFlagProbe caches whether gate has --result, checked once per process: an older gate would fail on
+// the flag with a confusing usage error.
+var gateFlagProbe struct {
+	sync.Mutex
+	known, has bool
+}
+
+// gateHasResultFlag runs the probe under ctx, so an interrupt or a hung gate cannot stall land here.
+func gateHasResultFlag(ctx context.Context) bool {
+	gateFlagProbe.Lock()
+	defer gateFlagProbe.Unlock()
+	if !gateFlagProbe.known {
+		cmd, cancel := boundedCommand(ctx, childTimeout, "gate", "--help")
+		defer cancel()
+		out, err := cmd.CombinedOutput()
+		if ctx.Err() != nil {
+			return false
+		}
+		gateFlagProbe.known, gateFlagProbe.has = true, err == nil && bytes.Contains(out, []byte("--result"))
+	}
+	return gateFlagProbe.has
+}
 
 // runGateCmd runs a bare gate in dir and lets gate decide pass reuse. The result is read from this
 // invocation's own --result file, never from an older record; nil when gate wrote none.
 func runGateCmd(ctx context.Context, dir string, pushFollows bool) (string, *gateResult, error) {
-	if !gateHasResultFlag() {
+	if !gateHasResultFlag(ctx) {
 		return "", nil, errGateNoResult
 	}
 	tmp, err := os.MkdirTemp("", "rgit-gate-")

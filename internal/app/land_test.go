@@ -2902,7 +2902,8 @@ func TestLandSIGINTDuringGateExits130(t *testing.T) {
 	started := filepath.Join(t.TempDir(), "started")
 	// A stand-in gate on PATH, so the test needs no installed gate and the gate step is the one interrupted.
 	bin := t.TempDir()
-	gittest.Write(t, bin, "gate", "#!/bin/sh\ntouch '"+started+"'\nexec sleep 30\n")
+	// It hangs on every call, the --help probe included, so whichever gate child runs first must yield to SIGINT.
+	gittest.Write(t, bin, "gate", "#!/bin/sh\ntouch '"+started+"'\nexec sleep 600\n")
 	if err := os.Chmod(filepath.Join(bin, "gate"), 0o755); err != nil { //nolint:gosec // an executable test stub
 		t.Fatal(err)
 	}
@@ -2943,7 +2944,13 @@ func TestLandSIGINTDuringGateExits130(t *testing.T) {
 	if err := cmd.Process.Signal(os.Interrupt); err != nil {
 		t.Fatal(err)
 	}
-	err := <-waited
+	var err error
+	select {
+	case err = <-waited:
+	case <-time.After(2 * time.Minute):
+		_ = cmd.Process.Kill()
+		t.Fatalf("land still running after SIGINT; stderr=%q", stderr.String())
+	}
 	code := 0
 	if err != nil {
 		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
