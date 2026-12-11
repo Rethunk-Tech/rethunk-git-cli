@@ -2123,13 +2123,78 @@ func defaultBranchChecked(repo string, d landDeps) (string, bool) {
 			return strings.TrimPrefix(ref, "refs/remotes/origin/"), true
 		}
 	}
-	if _, err := d.git.run(repo, "show-ref", "--verify", "--quiet", "refs/heads/main"); err == nil {
-		return "main", true
+	remote := defaultRemote(repo, d)
+	switch {
+	case remote != "":
+		if ref := gitLine(repo, d, "symbolic-ref", "--quiet", "refs/remotes/"+remote+"/HEAD"); ref != "" {
+			return strings.TrimPrefix(ref, "refs/remotes/"+remote+"/"), true
+		}
+		out, err := d.git.run(repo, "ls-remote", "--symref", remote, "HEAD")
+		if err != nil {
+			// Unreachable: the checked-out branch must not stand in for a default the remote may name otherwise.
+			break
+		}
+		if ref, _, ok := strings.Cut(out, "\tHEAD"); ok && strings.HasPrefix(ref, "ref: refs/heads/") {
+			br := strings.TrimPrefix(ref, "ref: refs/heads/")
+			_, _ = d.git.run(repo, "remote", "set-head", remote, br)
+			return br, true
+		}
+		// An empty remote names no default, so the main checkout's branch is the one to publish. A remote
+		// with branches but a dangling HEAD says nothing about which of them is the default.
+		if heads, err := d.git.run(repo, "ls-remote", "--heads", remote); err == nil && strings.TrimSpace(heads) == "" {
+			if _, br, _ := mainCheckout(repo, d); br != "" {
+				return br, true
+			}
+		}
+	case gitLine(repo, d, "remote") == "":
+		if _, br, _ := mainCheckout(repo, d); br != "" {
+			return br, true
+		}
 	}
-	if _, err := d.git.run(repo, "show-ref", "--verify", "--quiet", "refs/heads/master"); err == nil {
-		return "master", true
+	guesses := []string{"main", "master"}
+	if br := gitLine(repo, d, "config", "--get", "init.defaultBranch"); br != "" {
+		guesses = append([]string{br}, guesses...)
+	}
+	for _, br := range guesses {
+		if _, err := d.git.run(repo, "show-ref", "--verify", "--quiet", "refs/heads/"+br); err == nil {
+			return br, true
+		}
 	}
 	return "", false
+}
+
+// defaultRemote is the remote dir talks to when nothing names one: its branch's, else origin, else its only remote.
+func defaultRemote(dir string, d landDeps) string {
+	if cur, err := currentBranch(dir, d); err == nil && cur != "HEAD" {
+		if r := gitLine(dir, d, "config", "--get", "branch."+cur+".remote"); r != "" && r != "." {
+			return r
+		}
+	}
+	remotes := strings.Fields(gitLine(dir, d, "remote"))
+	switch {
+	case slices.Contains(remotes, "origin"):
+		return "origin"
+	case len(remotes) == 1:
+		return remotes[0]
+	}
+	return ""
+}
+
+// mainCheckout is the repo's first worktree: its path, the branch it is on ("" when detached) and whether it is bare.
+func mainCheckout(repo string, d landDeps) (path, branch string, bare bool) {
+	out, _ := d.git.run(repo, "worktree", "list", "--porcelain")
+	first, _, _ := strings.Cut(out, "\n\n")
+	for line := range strings.SplitSeq(first, "\n") {
+		switch {
+		case strings.HasPrefix(line, "worktree "):
+			path = strings.TrimPrefix(line, "worktree ")
+		case strings.HasPrefix(line, "branch refs/heads/"):
+			branch = strings.TrimPrefix(line, "branch refs/heads/")
+		case line == "bare":
+			bare = true
+		}
+	}
+	return path, branch, bare
 }
 
 func findBranchWorktree(repo, branch string, d landDeps) (string, bool) {
