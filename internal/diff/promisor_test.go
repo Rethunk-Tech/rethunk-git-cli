@@ -35,13 +35,7 @@ func TestPrefetchBlobs_PromisorMissingBlobIsAnError(t *testing.T) {
 	t.Parallel()
 	_, repo := gittest.BloblessClone(t.Context(), t)
 
-	cache, err := prefetchBlobs(
-		t.Context(),
-		repo,
-		Scope{Old: revSide("HEAD"), New: worktreeSide()},
-		[]string{"tracked.go"},
-		[]string{"tracked.go"},
-	)
+	cache, err := prefetchTestPath(t, repo, Scope{Old: revSide("HEAD"), New: worktreeSide()}, "tracked.go")
 
 	if cache != nil {
 		t.Fatalf("prefetchBlobs cache = %#v; want nil on error", cache)

@@ -913,6 +913,77 @@ type NumstatEntry struct {
 	Deleted string
 	Path    string
 	OldPath string
+
+	// OldMode, NewMode and Status are the path's `--raw` record ("100644",
+	// "000000" for a side with no entry, and git's status letter). Set only by
+	// DiffRawNumstat, and left empty there for a path with no single raw
+	// record (an unmerged one), so a reader must treat "" as unknown.
+	OldMode, NewMode string
+	Status           byte
+	// SameObject reports that the raw record names one object for both sides:
+	// for a gitlink, a submodule whose recorded commit is unchanged.
+	SameObject bool
+}
+
+// DiffRawNumstat is DiffNumstat with each entry's modes and status filled in
+// from the same process (`git diff --raw --numstat -z`), so a caller needs no
+// tree lookup per path to tell a symlink, a gitlink, or an added or deleted
+// file apart.
+func (r *Repo) DiffRawNumstat(ctx context.Context, extra ...string) ([]NumstatEntry, error) {
+	out, err := r.checked(ctx, append(diffArgs("--raw", "--no-abbrev", "--numstat", "-z"), extra...)...)
+	if err != nil {
+		return nil, err
+	}
+	return parseRawNumstat(out)
+}
+
+// parseRawNumstat reads `git diff --raw --numstat -z` output: every raw
+// record (":OLDMODE NEWMODE OLDSHA NEWSHA STATUS", NUL, the path, and for a
+// rename or copy a second path) comes first, then the numstat records.
+func parseRawNumstat(out []byte) ([]NumstatEntry, error) {
+	type raw struct {
+		oldMode, newMode string
+		status           byte
+		same             bool
+	}
+	byPath := map[string]raw{}
+	unmerged := map[string]bool{}
+	rest := string(out)
+	for strings.HasPrefix(rest, ":") {
+		meta, tail, ok := strings.Cut(rest, "\x00")
+		f := strings.Fields(meta[1:])
+		if !ok || len(f) != 5 || f[4] == "" {
+			return nil, fmt.Errorf("gitx: malformed raw diff record %q", meta)
+		}
+		paths := 1
+		if f[4][0] == 'R' || f[4][0] == 'C' {
+			paths = 2
+		}
+		var path string
+		for range paths {
+			if path, tail, ok = strings.Cut(tail, "\x00"); !ok || path == "" {
+				return nil, fmt.Errorf("gitx: raw diff record %q names no path", meta)
+			}
+		}
+		rest = tail
+		if f[4][0] == 'U' {
+			unmerged[path] = true
+			continue
+		}
+		byPath[path] = raw{oldMode: f[0], newMode: f[1], status: f[4][0], same: f[2] == f[3]}
+	}
+	entries, err := parseNumstat([]byte(rest))
+	if err != nil {
+		return nil, err
+	}
+	for i := range entries {
+		// An unmerged path has a second, worktree-side record whose modes
+		// describe neither index stage.
+		if rec, ok := byPath[entries[i].Path]; ok && !unmerged[entries[i].Path] {
+			entries[i].OldMode, entries[i].NewMode, entries[i].Status, entries[i].SameObject = rec.oldMode, rec.newMode, rec.status, rec.same
+		}
+	}
+	return entries, nil
 }
 
 // DiffNumstat runs `git diff --numstat -z` with the given extra arguments

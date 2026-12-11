@@ -98,24 +98,44 @@ func (s contentSide) readBounded(ctx context.Context, repo *gitx.Repo, root, pat
 // isLink reports whether path is a symlink on this side: an Lstat for the
 // worktree (a read would follow the target, possibly out of the repo or into
 // a directory), mode 120000 for a git-backed side.
-func (s contentSide) isLink(ctx context.Context, repo *gitx.Repo, root, path string) (bool, error) {
+//
+// known is the mode git's raw diff record already gave for this side, or ""
+// when there is none and the tree has to be asked.
+func (s contentSide) isLink(ctx context.Context, repo *gitx.Repo, root, path, known string) (bool, error) {
 	if s.kind == sideWorktree {
 		fi, err := os.Lstat(filepath.Join(root, path))
 		return err == nil && fi.Mode()&os.ModeSymlink != 0, nil
 	}
-	mode, found, err := s.mode(ctx, repo, root, path)
+	mode, found, err := s.modeOr(ctx, repo, root, path, known)
 	return found && mode == "120000", err
+}
+
+// absentMode is the raw diff record's mode for a side with no entry;
+// gitlinkMode is a submodule's, which has a commit and no blob.
+const (
+	absentMode  = "000000"
+	gitlinkMode = "160000"
+)
+
+// modeOr is mode answered from a raw diff record's mode when the record has
+// one. The worktree side always stats: a raw record reports the index mode
+// there when core.fileMode is off.
+func (s contentSide) modeOr(ctx context.Context, repo *gitx.Repo, root, path, known string) (mode string, found bool, err error) {
+	if known != "" && s.kind != sideWorktree {
+		return known, known != absentMode, nil
+	}
+	return s.mode(ctx, repo, root, path)
 }
 
 // zeroCountReport is buildFileReport's answer for a numstat entry with no
 // line change: a mode change, a move, or an empty file appearing or
 // disappearing.
-func zeroCountReport(ctx context.Context, repo *gitx.Repo, root string, scope Scope, oldPath, newPath string) (*FileReport, error) {
-	oldMode, oldFound, err := scope.Old.mode(ctx, repo, root, oldPath)
+func zeroCountReport(ctx context.Context, repo *gitx.Repo, root string, scope Scope, oldPath, newPath string, e gitx.NumstatEntry) (*FileReport, error) {
+	oldMode, oldFound, err := scope.Old.modeOr(ctx, repo, root, oldPath, e.OldMode)
 	if err != nil {
 		return nil, err
 	}
-	newMode, newFound, err := scope.New.mode(ctx, repo, root, newPath)
+	newMode, newFound, err := scope.New.modeOr(ctx, repo, root, newPath, e.NewMode)
 	if err != nil {
 		return nil, err
 	}
@@ -140,11 +160,11 @@ func noSymbolsReport(path, added, deleted string) *FileReport {
 	return &FileReport{Path: path, Rows: []Row{{Status: StatusNoSymbols, Added: added, Deleted: deleted}}}
 }
 
-func eitherSideIsLink(ctx context.Context, repo *gitx.Repo, root string, scope Scope, oldPath, newPath string) (bool, error) {
-	if link, err := scope.Old.isLink(ctx, repo, root, oldPath); err != nil || link {
+func eitherSideIsLink(ctx context.Context, repo *gitx.Repo, root string, scope Scope, oldPath, newPath string, e gitx.NumstatEntry) (bool, error) {
+	if link, err := scope.Old.isLink(ctx, repo, root, oldPath, e.OldMode); err != nil || link {
 		return link, err
 	}
-	return scope.New.isLink(ctx, repo, root, newPath)
+	return scope.New.isLink(ctx, repo, root, newPath, e.NewMode)
 }
 
 // readWorktreeClean reads path from the worktree with the CRLF-to-LF
@@ -231,44 +251,61 @@ func (c *blobCache) lookup(rev, path string) (gitx.BatchCatFileResult, bool) {
 	return res, ok
 }
 
-// prefetchBlobs batches every git-backed read buildFileReport's own loop
-// (run.go) is about to make -- scope.Old and scope.New, for every changed
-// path, skipping sideWorktree entirely since that reads the local
-// filesystem directly and was never a subprocess to batch. oldPaths and
-// newPaths are parallel slices, one entry per changed file (a rename's two
-// names differ; every other change repeats the same path in both).
-func prefetchBlobs(ctx context.Context, repo *gitx.Repo, scope Scope, oldPaths, newPaths []string) (*blobCache, error) {
-	var requests []gitx.BatchCatFileRequest
-	var unmerged map[string]bool
-	if scope.Old.kind != sideRev || scope.New.kind != sideRev {
-		var err error
-		if unmerged, err = repo.UnmergedPaths(ctx); err != nil {
-			return nil, err
-		}
+// unmergedFor lists the index's unmerged paths for a scope that reads the
+// index or the worktree, nil for a rev-to-rev one.
+func unmergedFor(ctx context.Context, repo *gitx.Repo, scope Scope) (map[string]bool, error) {
+	if scope.Old.kind == sideRev && scope.New.kind == sideRev {
+		return nil, nil
 	}
-	addSide := func(s contentSide, path string) {
-		switch s.kind {
-		case sideWorktree:
-			return
-		case sideIndex:
-			requests = append(requests, gitx.BatchCatFileRequest{Path: path})
-		case sideRev:
-			requests = append(requests, gitx.BatchCatFileRequest{Rev: s.rev, Path: path})
-		}
-	}
-	for i := range oldPaths {
-		addSide(scope.Old, oldPaths[i])
-		addSide(scope.New, newPaths[i])
-	}
-	if len(requests) == 0 {
-		return &blobCache{byKey: map[string]gitx.BatchCatFileResult{}, unmerged: unmerged}, nil
-	}
+	return repo.UnmergedPaths(ctx)
+}
 
+// entryPaths is a numstat entry's path on each side: a rename's two names
+// differ, every other change has the one.
+func entryPaths(e gitx.NumstatEntry) (oldPath, newPath string) {
+	if e.OldPath == "" {
+		return e.Path, e.Path
+	}
+	return e.OldPath, e.Path
+}
+
+// prefetchBlobs batches every git-backed read buildFileReport is about to
+// make for entries: scope.Old and scope.New of each, skipping sideWorktree
+// (a local file, never a subprocess) and every entry buildFileReport answers
+// without content. git's "-"/"-" counts are its answer that a file is binary
+// and "0"/"0" that no line changed, so reading those blobs is pure cost: a
+// repo whose only change is a 300 MB binary would pull it into memory to
+// throw it away.
+//
+// A side the raw record already says has no blob (no entry, or a gitlink) is
+// cached as absent without being requested: a --batch miss costs BatchCatFile
+// one tree lookup to rule out an unfetched promisor object.
+func prefetchBlobs(ctx context.Context, repo *gitx.Repo, scope Scope, unmerged map[string]bool, entries []gitx.NumstatEntry) (*blobCache, error) {
+	var requests []gitx.BatchCatFileRequest
+	byKey := map[string]gitx.BatchCatFileResult{}
+	addSide := func(s contentSide, path, mode string) {
+		if s.kind == sideWorktree {
+			return
+		}
+		// rev is "" for the index side, which is how CatFile names it too.
+		if mode == absentMode || mode == gitlinkMode {
+			byKey[blobCacheKey(s.rev, path)] = gitx.BatchCatFileResult{}
+			return
+		}
+		requests = append(requests, gitx.BatchCatFileRequest{Rev: s.rev, Path: path})
+	}
+	for _, e := range entries {
+		if (e.Added == "-" && e.Deleted == "-") || (e.Added == "0" && e.Deleted == "0") {
+			continue
+		}
+		oldPath, newPath := entryPaths(e)
+		addSide(scope.Old, oldPath, e.OldMode)
+		addSide(scope.New, newPath, e.NewMode)
+	}
 	results, err := repo.BatchCatFile(ctx, requests)
 	if err != nil {
 		return nil, err
 	}
-	byKey := make(map[string]gitx.BatchCatFileResult, len(requests))
 	for i, req := range requests {
 		byKey[blobCacheKey(req.Rev, req.Path)] = results[i]
 	}

@@ -622,10 +622,18 @@ func TestRun_BatchesGitCatFileAcrossManyChangedFiles(t *testing.T) {
 	for i := range fileCount {
 		gittest.Write(t, dir, fmt.Sprintf("f%d.go", i), fmt.Sprintf("package p\n\nfunc F%d() int { return %d }\n", i, i+100))
 	}
+	// One file deleted and one added: each has a side with no blob.
+	if err := os.Remove(filepath.Join(dir, "f0.go")); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Write(t, dir, "f0b.go", "package p\n\nfunc F0b() int { return 0 }\n")
 	gittest.Commit(t.Context(), t, dir, "chore: edit all")
 
 	bin, countFile := gittest.CountingGit(t, "cat-file")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// Created after the first shim is on PATH, so this one wraps it.
+	lsBin, lsTreeCount := gittest.CountingGit(t, "ls-tree")
+	t.Setenv("PATH", lsBin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	// A rev-to-rev comparison: both sides are git-backed (sideRev), so
 	// every file's read would have gone through cat-file under the old,
@@ -634,8 +642,15 @@ func TestRun_BatchesGitCatFileAcrossManyChangedFiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if len(report.Files) != fileCount {
-		t.Fatalf("len(report.Files) = %d; want %d", len(report.Files), fileCount)
+	if len(report.Files) != fileCount+1 {
+		t.Fatalf("len(report.Files) = %d; want %d", len(report.Files), fileCount+1)
+	}
+	// Modes and added/deleted status come from the one raw diff record per
+	// file, so no file costs a tree lookup.
+	if n, rerr := os.ReadFile(filepath.Clean(lsTreeCount)); rerr == nil {
+		t.Errorf("ls-tree ran %d time(s) for %d files; want none", len(n), fileCount+1)
+	} else if !os.IsNotExist(rerr) {
+		t.Fatal(rerr)
 	}
 
 	countBytes, err := os.ReadFile(filepath.Clean(countFile))

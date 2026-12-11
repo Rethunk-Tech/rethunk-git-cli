@@ -356,6 +356,17 @@ func TestExtractRangeToken_DetectsRangeNotAPath(t *testing.T) {
 	})
 }
 
+// prefetchTestPath prefetches one changed path the way Run does, with no raw
+// record modes, so both sides are requested.
+func prefetchTestPath(t *testing.T, repo *gitx.Repo, scope Scope, path string) (*blobCache, error) {
+	t.Helper()
+	unmerged, err := unmergedFor(t.Context(), repo, scope)
+	if err != nil {
+		return nil, err
+	}
+	return prefetchBlobs(t.Context(), repo, scope, unmerged, []gitx.NumstatEntry{{Added: "1", Deleted: "1", Path: path}})
+}
+
 func TestPrefetchBlobs_IndexSideListsUnmergedOnce(t *testing.T) {
 	t.Parallel()
 	dir, repo := gittest.RepoWithFile(t.Context(), t, "a.txt", "a\n", "chore: add a")
@@ -363,7 +374,7 @@ func TestPrefetchBlobs_IndexSideListsUnmergedOnce(t *testing.T) {
 	gittest.Git(t.Context(), t, dir, "add", "a.txt")
 
 	scope := Scope{Old: revSide("HEAD"), New: indexSide()}
-	cache, err := prefetchBlobs(t.Context(), repo, scope, []string{"a.txt"}, []string{"a.txt"})
+	cache, err := prefetchTestPath(t, repo, scope, "a.txt")
 	if err != nil {
 		t.Fatalf("prefetchBlobs: %v", err)
 	}
@@ -383,7 +394,7 @@ func TestPrefetchBlobs_UnmergedPathReadsWorktree(t *testing.T) {
 	dir, repo := gittest.ConflictedFile(t, "conflict.txt")
 
 	scope := Scope{Old: revSide("HEAD"), New: indexSide()}
-	cache, err := prefetchBlobs(t.Context(), repo, scope, []string{"conflict.txt"}, []string{"conflict.txt"})
+	cache, err := prefetchTestPath(t, repo, scope, "conflict.txt")
 	if err != nil {
 		t.Fatalf("prefetchBlobs: %v", err)
 	}

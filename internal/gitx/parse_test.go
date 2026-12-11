@@ -1,6 +1,7 @@
 package gitx
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -52,6 +53,36 @@ func TestParseLsTreeLine(t *testing.T) {
 				t.Errorf("parseLsTreeLine(%q) = %+v; want %+v", tt.line, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestParseRawNumstat(t *testing.T) {
+	t.Parallel()
+	zero, a, b := strings.Repeat("0", 40), strings.Repeat("a", 40), strings.Repeat("b", 40)
+	in := ":100644 100755 " + a + " " + b + " M\x00run.sh\x00" +
+		":100644 100644 " + a + " " + a + " R100\x00old name.go\x00:new.go\x00" +
+		":000000 100644 " + zero + " " + b + " A\x00added.go\x00" +
+		":160000 160000 " + a + " " + a + " M\x00sub\x00" +
+		":000000 000000 " + zero + " " + zero + " U\x00both.go\x00" +
+		":100644 100644 " + a + " " + zero + " M\x00both.go\x00" +
+		"0\t0\trun.sh\x00" + "0\t0\t\x00old name.go\x00:new.go\x00" + "3\t0\tadded.go\x00" + "0\t0\tsub\x00" + "2\t1\tboth.go\x00"
+	got, err := parseRawNumstat([]byte(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []NumstatEntry{
+		{Added: "0", Deleted: "0", Path: "run.sh", OldMode: "100644", NewMode: "100755", Status: 'M'},
+		{Added: "0", Deleted: "0", Path: ":new.go", OldPath: "old name.go", OldMode: "100644", NewMode: "100644", Status: 'R', SameObject: true},
+		{Added: "3", Deleted: "0", Path: "added.go", OldMode: "000000", NewMode: "100644", Status: 'A'},
+		{Added: "0", Deleted: "0", Path: "sub", OldMode: "160000", NewMode: "160000", Status: 'M', SameObject: true},
+		// Unmerged: no single record describes it, so the modes stay unknown.
+		{Added: "2", Deleted: "1", Path: "both.go"},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("parseRawNumstat =\n%+v\nwant\n%+v", got, want)
+	}
+	if _, err := parseRawNumstat([]byte(":100644 100644 M\x00a.go\x00")); err == nil {
+		t.Error("a raw record with too few fields parsed; want an error")
 	}
 }
 

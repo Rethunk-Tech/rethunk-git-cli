@@ -43,7 +43,7 @@ func Run(ctx context.Context, repo *gitx.Repo, root string, opts Options) (*Repo
 		pathspecs = effectivePathspecs(ctx, repo, opts, scope)
 	}
 
-	entries, err := repo.DiffNumstat(ctx, withPathspecs(scope.NumstatArgs, pathspecs)...)
+	entries, err := repo.DiffRawNumstat(ctx, withPathspecs(scope.NumstatArgs, pathspecs)...)
 	if err != nil {
 		return nil, err
 	}
@@ -64,43 +64,17 @@ func Run(ctx context.Context, repo *gitx.Repo, root string, opts Options) (*Repo
 	// visible instead of surfacing something a filtered view would hide.
 	symFiltered := len(canonicalSyms) > 0
 
-	oldPaths := make([]string, len(entries))
-	newPaths := make([]string, len(entries))
-	readable := make([]bool, len(entries))
-	for i, e := range entries {
-		// OldPath is set only for a rename, which DiffNumstat reads from
-		// numstat -z's own two name fields; otherwise both sides are the
-		// one path git named.
-		oldPaths[i], newPaths[i] = e.OldPath, e.Path
-		if oldPaths[i] == "" {
-			oldPaths[i] = e.Path
-		}
-		// git's own "-"/"-" numstat counts are its answer that the file is
-		// binary. buildFileReport discards the content of exactly those
-		// entries, so reading their blobs first was pure cost: a repo whose
-		// only change is a 300 MB binary pulled that whole file into memory
-		// to throw it away.
-		readable[i] = e.Added != "-" || e.Deleted != "-"
+	unmerged, err := unmergedFor(ctx, repo, scope)
+	if err != nil {
+		return nil, err
 	}
-	// One batched git-backed blob read for every changed file's Old and New
-	// side, instead of buildFileReport's own loop paying for a `git
-	// cat-file` subprocess per file per side -- internal/gitx.Repo.
-	// BatchCatFile's own doc comment has the batching itself; prefetchBlobs
-	// is just this call site's own (side, path) list.
-	var readableOld, readableNew []string
-	for i := range readable {
-		if readable[i] {
-			readableOld = append(readableOld, oldPaths[i])
-			readableNew = append(readableNew, newPaths[i])
-		}
-	}
-	cache, err := prefetchBlobs(ctx, repo, scope, readableOld, readableNew)
+	cache, err := prefetchBlobs(ctx, repo, scope, unmerged, entries)
 	if err != nil {
 		return nil, err
 	}
 
 	trackedFiles, trackedWarnings, err := parallelFileReports(ctx, len(entries), func(i int) (*FileReport, []string, error) {
-		return buildFileReport(ctx, repo, root, scope, oldPaths[i], newPaths[i], entries[i].Added, entries[i].Deleted, symFiltered, cache)
+		return buildFileReport(ctx, repo, root, scope, entries[i], symFiltered, cache)
 	})
 	if err != nil {
 		return nil, err
@@ -240,7 +214,9 @@ loop:
 // that fan-out (the sequential loop this replaced could get away with it,
 // concurrent callers cannot) -- the caller merges every call's own return
 // values back into the one Report once all of them have finished.
-func buildFileReport(ctx context.Context, repo *gitx.Repo, root string, scope Scope, oldPath, newPath, addedStr, deletedStr string, symFiltered bool, cache *blobCache) (fr *FileReport, warnings []string, err error) {
+func buildFileReport(ctx context.Context, repo *gitx.Repo, root string, scope Scope, e gitx.NumstatEntry, symFiltered bool, cache *blobCache) (fr *FileReport, warnings []string, err error) {
+	oldPath, newPath := entryPaths(e)
+	addedStr, deletedStr := e.Added, e.Deleted
 	// The worktree copy of a conflicted path is conflict markers, not code.
 	if cache != nil && cache.unmerged[newPath] {
 		return &FileReport{Path: newPath, Rows: []Row{{Status: StatusUnmerged, Added: "0", Deleted: "0"}}}, nil, nil
@@ -259,7 +235,7 @@ func buildFileReport(ctx context.Context, repo *gitx.Repo, root string, scope Sc
 	}
 
 	if added == 0 && deleted == 0 {
-		fr, merr := zeroCountReport(ctx, repo, root, scope, oldPath, newPath)
+		fr, merr := zeroCountReport(ctx, repo, root, scope, oldPath, newPath, e)
 		return fr, nil, merr
 	}
 
@@ -285,7 +261,7 @@ func buildFileReport(ctx context.Context, repo *gitx.Repo, root string, scope Sc
 	// A symlink's content is its target text, not the target's source: git's
 	// counts are the whole answer, and reading through the link can escape
 	// the repo or hit a directory.
-	if link, lerr := eitherSideIsLink(ctx, repo, root, scope, oldPath, newPath); lerr != nil || link {
+	if link, lerr := eitherSideIsLink(ctx, repo, root, scope, oldPath, newPath, e); lerr != nil || link {
 		return noSymbolsReport(newPath, addedStr, deletedStr), nil, lerr
 	}
 
@@ -585,7 +561,7 @@ func validateSym(ctx context.Context, repo *gitx.Repo, root string, scope Scope,
 	// A symlink has no symbols of its own, and reading it would follow the
 	// target: treat it as empty source so the anchor reports unresolved.
 	readSrc := func(side contentSide) ([]byte, bool, error) {
-		if link, err := side.isLink(ctx, repo, root, s.File); err != nil || link {
+		if link, err := side.isLink(ctx, repo, root, s.File, ""); err != nil || link {
 			return nil, link, err
 		}
 		return side.read(ctx, repo, root, s.File, nil)
