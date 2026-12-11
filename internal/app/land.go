@@ -2318,6 +2318,10 @@ func pushDirect(repo, pushDir, remote string, d landDeps, opts landPushOpts, res
 	case !pushRejectedProtected(out):
 		res.Kind = landRed
 		res.Lines = []string{summaryRed(repo, out)}
+	case opts.slug == "":
+		// The PR route is gh's, so on another host it could only fail later and less clearly.
+		res.Kind = landRed
+		res.Lines = []string{repo + ": red (" + remoteHost(gitLine(repo, d, "remote", "get-url", "--push", remote)) + " requires a pull request; land opens PRs on github.com only)"}
 	default:
 		return res, false
 	}
@@ -2380,8 +2384,17 @@ func pushRetryable(out string) bool {
 		strings.Contains(out, "stale info")
 }
 
+// pushRejectedProtected also knows Azure DevOps's branch-policy code; GitLab and Gitea say "protected branch".
 func pushRejectedProtected(out string) bool {
-	return strings.Contains(out, "GH013") || strings.Contains(out, "protected branch")
+	return strings.Contains(out, "GH013") || strings.Contains(out, "protected branch") || strings.Contains(out, "TF402455")
+}
+
+// remoteHost is the host of a remote URL, or "the remote" for a local path.
+func remoteHost(url string) string {
+	if host, _ := hostAndPath(url); host != "" {
+		return host
+	}
+	return "the remote"
 }
 
 func mergeStrategy(slug string, d landDeps) string {
@@ -2397,13 +2410,21 @@ func mergeStrategy(slug string, d landDeps) string {
 // slugFromOrigin is the owner/repo of a github.com remote; any other host (or a local path) has no
 // GitHub slug, so land neither asks gh about it nor reads another host's name as a GitHub repo.
 func slugFromOrigin(origin string) string {
+	host, path := hostAndPath(origin)
+	if !strings.EqualFold(host, "github.com") {
+		return ""
+	}
+	return path
+}
+
+// hostAndPath splits a URL or scp-like remote into its host and path; a local path has no host.
+func hostAndPath(origin string) (host, path string) {
 	slug := strings.TrimSuffix(strings.TrimSpace(origin), ".git")
-	var host, path string
 	if _, rest, ok := strings.Cut(slug, "://"); ok {
 		// host (with any userinfo and port) up to the first slash.
 		authority, p, ok := strings.Cut(rest, "/")
 		if !ok {
-			return ""
+			return "", ""
 		}
 		host, path = authority, p
 		if at := strings.LastIndex(host, "@"); at >= 0 {
@@ -2413,13 +2434,10 @@ func slugFromOrigin(origin string) string {
 	} else if _, rest, ok := strings.Cut(slug, "@"); ok {
 		// scp-like git@host:owner/repo
 		if host, path, ok = strings.Cut(rest, ":"); !ok {
-			return ""
+			return "", ""
 		}
 	}
-	if !strings.EqualFold(host, "github.com") {
-		return ""
-	}
-	return path
+	return host, path
 }
 
 func splitSlug(slug string) (owner, name string, ok bool) {

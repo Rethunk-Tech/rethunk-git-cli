@@ -87,6 +87,14 @@ An unfetched blob is git's problem. Unreachable promisor → git exit 128;
 `rgit` does not treat the path as absent or synthesize a deletion. `rgit`
 does not fetch.
 
+## `land` opens pull requests on github.com only
+
+Branch rules are read and PRs opened through `gh`, for github.com remotes. On
+any other host `land` pushes directly; when that host's branch policy rejects
+the push (Azure DevOps `TF402455`, a GitLab or Gitea protected branch), the
+repo is red with `HOST requires a pull request; land opens PRs on github.com
+only`. Open that PR by hand.
+
 ## History across renames
 
 `git log -L` follows a rename by line-range diff, so a rename that also
