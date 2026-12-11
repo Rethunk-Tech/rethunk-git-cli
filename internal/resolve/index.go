@@ -180,6 +180,10 @@ type index struct {
 	// differ, so both indexes must exist.
 	byBare map[string][]*Symbol
 
+	// siblings outlives buildIndex for @header and @toplevel, which attribute
+	// a doc comment the same way a declaration does.
+	siblings siblingIndex
+
 	// allowRawHeading gates rawHeadingFallback, set from the language's own
 	// Language.AllowsRawHeadingFallback answer (buildIndex) rather than
 	// inferred from the anchor text itself: the fallback's raw-text-to-slug
@@ -229,6 +233,7 @@ func buildIndex(ctx context.Context, lang Language, src []byte, root *ts.Node) (
 
 	idx := &index{
 		order:           syms,
+		siblings:        siblings,
 		byQualified:     make(map[string]*Symbol, len(syms)),
 		byBare:          make(map[string][]*Symbol, len(syms)),
 		allowRawHeading: lang.AllowsRawHeadingFallback(),
