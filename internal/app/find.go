@@ -18,6 +18,7 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/synth"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/util"
 )
 
 const findHelp = `usage: rgit find [--bodies N] [--limit N] [--names] [--json] <query> [dir-or-file...] (parsers: use --json for JSON records)
@@ -325,6 +326,8 @@ type findHitBag struct {
 	mu         sync.Mutex
 	hits       []findHit
 	exactCount int
+	// deferred holds files the prefilter skipped.
+	deferred []string
 }
 
 func (b *findHitBag) add(fileHits []findHit, limit int) {
@@ -344,6 +347,36 @@ func (b *findHitBag) add(fileHits []findHit, limit int) {
 	if limit >= 0 && len(b.hits) >= max(2*limit, 1024) {
 		b.hits = trimFindHits(b.hits, limit)
 	}
+}
+
+func (b *findHitBag) deferPath(path string) {
+	b.mu.Lock()
+	b.deferred = append(b.deferred, path)
+	b.mu.Unlock()
+}
+
+func (b *findHitBag) deferredPaths() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.deferred
+}
+
+// betterFilled reports whether limit hits already outrank every subsequence
+// hit. The bag keeps its best hits when it trims, so what it holds answers
+// for all it has seen.
+func (b *findHitBag) betterFilled(limit int) bool {
+	if limit < 0 {
+		return false
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	better := 0
+	for _, h := range b.hits {
+		if h.rank < findRankSubseq {
+			better++
+		}
+	}
+	return better >= limit
 }
 
 func (b *findHitBag) exactFilled(limit int) bool {
@@ -394,41 +427,131 @@ func (b *findBudget) release(weight int64) {
 	b.freed.Broadcast()
 }
 
-func findSourceSize(root, path string) int64 {
+// findStat is the one Lstat a file gets: its size charges the budget and the
+// same info lets the read skip a second stat. A failed stat is nil.
+func findStat(root, path string) os.FileInfo {
 	info, err := os.Lstat(filepath.Join(root, path))
-	if err != nil || !info.Mode().IsRegular() {
+	if err != nil {
+		return nil
+	}
+	return info
+}
+
+func findSourceSize(info os.FileInfo) int64 {
+	if info == nil || !info.Mode().IsRegular() {
 		return 0
 	}
 	return info.Size()
 }
 
+// findPrefilter lets a file whose bytes cannot hold the query skip the
+// parser. Only a query of ASCII letters, digits and underscores qualifies:
+// such a name is literal source text, so any substring, prefix, fold or exact
+// match of it appears in the bytes. A file it rejects can still hold
+// subsequence-rank hits, which the caller parses later if they could matter.
+type findPrefilter struct {
+	lower []byte
+	// folded lists the non-ASCII sequences that case-fold to an ASCII query
+	// letter, which strings.EqualFold and ToLower treat as that letter.
+	folded [][]byte
+}
+
+func newFindPrefilter(query string) *findPrefilter {
+	if query == "" {
+		return nil
+	}
+	p := &findPrefilter{lower: []byte(strings.ToLower(query))}
+	for _, c := range p.lower {
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '_' {
+			return nil
+		}
+	}
+	for c, seq := range map[byte]string{'s': "ſ", 'k': "K", 'i': "İ"} {
+		if bytes.IndexByte(p.lower, c) >= 0 {
+			p.folded = append(p.folded, []byte(seq))
+		}
+	}
+	return p
+}
+
+func (p *findPrefilter) mayContain(src []byte) bool {
+	for _, seq := range p.folded {
+		if bytes.Contains(src, seq) {
+			return true
+		}
+	}
+	first := p.lower[0]
+	upper := first
+	if first >= 'a' && first <= 'z' {
+		upper = first - 'a' + 'A'
+	}
+	for i := 0; i+len(p.lower) <= len(src); i++ {
+		if c := src[i]; c != first && c != upper {
+			continue
+		}
+		matched := true
+		for j := 1; j < len(p.lower); j++ {
+			c := src[i+j]
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			if c != p.lower[j] {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return true
+		}
+	}
+	return false
+}
+
+type findJob struct {
+	path string
+	// filter is the prefilter for this parse; nil parses the file regardless.
+	filter *findPrefilter
+}
+
 func collectFindHits(ctx context.Context, root string, repo *gitx.Repo, ignoreCase bool, files []string, plain map[string]bool, query string, limit int) []findHit {
 	n := max(1, runtime.GOMAXPROCS(0))
-	jobs := make(chan string)
+	jobs := make(chan findJob)
 	bag := findHitBag{hits: make([]findHit, 0, 64)}
 	budget := newFindBudget(findSourceBudget)
 	var inFlight sync.WaitGroup
 	var wg sync.WaitGroup
 	for range n {
 		wg.Go(func() {
-			for path := range jobs {
-				held := budget.acquire(findSourceSize(root, path))
-				bag.add(findHitsInFile(ctx, root, repo, ignoreCase, path, plain[path], query), limit)
+			for job := range jobs {
+				info := findStat(root, job.path)
+				held := budget.acquire(findSourceSize(info))
+				hits, skipped := findHitsInFile(ctx, root, repo, ignoreCase, job.path, plain[job.path], query, info, job.filter)
+				bag.add(hits, limit)
+				if skipped {
+					bag.deferPath(job.path)
+				}
 				budget.release(held)
 				inFlight.Done()
 			}
 		})
 	}
+	filter := newFindPrefilter(query)
 	prefer, rest := partitionFindPaths(files, query)
-	sendFindPaths(ctx, root, repo, ignoreCase, prefer, jobs, &inFlight, &bag, limit)
+	sendFindPaths(ctx, root, repo, ignoreCase, prefer, filter, jobs, &inFlight, &bag, limit)
 	inFlight.Wait()
-	sendFindPaths(ctx, root, repo, ignoreCase, rest, jobs, &inFlight, &bag, limit)
+	sendFindPaths(ctx, root, repo, ignoreCase, rest, filter, jobs, &inFlight, &bag, limit)
+	inFlight.Wait()
+	// A skipped file can only add subsequence hits, which sort after every
+	// other rank: they matter only while the limit is not yet filled by better.
+	if deferred := bag.deferredPaths(); len(deferred) > 0 && !bag.betterFilled(limit) {
+		sendFindPaths(ctx, root, repo, ignoreCase, deferred, nil, jobs, &inFlight, &bag, limit)
+	}
 	close(jobs)
 	wg.Wait()
 	return bag.hits
 }
 
-func sendFindPaths(ctx context.Context, root string, repo *gitx.Repo, ignoreCase bool, paths []string, jobs chan<- string, inFlight *sync.WaitGroup, bag *findHitBag, limit int) {
+func sendFindPaths(ctx context.Context, root string, repo *gitx.Repo, ignoreCase bool, paths []string, filter *findPrefilter, jobs chan<- findJob, inFlight *sync.WaitGroup, bag *findHitBag, limit int) {
 	for _, path := range paths {
 		if bag.exactFilled(limit) {
 			return
@@ -441,7 +564,7 @@ func sendFindPaths(ctx context.Context, root string, repo *gitx.Repo, ignoreCase
 		case <-ctx.Done():
 			inFlight.Done()
 			return
-		case jobs <- path:
+		case jobs <- findJob{path: path, filter: filter}:
 		}
 	}
 }
@@ -499,14 +622,29 @@ func findHasGrammar(ctx context.Context, root string, repo *gitx.Repo, path stri
 
 // loadBody re-reads the hit's file and keeps only its declaration's bytes.
 func (h *findHit) loadBody(ctx context.Context) {
-	if src, ok := readFindSource(ctx, h.root, h.repo, h.file, h.plain); ok && h.bodyEnd <= uint(len(src)) {
+	if src, ok := readFindSource(ctx, h.root, h.repo, h.file, h.plain, nil); ok && h.bodyEnd <= uint(len(src)) {
 		h.body = bytes.Clone(src[h.bodyStart:h.bodyEnd])
 	}
 }
 
 // readFindSource reads path unless an anchor could not address it. plain
-// says the listing tagged path as an ordinary index entry.
-func readFindSource(ctx context.Context, root string, repo *gitx.Repo, path string, plain bool) ([]byte, bool) {
+// says the listing tagged path as an ordinary index entry. info is the
+// caller's Lstat of the worktree entry, or nil to take one here.
+//
+// A plain regular file is read once and its binary check made on those bytes:
+// for such an entry ClassifyAt asks only that, so the separate open it would
+// make is redundant.
+func readFindSource(ctx context.Context, root string, repo *gitx.Repo, path string, plain bool, info os.FileInfo) ([]byte, bool) {
+	if plain {
+		if info == nil {
+			info = findStat(root, path)
+		}
+		if info != nil && info.Mode().IsRegular() {
+			if src, err := util.ReadFileInRoot(root, path); err == nil {
+				return src, !util.LooksBinary(src)
+			}
+		}
+	}
 	if findPathRefused(ctx, root, repo, path, plain) {
 		return nil, false
 	}
@@ -529,14 +667,22 @@ func findPathRefused(ctx context.Context, root string, repo *gitx.Repo, path str
 	return err != nil || kind.Refusal(path) != nil
 }
 
-func findHitsInFile(ctx context.Context, root string, repo *gitx.Repo, ignoreCase bool, path string, plain bool, query string) []findHit {
-	src, ok := readFindSource(ctx, root, repo, path, plain)
+// findHitsInFile parses path for declarations that rank against query. With a
+// filter, a file whose bytes cannot hold the query is not parsed and skipped
+// is true, so the caller can parse it later if subsequence hits could matter.
+func findHitsInFile(ctx context.Context, root string, repo *gitx.Repo, ignoreCase bool, path string, plain bool, query string, info os.FileInfo, filter *findPrefilter) (hits []findHit, skipped bool) {
+	src, ok := readFindSource(ctx, root, repo, path, plain, info)
 	if !ok {
-		return nil
+		return nil, false
 	}
 	lang, ok := resolve.ForPathFolding(path, src, ignoreCase)
 	if !ok {
-		return nil
+		return nil, false
+	}
+	// Slug languages name a heading by a rewritten form of its text, so the
+	// query need not appear in the bytes.
+	if filter != nil && !lang.AllowsRawHeadingFallback() && !filter.mayContain(src) {
+		return nil, true
 	}
 	dotted := strings.Contains(query, ".")
 	type ranked struct {
@@ -555,10 +701,10 @@ func findHitsInFile(ctx context.Context, root string, repo *gitx.Repo, ignoreCas
 		return true
 	})
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	if len(decls) == 0 {
-		return nil
+		return nil, false
 	}
 	out := make([]findHit, 0, len(decls))
 	index := newLineIndex(src)
@@ -579,7 +725,7 @@ func findHitsInFile(ctx context.Context, root string, repo *gitx.Repo, ignoreCas
 			rank:      rank,
 		})
 	}
-	return out
+	return out, false
 }
 
 func rankFindDecl(decl resolve.Declared, query string, dotted bool) (findRank, string) {

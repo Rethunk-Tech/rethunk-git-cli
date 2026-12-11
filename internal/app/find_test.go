@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -223,6 +224,49 @@ func findRankRepo(t *testing.T) string {
 	gittest.Git(t.Context(), t, dir, "add", "rank.go")
 	gittest.Commit(t.Context(), t, dir, "chore: rank")
 	return dir
+}
+
+// TestFindPrefilterNeverDropsAHit pins that skipping files whose bytes cannot
+// hold the query yields the same top hits as parsing every file, across every
+// rank, a case-folding non-ASCII name, a slug language and a dotted query.
+func TestFindPrefilterNeverDropsAHit(t *testing.T) {
+	t.Parallel()
+	dir, _ := gittest.New(t.Context(), t)
+	gittest.Write(t, dir, "a.go", "package demo\n\nfunc abc() {}\n\nfunc xAbCx() {}\n\nfunc (T) Method() {}\n\ntype T struct{}\n")
+	gittest.Write(t, dir, "b.go", "package demo\n\nfunc parseShell() {}\n\nfunc Key() {}\n\nfunc ABC() {}\n")
+	gittest.Write(t, dir, "c.py", "def prefix_abc():\n    pass\n\ndef unrelated():\n    pass\n")
+	gittest.Write(t, dir, "d.md", "# Getting Started\n\ntext\n")
+	gittest.Git(t.Context(), t, dir, "add", ".")
+	gittest.Commit(t.Context(), t, dir, "chore: prefilter")
+
+	root, _, repo, code := openRepo(t.Context(), dir, io.Discard)
+	qt.Assert(t, qt.Equals(code, exitcode.Success))
+	files, plain, err := listFindFiles(t.Context(), repo, nil)
+	qt.Assert(t, qt.IsNil(err))
+
+	type key struct {
+		file, name string
+		rank       findRank
+	}
+	keys := func(hits []findHit) []key {
+		out := make([]key, len(hits))
+		for i, h := range hits {
+			out[i] = key{h.file, h.name, h.rank}
+		}
+		return out
+	}
+	for _, query := range []string{"abc", "ABC", "key", "Abc", "prsShl", "gettingstarted", "Getting", "T.Method", "zzz"} {
+		var all []findHit
+		for _, f := range files {
+			hits, _ := findHitsInFile(t.Context(), root, repo, false, f, plain[f], query, nil, nil)
+			all = append(all, hits...)
+		}
+		for _, limit := range []int{-1, 1, 3, 20} {
+			want := keys(trimFindHits(slices.Clone(all), limit))
+			got := keys(trimFindHits(collectFindHits(t.Context(), root, repo, false, files, plain, query, limit), limit))
+			qt.Assert(t, qt.IsTrue(slices.Equal(got, want)), qt.Commentf("query %q limit %d", query, limit))
+		}
+	}
 }
 
 var findHeaderRe = regexp.MustCompile(`^[^:]+:\d+-\d+ \S+ (\S+)$`)
