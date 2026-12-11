@@ -63,7 +63,7 @@ func (fp *filePlan) classify(anchor string) (op editOp, unchanged bool, err erro
 			f   *resolve.File
 			res *resolve.Resolution
 		}{{fp.workFile, workRes}, {fp.headFile, headRes}} {
-			if names := sharedExtentNames(side.f, side.res); len(names) > 0 {
+			if names := fp.sharedExtentNames(side.f, side.res); len(names) > 0 {
 				return editOp{}, false, &resolve.ResolveError{
 					Code:   exitcode.AnchorAmbiguous,
 					Anchor: anchor,
@@ -169,14 +169,25 @@ func (fp *filePlan) classify(anchor string) (op editOp, unchanged bool, err erro
 
 // sharedExtentNames lists the other declarations whose extent is res's own: a
 // Go `var p, q = 1, 2` is one spec, so naming q would commit p's change too.
-func sharedExtentNames(f *resolve.File, res *resolve.Resolution) []string {
+func (fp *filePlan) sharedExtentNames(f *resolve.File, res *resolve.Resolution) []string {
 	if f == nil || res == nil {
 		return nil
 	}
+	byExtent, ok := fp.declsByExtent[f]
+	if !ok {
+		byExtent = map[resolve.Extent][]string{}
+		for _, d := range f.DeclExtents() {
+			byExtent[d.Extent] = append(byExtent[d.Extent], d.Anchor)
+		}
+		if fp.declsByExtent == nil {
+			fp.declsByExtent = map[*resolve.File]map[resolve.Extent][]string{}
+		}
+		fp.declsByExtent[f] = byExtent
+	}
 	var names []string
-	for _, d := range f.DeclExtents() {
-		if d.Extent == res.Extent && d.Anchor != res.Anchor {
-			names = append(names, d.Anchor)
+	for _, a := range byExtent[res.Extent] {
+		if a != res.Anchor {
+			names = append(names, a)
 		}
 	}
 	return names

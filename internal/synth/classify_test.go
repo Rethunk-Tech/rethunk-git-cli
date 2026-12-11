@@ -1,6 +1,8 @@
 package synth
 
 import (
+	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -10,6 +12,37 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gittest"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve"
 )
+
+// Planning lists a file's declarations once, not once per anchor: the cgo
+// calls an extra anchor costs stay far below one pass over the file. Not
+// parallel, since the counter is process-wide.
+func TestPlanStage_ExtraAnchorDoesNotRelistDeclarations(t *testing.T) {
+	const decls = 2000
+	var head, work strings.Builder
+	head.WriteString("package p\n\n")
+	work.WriteString("package p\n\n")
+	for i := range decls {
+		fmt.Fprintf(&head, "func F%d() int { return %d }\n\n", i, i)
+		fmt.Fprintf(&work, "func F%d() int { return %d }\n\n", i, i+1)
+	}
+	dir, repo := gittest.RepoWithFile(t.Context(), t, "big.go", head.String(), "chore: initial")
+	gittest.Write(t, dir, "big.go", work.String())
+
+	cgoCalls := func(anchors int) int64 {
+		targets := make([]Target, anchors)
+		for i := range targets {
+			targets[i] = AnchorTarget("big.go", fmt.Sprintf("F%d", i))
+		}
+		before := runtime.NumCgoCall()
+		_, err := PlanStage(t.Context(), repo, dir, targets)
+		qt.Assert(t, qt.IsNil(err))
+		return runtime.NumCgoCall() - before
+	}
+	perAnchor := (cgoCalls(41) - cgoCalls(1)) / 40
+	if perAnchor >= decls {
+		t.Errorf("an extra anchor cost %d cgo calls in a %d-declaration file; want well under one pass", perAnchor, decls)
+	}
+}
 
 // TestClassify_DefersCrossCheckToOneBatchPerFile guards the batching
 // contract: classify never dials a live language server itself -- it only

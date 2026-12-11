@@ -119,6 +119,10 @@ type filePlan struct {
 	// batched query per file instead of classify dialing once per anchor --
 	// N documentSymbol round trips for N anchors in one file.
 	pendingCrossCheck []*resolve.Resolution
+
+	// declsByExtent holds each side's declaration table keyed by extent, so
+	// sharedExtentNames lists a file's declarations once, not once per anchor.
+	declsByExtent map[*resolve.File]map[resolve.Extent][]string
 }
 
 // Plan is a resolved, not-yet-applied stage: every target has been
