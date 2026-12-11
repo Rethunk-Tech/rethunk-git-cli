@@ -31,6 +31,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/term"
@@ -47,6 +48,9 @@ type Repo struct {
 	fileModeOnce   sync.Once
 	fileMode       bool
 	fileModeErr    error
+	// headLive is set while an OnlyIndex seeded from a real HEAD commit is
+	// open: rgit commits are serialized, so CommittableBase need not probe.
+	headLive atomic.Bool
 }
 
 // New returns a Repo rooted at dir.
@@ -665,6 +669,9 @@ func (r *Repo) EmptyTree(ctx context.Context) (sha string, err error) {
 // `git read-tree HEAD` fails outright. Every tracked path then reads as an
 // addition, which is what the root commit will record.
 func (r *Repo) CommittableBase(ctx context.Context) (string, error) {
+	if r.headLive.Load() {
+		return "HEAD", nil
+	}
 	if _, ok, err := r.RevParseVerify(ctx, "HEAD"); err != nil {
 		return "", err
 	} else if ok {
@@ -1277,6 +1284,7 @@ type OnlyIndex struct {
 	// already staged in the real index. A whole-file target replaces the
 	// entry, as git commit --only does.
 	SymbolPaths map[string]bool
+	parent      *Repo
 	live        *os.File // flock held for the commit's life; the sweep skips a locked dir
 }
 
@@ -1292,25 +1300,34 @@ func (o *OnlyIndex) SetSymbolPaths(paths map[string]bool) {
 // an unborn branch. Callers hold LockCommits across it and the commit, so
 // HEAD cannot move under another rgit. Close removes the file.
 func (r *Repo) NewOnlyIndex(ctx context.Context) (*OnlyIndex, error) {
-	commit, _, err := r.RevParseVerify(ctx, "HEAD")
-	if err != nil {
-		return nil, err
+	// One rev-parse answers both lines; an unborn branch fails it and takes
+	// the two-step path.
+	commit, tree := "", ""
+	if out, err := r.checked(ctx, "rev-parse", "HEAD", "HEAD^{tree}"); err == nil {
+		if lines := strings.Fields(string(out)); len(lines) == 2 {
+			commit, tree = lines[0], lines[1]
+		}
 	}
-	var tree string
 	if commit == "" {
-		tree, err = r.EmptyTree(ctx)
-	} else {
-		tree, err = r.checkedLine(ctx, "rev-parse", "--verify", commit+"^{tree}")
-	}
-	if err != nil {
-		return nil, err
+		var err error
+		if commit, _, err = r.RevParseVerify(ctx, "HEAD"); err != nil {
+			return nil, err
+		}
+		if commit == "" {
+			tree, err = r.EmptyTree(ctx)
+		} else {
+			tree, err = r.checkedLine(ctx, "rev-parse", "--verify", commit+"^{tree}")
+		}
+		if err != nil {
+			return nil, err
+		}
 	}
 	sweepStaleOnlyDirs()
 	dir, err := os.MkdirTemp(os.TempDir(), "rgit-only-*")
 	if err != nil {
 		return nil, err
 	}
-	o := &OnlyIndex{Path: filepath.Join(dir, "index"), BaseCommit: commit, BaseTree: tree}
+	o := &OnlyIndex{Path: filepath.Join(dir, "index"), BaseCommit: commit, BaseTree: tree, parent: r}
 	if o.live, err = os.OpenFile(filepath.Clean(filepath.Join(dir, onlyLiveLock)), os.O_CREATE|os.O_RDWR, 0o600); err == nil {
 		err = lockFile(o.live)
 	}
@@ -1319,6 +1336,7 @@ func (r *Repo) NewOnlyIndex(ctx context.Context) (*OnlyIndex, error) {
 		return nil, err
 	}
 	o.Repo = r.WithIndexFile(o.Path)
+	r.headLive.Store(commit != "")
 	// A one-tree read-tree -m over a copy of the real index keeps its stat
 	// data wherever the entry matches the tree, as git's own --only does;
 	// without it git commit's refresh rehashes every tracked file. An index
@@ -1371,6 +1389,9 @@ func sweepStaleOnlyDirs() {
 
 // Close removes the private index.
 func (o *OnlyIndex) Close() {
+	if o.parent != nil {
+		o.parent.headLive.Store(false)
+	}
 	if o.live != nil {
 		_ = o.live.Close()
 	}

@@ -645,6 +645,28 @@ func TestCommit_DanglingSymlinkPositionalClassifies(t *testing.T) {
 	}
 }
 
+// TestRunCommit_ProbesHeadOnce pins that a commit's only --quiet rev-parse is
+// the race check: the private index reads HEAD and its tree in one call and
+// the plan reuses that answer. Before: 3 calls.
+func TestRunCommit_ProbesHeadOnce(t *testing.T) {
+	dir, _ := gittest.RepoWithFile(t.Context(), t, "a.txt", "a\n", "chore: init")
+	gittest.Write(t, dir, "a.txt", "a\nb\n")
+	bin, countFile := gittest.CountingGit(t, "--quiet")
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	_, stderr, code := runApp(t, "-C", dir, "commit", "-q", "-m", "feat: b", "a.txt")
+	if code != exitcode.Success {
+		t.Fatalf("code = %v stderr = %q", code, stderr)
+	}
+	info, err := os.Stat(countFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Size() != 1 {
+		t.Errorf("rev-parse --quiet ran %d times; want 1", info.Size())
+	}
+}
+
 // TestEmitLeftPorcelainReadsNoRepoState pins that -q and --porcelain, which print no "left:" line,
 // spend no git process on the remaining-state read.
 func TestEmitLeftPorcelainReadsNoRepoState(t *testing.T) {
