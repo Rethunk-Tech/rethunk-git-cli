@@ -103,6 +103,10 @@ treats a symlink as no symbols without following it. Name the path.
 | Gitignored | Exit 7 unless already in the index or `HEAD` |
 | Unmerged | Exit 10; name the path |
 | Skip-worktree / assume-unchanged | Exit 10; bits unchanged |
+| Path or anchor below a submodule | Exit 10 in `commit`; run `rgit -C SUB commit` |
+
+A submodule whose recorded commit is unchanged has nothing to stage, however
+dirty its own worktree: `commit SUB` warns `commit inside SUB` and exits 11.
 
 `FILE:SYMBOL` on JSON, JSONC, JSON5, YAML, or TOML resolves for read-only
 commands; `commit` refuses (exit 12). Name the path.

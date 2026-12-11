@@ -318,6 +318,9 @@ func (p *Plan) planPathspec(ctx context.Context, repo *gitx.Repo, root string, t
 	// gitignored path. The refusal in docs/ANCHORS.md is about a
 	// caller naming one concrete path, so it only applies there.
 	if !strings.HasPrefix(t.Pathspec, ":") {
+		if err := checkBelowSubmodule(ctx, repo, root, t.Pathspec); err != nil {
+			return err
+		}
 		if err := checkGitignoreRefusal(ctx, repo, t.Pathspec, reads); err != nil {
 			return err
 		}
@@ -372,6 +375,12 @@ func (p *Plan) planPathspec(ctx context.Context, repo *gitx.Repo, root string, t
 				p.trackedSpecs = p.trackedSpecs[:len(p.trackedSpecs)-1]
 			}
 			p.Results = append(p.Results, TargetResult{Target: t, Outcome: Unchanged, Path: t.Pathspec})
+			if _, gerr := os.Lstat(filepath.Join(root, t.Pathspec, ".git")); gerr == nil {
+				if dirty, _ := repo.DiffNumstat(ctx, "--", gitSpec); len(dirty) > 0 {
+					p.CountingWarnings = append(p.CountingWarnings,
+						fmt.Sprintf("%s: submodule has uncommitted changes; commit inside %s", t.Pathspec, t.Pathspec))
+				}
+			}
 			return nil
 		}
 		tracked, err := repo.LsFilesTracked(ctx, "--", gitSpec)
@@ -671,6 +680,9 @@ func (fp *filePlan) resolvesByPosition(anchor string) bool {
 // index's stage-0 entry. reads answers what the plan already read for every
 // file at once; nil asks git per path.
 func openFilePlanFrom(ctx context.Context, repo *gitx.Repo, root, path, base string, reads *planReads) (*filePlan, error) {
+	if err := checkBelowSubmodule(ctx, repo, root, path); err != nil {
+		return nil, err
+	}
 	if err := checkGitignoreRefusal(ctx, repo, path, reads); err != nil {
 		return nil, err
 	}
@@ -1498,7 +1510,9 @@ func pathspecFileCounts(ctx context.Context, repo *gitx.Repo, root, pathspec str
 	if err == nil {
 		// --no-renames: a rename inside the pathspec is listed as the
 		// deletion and the addition it stages, not one row naming the new path.
-		entries, err = repo.DiffNumstat(ctx, "--no-renames", base, "--", pathspec)
+		// --ignore-submodules=dirty: git add stages a submodule's commit, never
+		// the uncommitted edits inside it.
+		entries, err = repo.DiffNumstat(ctx, "--no-renames", "--ignore-submodules=dirty", base, "--", pathspec)
 	}
 	if err != nil {
 		warnings = append(warnings, fmt.Sprintf("%s: tracked line counts unavailable: %v", pathspec, err))

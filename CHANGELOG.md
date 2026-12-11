@@ -44,6 +44,7 @@ Notable changes to `rgit`. The format follows
 ### Fixed
 
 - `rgit commit` no longer panics when a file's last symbol is deleted beside a change to a symbol whose extent ends in the blank lines before it.
+- `rgit commit SUB` on a submodule with uncommitted changes inside warns `commit inside SUB` and exits 11 instead of previewing `+0/-0`; a path or anchor below a submodule exits 10 naming `rgit -C SUB commit` instead of 128 with git's text.
 - `rgit find` walks every grammar file, so a name past the 4096th file is found instead of reported missing, and it finds staged but uncommitted shebang scripts.
 - `rgit log FILE:SYMBOL` on an anchor missing from `HEAD` says whether the worktree has it or points at `--source REV`, instead of a bare "unresolved".
 - `rgit log REV` and `rgit log A..B` list that revision's history instead of nothing, and a positional that is no path, revision or deleted file exits 129 instead of an empty success.
