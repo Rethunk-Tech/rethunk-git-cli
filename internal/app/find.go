@@ -46,12 +46,9 @@ Full reference: docs/USAGE.md
 `
 
 const (
-	findDefaultBodies = 3
-	findDefaultLimit  = 20
-	// findParseCap bounds how many grammar files are parsed in one walk.
-	// shortcut: 4096 files, raise if a real repo needs a deeper fuzzy walk.
-	findParseCap               = 4096
-	findNoMatch  exitcode.Code = 1
+	findDefaultBodies               = 3
+	findDefaultLimit                = 20
+	findNoMatch       exitcode.Code = 1
 )
 
 type findOpts struct {
@@ -366,18 +363,18 @@ func collectFindHits(ctx context.Context, root string, repo *gitx.Repo, ignoreCa
 		})
 	}
 	prefer, rest := partitionFindPaths(files, query)
-	parsed := sendFindPaths(ctx, root, repo, ignoreCase, prefer, jobs, &inFlight, &bag, limit, 0)
+	sendFindPaths(ctx, root, repo, ignoreCase, prefer, jobs, &inFlight, &bag, limit)
 	inFlight.Wait()
-	sendFindPaths(ctx, root, repo, ignoreCase, rest, jobs, &inFlight, &bag, limit, parsed)
+	sendFindPaths(ctx, root, repo, ignoreCase, rest, jobs, &inFlight, &bag, limit)
 	close(jobs)
 	wg.Wait()
 	return bag.hits
 }
 
-func sendFindPaths(ctx context.Context, root string, repo *gitx.Repo, ignoreCase bool, paths []string, jobs chan<- string, inFlight *sync.WaitGroup, bag *findHitBag, limit, parsed int) int {
+func sendFindPaths(ctx context.Context, root string, repo *gitx.Repo, ignoreCase bool, paths []string, jobs chan<- string, inFlight *sync.WaitGroup, bag *findHitBag, limit int) {
 	for _, path := range paths {
-		if parsed >= findParseCap || bag.exactFilled(limit) {
-			return parsed
+		if bag.exactFilled(limit) {
+			return
 		}
 		if !findHasGrammar(ctx, root, repo, path, ignoreCase) {
 			continue
@@ -386,12 +383,10 @@ func sendFindPaths(ctx context.Context, root string, repo *gitx.Repo, ignoreCase
 		select {
 		case <-ctx.Done():
 			inFlight.Done()
-			return parsed
+			return
 		case jobs <- path:
-			parsed++
 		}
 	}
-	return parsed
 }
 
 // partitionFindPaths puts files whose basename or stem ranks against query

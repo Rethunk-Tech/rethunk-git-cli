@@ -399,9 +399,8 @@ matches `parseShell`). A query with a dot also matches `Receiver.Method` /
 `--bodies N` (default 3) prints each hit's own bytes — the same extent
 `show` would — for the top N hits; remaining hits print the header only.
 `--limit N` (default 20) caps the listing and stops parsing once that many
-exact-name hits exist; a remaining fuzzy walk still reads other files, up
-to 4096 grammar files. `--names` prints header lines
-only. `--json`: [`CODES.md`](CODES.md#rgit-find---json).
+exact-name hits exist; until then every tracked grammar file is read.
+`--names` prints header lines only. `--json`: [`CODES.md`](CODES.md#rgit-find---json).
 
 Header line: `path:start-end kind name`. Exit 0 with hits, 1 with none
 (stderr names the dirs searched and the file count). No query: 129.

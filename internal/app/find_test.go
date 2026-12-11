@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -331,6 +332,22 @@ func TestRunFindShebangScripts(t *testing.T) {
 	qt.Assert(t, qt.Equals(code, exitcode.Success))
 	qt.Assert(t, qt.Equals(stderr, ""))
 	qt.Assert(t, qt.DeepEquals(findHeaderNames(t, stdout), []string{"hello"}))
+}
+
+// TestRunFindWalksEveryGrammarFile pins that no file count ends the walk: a
+// name declared only in the last of several thousand grammar files is found.
+func TestRunFindWalksEveryGrammarFile(t *testing.T) {
+	t.Parallel()
+	dir, _ := gittest.New(t.Context(), t)
+	for i := range 4200 {
+		writeAppFile(t, dir, filepath.Join("data", fmt.Sprintf("f%04d.yaml", i)), "other: 1\n")
+	}
+	writeAppFile(t, dir, "zzz.go", "package demo\n\nfunc PastEveryOtherFile() {}\n")
+	gittest.Commit(t.Context(), t, dir, "chore: many files")
+
+	stdout, stderr, code := runApp(t, "-C", dir, "find", "--names", "PastEveryOtherFile")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr = %q", stderr))
+	qt.Assert(t, qt.StringContains(stdout, "zzz.go:"))
 }
 
 // TestRunFindListsTheIndexOnce pins that find classifies ordinary tracked
