@@ -337,7 +337,18 @@ func buildFileReport(ctx context.Context, repo *gitx.Repo, root string, scope Sc
 	if len(rows) == 0 {
 		return nil, warnings, nil
 	}
-	return &FileReport{Path: newPath, Rows: rows, lang: lang.Name(), structured: resolve.IsStructuredData(lang)}, warnings, nil
+	return &FileReport{Path: newPath, Rows: collapseStructured(lang, rows, symFiltered), lang: lang.Name(), structured: resolve.IsStructuredData(lang)}, warnings, nil
+}
+
+// collapseStructured folds a JSON/YAML/TOML file's per-key rows to the one
+// path-only row rendering would reduce them to anyway (rowsForRender), so a
+// report never holds a row per key of a multi-megabyte data file. --sym keeps
+// the rows: applyFilters matches them by key.
+func collapseStructured(lang resolve.Language, rows []Row, symFiltered bool) []Row {
+	if symFiltered || !resolve.IsStructuredData(lang) || len(rows) == 0 || (len(rows) == 1 && rows[0].Symbol == "") {
+		return rows
+	}
+	return []Row{pathOnlyRow(rows)}
 }
 
 // buildUntrackedReport attributes a file git does not track at all by
@@ -422,7 +433,7 @@ func buildUntrackedReport(ctx context.Context, repo *gitx.Repo, root, path strin
 		// collapsed row rather than an empty Rows slice.
 		return &FileReport{Path: path, Rows: []Row{{Status: StatusUntracked, Added: strconv.Itoa(countLines(content)), Deleted: "0"}}}, warnings, nil
 	}
-	return &FileReport{Path: path, Rows: rows, lang: lang.Name(), structured: resolve.IsStructuredData(lang)}, warnings, nil
+	return &FileReport{Path: path, Rows: collapseStructured(lang, rows, symFiltered), lang: lang.Name(), structured: resolve.IsStructuredData(lang)}, warnings, nil
 }
 
 // formatModeNote renders "644->755"-shaped mode notes from git's full

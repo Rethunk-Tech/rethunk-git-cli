@@ -19,6 +19,23 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve"
 )
 
+func TestCollapseStructured(t *testing.T) {
+	t.Parallel()
+	rows := []Row{{Symbol: "a", Status: StatusMod, Added: "1", Deleted: "0"}, {Symbol: "b", Status: StatusMod, Added: "2", Deleted: "1"}}
+	js, _ := resolve.ForPathFolding("x.json", nil, false)
+	goLang, _ := resolve.ForPathFolding("x.go", nil, false)
+	got := collapseStructured(js, rows, false)
+	if len(got) != 1 || got[0].Symbol != "" || got[0].Added != "3" || got[0].Deleted != "1" {
+		t.Fatalf("json rows = %+v, want one path-only row 3/1", got)
+	}
+	if got := collapseStructured(js, rows, true); len(got) != 2 {
+		t.Fatalf("--sym must keep per-key rows, got %+v", got)
+	}
+	if got := collapseStructured(goLang, rows, false); len(got) != 2 {
+		t.Fatalf("code rows must stay, got %+v", got)
+	}
+}
+
 func TestParallelFileReportsCancellationStopsRemaining(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
