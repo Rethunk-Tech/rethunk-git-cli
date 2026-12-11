@@ -159,10 +159,12 @@ func runContext(ctx context.Context, dir string, args []string, stdout, stderr i
 		return exitcode.GitFailure
 	}
 
-	branchRecord, detachedRecord, code := contextBranchRecords(ctx, repo, stderr)
-	if code != exitcode.Success {
-		return code
+	status, err := repo.Status(ctx)
+	if err != nil {
+		fmt.Fprintf(stderr, "rgit: %v\n", err)
+		return exitcode.GitFailure
 	}
+	branchRecord, detachedRecord := contextBranchRecords(status)
 
 	sequencerOp, hasStash, err := repo.OpAndStash(ctx)
 	if err != nil {
@@ -186,14 +188,10 @@ func runContext(ctx context.Context, dir string, args []string, stdout, stderr i
 		return exitcode.GitFailure
 	}
 
-	// Which side each changed file is on is two cheap name-only queries, not
-	// a second attribution pass: the F rows stay the combined diff, and the
-	// T records below say where each file's change sits.
-	staged, unstaged, err := repo.ChangedPaths(ctx)
-	if err != nil {
-		fmt.Fprintf(stderr, "rgit: %v\n", err)
-		return exitcode.GitFailure
-	}
+	// Which side each changed file is on comes from the same status call as
+	// the branch: the F rows stay the combined diff, and the T records below
+	// say where each file's change sits.
+	staged, unstaged := status.Staged, status.Unstaged
 
 	// Same diagnostics rgit diff itself prints for the identical report,
 	// on stderr rather than folded into the record stream.
@@ -304,36 +302,14 @@ func assembleContextRecords(report *diffpkg.Report, commits []gitx.CommitSummary
 // best-effort: an unborn branch has no commit to identify, while detached
 // HEAD is represented by its full object id rather than the literal branch
 // name "HEAD".
-func contextBranchRecords(ctx context.Context, repo *gitx.Repo, stderr io.Writer) (branchRecord, detachedRecord string, code exitcode.Code) {
-	branch, berr := repo.CurrentBranch(ctx)
-	if berr != nil || branch == "" {
-		return "", "", exitcode.Success
+func contextBranchRecords(st *gitx.Status) (branchRecord, detachedRecord string) {
+	if st.Head == "" || st.OID == "(initial)" {
+		return "", ""
 	}
-	if branch == "HEAD" {
-		sha, ok, rerr := repo.RevParseVerify(ctx, "HEAD")
-		if rerr != nil {
-			fmt.Fprintf(stderr, "rgit: %v\n", rerr)
-			return "", "", exitcode.GitFailure
-		}
-		if ok {
-			detachedRecord = fmt.Sprintf("H\t%s\n", sha)
-		}
-		return "", detachedRecord, exitcode.Success
+	if st.Head == "(detached)" {
+		return "", fmt.Sprintf("H\t%s\n", st.OID)
 	}
-	upstream, hasUpstream, err := repo.Upstream(ctx)
-	if err != nil {
-		fmt.Fprintf(stderr, "rgit: %v\n", err)
-		return "", "", exitcode.GitFailure
-	}
-	ahead, behind := 0, 0
-	if hasUpstream {
-		ahead, behind, err = repo.AheadBehind(ctx)
-		if err != nil {
-			fmt.Fprintf(stderr, "rgit: %v\n", err)
-			return "", "", exitcode.GitFailure
-		}
-	}
-	return fmt.Sprintf("B\t%s\t%s\t%d\t%d\n", branch, upstream, ahead, behind), "", exitcode.Success
+	return fmt.Sprintf("B\t%s\t%s\t%d\t%d\n", st.Head, st.Upstream, st.Ahead, st.Behind), ""
 }
 
 // contextReport is the machine-readable form of the text stream: one object,

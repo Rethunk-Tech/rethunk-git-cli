@@ -128,10 +128,10 @@ func TestUnmergedPaths(t *testing.T) {
 	}
 }
 
-// TestChangedPaths pins the two lists apart: a staged edit and an unstaged
+// TestStatusPaths pins the two lists apart: a staged edit and an unstaged
 // edit of different files must not be reported as each other, and an
 // untracked file belongs to neither.
-func TestChangedPaths(t *testing.T) {
+func TestStatusPaths(t *testing.T) {
 	t.Parallel()
 	dir, repo := gittest.New(t.Context(), t)
 	ctx := t.Context()
@@ -145,10 +145,11 @@ func TestChangedPaths(t *testing.T) {
 	gittest.Write(t, dir, "unstaged.txt", "two\n")
 	gittest.Write(t, dir, "untracked.txt", "new\n")
 
-	staged, unstaged, err := repo.ChangedPaths(ctx)
+	st, err := repo.Status(ctx)
 	if err != nil {
-		t.Fatalf("ChangedPaths: %v", err)
+		t.Fatalf("Status: %v", err)
 	}
+	staged, unstaged := st.Staged, st.Unstaged
 	if got, want := strings.Join(staged, ","), "staged.txt"; got != want {
 		t.Errorf("staged = %q; want %q", got, want)
 	}
@@ -159,12 +160,13 @@ func TestChangedPaths(t *testing.T) {
 	// A clean repository answers both lists empty, not an error and not a
 	// list holding one empty string.
 	gittest.Commit(ctx, t, dir, "chore: commit everything")
-	staged, unstaged, err = repo.ChangedPaths(ctx)
+	st, err = repo.Status(ctx)
 	if err != nil {
-		t.Fatalf("ChangedPaths(clean): %v", err)
+		t.Fatalf("Status(clean): %v", err)
 	}
+	staged, unstaged = st.Staged, st.Unstaged
 	if len(staged) != 0 || len(unstaged) != 0 {
-		t.Errorf("ChangedPaths(clean) = (%v, %v); want both empty", staged, unstaged)
+		t.Errorf("Status(clean) = (%v, %v); want both empty", staged, unstaged)
 	}
 }
 

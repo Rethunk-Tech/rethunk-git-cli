@@ -152,6 +152,30 @@ func TestRun_ContextJSONMatchesTextStream(t *testing.T) {
 	qt.Assert(t, qt.Equals(jsonF, textF))
 }
 
+// TestRun_ContextReadsBranchAndPathsFromOneStatus pins that branch, upstream
+// and the staged/unstaged split come from one git status, with no name-only
+// diff pair. Before: 2 name-only diffs, 1 rev-list, 2 abbrev-ref rev-parses.
+func TestRun_ContextReadsBranchAndPathsFromOneStatus(t *testing.T) {
+	dir := tempRepo(t)
+	writeAppFile(t, dir, "a.go", "package a\n\nfunc A() int { return 9 }\n")
+	bin, statusCount := gittest.CountingGit(t, "status")
+	t.Setenv("PATH", bin)
+
+	stdout, stderr, code := runApp(t, "-C", dir, "context")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr = %q", stderr))
+	qt.Assert(t, qt.StringContains(stdout, "B\tmain\t\t0\t0\n"))
+	info, err := os.Stat(statusCount)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.Equals(info.Size(), int64(1)))
+
+	bin, nameOnly := gittest.CountingGit(t, "--name-only")
+	t.Setenv("PATH", bin)
+	_, _, code = runApp(t, "-C", dir, "context")
+	qt.Assert(t, qt.Equals(code, exitcode.Success))
+	_, err = os.Stat(nameOnly)
+	qt.Assert(t, qt.IsTrue(os.IsNotExist(err)))
+}
+
 // TestRun_ContextTextCommitHashIs12Chars pins that text C rows carry the
 // 12-character abbreviation while --json still names the full object id.
 func TestRun_ContextTextCommitHashIs12Chars(t *testing.T) {
@@ -335,18 +359,16 @@ func TestRun_ContextBranchRecordSortsFirstAndReportsNoUpstream(t *testing.T) {
 	qt.Assert(t, qt.StringContains(lines[0], "B\t"+branch+"\t"))
 }
 
-// TestRun_ContextFailsWhenRevListCannotCountUpstream pins that a configured
-// upstream whose rev-list walk fails is exit 128, not a silent B record of
-// 0/0. A PATH git that refuses rev-list after push -u keeps @{u} resolvable
-// and HEAD...@{u} uncountable.
-func TestRun_ContextFailsWhenRevListCannotCountUpstream(t *testing.T) {
+// TestRun_ContextFailsWhenStatusFails pins that a failing git status is exit
+// 128, not a silent B record of 0/0.
+func TestRun_ContextFailsWhenStatusFails(t *testing.T) {
 	dir := tempRepo(t)
 	remote := t.TempDir()
 	gitOut(t, remote, "init", "-q", "--bare")
 	gitOut(t, dir, "remote", "add", "origin", remote)
 	gitOut(t, dir, "push", "-q", "-u", "origin", "main")
 
-	shimDir := gittest.GitShim(t, "case \" $* \" in *\" rev-list \"*) echo 'shim: rev-list refused' >&2; exit 128;; esac")
+	shimDir := gittest.GitShim(t, "case \" $* \" in *\" status \"*) echo 'shim: status refused' >&2; exit 128;; esac")
 	t.Setenv("PATH", shimDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	_, stderr, code := runApp(t, "-C", dir, "context")
