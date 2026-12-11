@@ -607,7 +607,7 @@ func indexRegions(regions []region) map[string]resolve.Extent {
 // file's true total" true by construction. It clamps at zero: isolated
 // per-symbol diffs and git's whole-file diff can align ambiguous content
 // (duplicate lines, say) differently.
-func attributeSymbolsOpen(lang resolve.Language, oldSrc, newSrc []byte, oldFile, newFile declResolver, totalAdded, totalDeleted int, ignoreSpace string, wantNotices bool) ([]Row, []string, error) {
+func attributeSymbolsOpen(lang resolve.Language, oldSrc, newSrc []byte, oldFile, newFile declResolver, totalAdded, totalDeleted int, ignoreSpace string, wantNotices bool) ([]Row, []string) {
 	oldRegions := resolveRegions(lang, oldSrc, oldFile)
 	newRegions := resolveRegions(lang, newSrc, newFile)
 	oldByName := indexRegions(oldRegions)
@@ -677,10 +677,7 @@ func attributeSymbolsOpen(lang resolve.Language, oldSrc, newSrc []byte, oldFile,
 			added += insertedSeparator(name, newSrc, newExt)
 			accAdded += added
 			rows = append(rows, Row{Symbol: name, Status: StatusMod, Added: strconv.Itoa(added), Deleted: "0", pos: newExt.Start})
-			if !wantNotices {
-				return
-			}
-			if container, isNew := newlyEscalatedContainer(lang, oldByName, newFile, name); isNew {
+			if container, isNew := newlyEscalatedContainer(lang, oldByName, newFile, name, wantNotices); isNew {
 				notices = append(notices, fmt.Sprintf("%s: %s is new; rgit commit would stage the whole container, not just %s", name, container, name))
 			}
 		}
@@ -712,7 +709,7 @@ func attributeSymbolsOpen(lang resolve.Language, oldSrc, newSrc []byte, oldFile,
 		rows = append(rows, Row{Status: StatusUnanchorable, Added: strconv.Itoa(unAdded), Deleted: strconv.Itoa(unDeleted)})
 	}
 
-	return rows, notices, nil
+	return rows, notices
 }
 
 // newlyEscalatedContainer reports whether name's enclosing container, if
@@ -729,8 +726,8 @@ func attributeSymbolsOpen(lang resolve.Language, oldSrc, newSrc []byte, oldFile,
 // receiver method's Container names a sibling type, not an enclosing one
 // (tested by extent containment, not by the mere presence of a container
 // name).
-func newlyEscalatedContainer(lang resolve.Language, oldByName map[string]resolve.Extent, newFile declResolver, name string) (container string, isNew bool) {
-	if lang.FlatContainer() {
+func newlyEscalatedContainer(lang resolve.Language, oldByName map[string]resolve.Extent, newFile declResolver, name string, wanted bool) (container string, isNew bool) {
+	if !wanted || lang.FlatContainer() {
 		return "", false
 	}
 	member, err := newFile.Resolve(name)

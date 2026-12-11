@@ -209,8 +209,8 @@ func attributeSymbols(lang resolve.Language, oldSrc, newSrc []byte, totalAdded, 
 		return nil, err
 	}
 	defer newFile.Close()
-	rows, _, err := attributeSymbolsOpen(lang, oldSrc, newSrc, oldFile, newFile, totalAdded, totalDeleted, "", true)
-	return rows, err
+	rows, _ := attributeSymbolsOpen(lang, oldSrc, newSrc, oldFile, newFile, totalAdded, totalDeleted, "", true)
+	return rows, nil
 }
 
 // A pseudo-region (@header) carries no separator line: `commit --dry-run n.go:@header`
