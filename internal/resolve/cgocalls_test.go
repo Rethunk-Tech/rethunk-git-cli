@@ -38,6 +38,25 @@ func goFuncs(funcs, stmts int) []byte {
 }
 
 // parseAndDeclare is what any reader of src pays before it asks for an extent.
+func parseAndDeclare(t *testing.T, lang Language, src []byte) int64 {
+	t.Helper()
+	var calls int64
+	// The second run is the measurement: the first also grows a fresh parser.
+	for range 2 {
+		calls = cgoCalls(func() {
+			tree, err := parseSource(lang, src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tree.Close()
+			if got := len(lang.Declarations(src, tree.RootNode())); got != cgoFuncs {
+				t.Fatalf("got %d declarations, want %d", got, cgoFuncs)
+			}
+		})
+	}
+	return calls
+}
+
 func TestResolve_PseudoAnchorsReuseSiblingIndex(t *testing.T) {
 	lang, src := goLang(t), goFuncs(cgoFuncs, cgoStmts)
 	f, err := Open(lang, src)
@@ -55,5 +74,21 @@ func TestResolve_PseudoAnchorsReuseSiblingIndex(t *testing.T) {
 	t.Logf("%d cgo calls", calls)
 	if limit := int64(cgoFuncs * cgoStmts); calls > limit {
 		t.Fatalf("@header and @toplevel made %d cgo calls on an open file, want at most %d: they are walking the tree again", calls, limit)
+	}
+}
+
+func TestDeclExtentsWhere_RejectAllStopsAtDeclarations(t *testing.T) {
+	lang, src := goLang(t), goFuncs(cgoFuncs, cgoStmts)
+	base := parseAndDeclare(t, lang, src)
+	calls := cgoCalls(func() {
+		got, err := DeclExtentsWhere(lang, src, func(Declared) bool { return false })
+		if err != nil || len(got) != 0 {
+			t.Fatalf("got %d declarations, err %v", len(got), err)
+		}
+	})
+	t.Logf("%d cgo calls", calls)
+	// One call per declaration reads its kind for keep.
+	if limit := base + 2*cgoFuncs; calls > limit {
+		t.Fatalf("rejecting every declaration made %d cgo calls, want at most %d (parse and declarations: %d)", calls, limit, base)
 	}
 }

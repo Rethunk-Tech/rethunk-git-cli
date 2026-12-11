@@ -270,13 +270,15 @@ func DeclExtentsWhere(lang Language, src []byte, keep func(Declared) bool) ([]De
 	}
 	defer tree.Close()
 	decls := lang.Declarations(src, tree.RootNode())
-	siblings := indexSiblings(tree.RootNode())
 	syms := make([]*Symbol, len(decls))
 	for i := range decls {
 		syms[i] = &Symbol{Decl: decls[i]}
 	}
 	assignQualifiedNames(syms)
 
+	// Built on the first accepted declaration: a file keep rejects whole
+	// costs the parse and nothing more.
+	var siblings siblingIndex
 	var out []Declared
 	for _, s := range syms {
 		d := Declared{Anchor: s.Qualified}
@@ -285,6 +287,9 @@ func DeclExtentsWhere(lang Language, src []byte, keep func(Declared) bool) ([]De
 		}
 		if !keep(d) {
 			continue
+		}
+		if siblings == nil {
+			siblings = indexSiblings(tree.RootNode())
 		}
 		d.Extent = declFullExtent(lang, src, s.Decl, siblings)
 		out = append(out, d)
