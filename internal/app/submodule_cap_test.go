@@ -41,4 +41,11 @@ func TestRun_CommitSubmoduleWithUncommittedChangesInside(t *testing.T) {
 		qt.Assert(t, qt.StringContains(stderr, "inside submodule vendor/sub; run rgit -C vendor/sub commit"))
 	}
 	qt.Assert(t, qt.Equals(gittest.Head(t.Context(), t, dir), before))
+
+	// Deinitialised: the directory stays but its .git is gone; the gitlink in
+	// the index still names the submodule.
+	qt.Assert(t, qt.IsNil(os.RemoveAll(filepath.Join(sub, ".git"))))
+	_, stderr, code := runApp(t, "-C", dir, "commit", "--dry-run", "vendor/sub/m.go:A")
+	qt.Assert(t, qt.Equals(code, exitcode.SpecialPathRefused), qt.Commentf("stderr: %s", stderr))
+	qt.Assert(t, qt.StringContains(stderr, "inside submodule vendor/sub"))
 }

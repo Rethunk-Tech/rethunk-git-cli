@@ -49,6 +49,8 @@ Notable changes to `rgit`. The format follows
 ### Fixed
 
 - `rgit diff -w` ignores whitespace in per-symbol counts too, so symbol rows sum to the file totals.
+- A symbol moved to the top of a CRLF file no longer leaves a phantom `(unanchorable)` row.
+- A path or anchor below a deinitialised submodule exits 10 like an initialised one; the gitlink is read from the index.
 - `rgit commit` no longer panics when a file's last symbol is deleted beside a change to a symbol whose extent ends in the blank lines before it.
 - `rgit commit SUB` on a submodule with uncommitted changes inside warns `commit inside SUB` and exits 11 instead of previewing `+0/-0`; a path or anchor below a submodule exits 10 naming `rgit -C SUB commit` instead of 128 with git's text.
 - `rgit land --sha` and `rgit release` publish a default branch that has no upstream through the same first push as a bare `rgit land`, instead of stopping at `no upstream`.

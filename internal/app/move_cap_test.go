@@ -45,7 +45,7 @@ func TestRun_CommitMovesAgreeWithDiff(t *testing.T) {
 			stdout, stderr, code := runApp(t, "-C", dir, "diff", "--porcelain")
 			qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr: %s", stderr))
 			args := []string{"-C", dir, "commit", "-m", "refactor: move"}
-			for _, line := range strings.Split(strings.TrimSuffix(stdout, "\n"), "\n") {
+			for line := range strings.SplitSeq(strings.TrimSuffix(stdout, "\n"), "\n") {
 				f := strings.Split(line, "\t")
 				qt.Assert(t, qt.HasLen(f, 5), qt.Commentf("row %q", line))
 				anchor := f[0] + ":" + f[1]

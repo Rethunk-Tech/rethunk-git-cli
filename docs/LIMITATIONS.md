@@ -69,6 +69,10 @@ An uninitialized submodule (`git submodule deinit`: directory remains,
 checks HEAD's `160000` entry, not local shape. A nested submodule is
 invisible from this index.
 
+A path or anchor below a submodule (`vendor/sub/m.go:A`) is exit 10 naming
+`rgit -C vendor/sub commit`; the gitlink is read from the index, so a
+deinitialised submodule is refused the same way.
+
 Skip-worktree / assume-unchanged: `git diff --numstat` never reports them
 as changed. An explicit `FILE:SYMBOL` is exit 10; the bit is unchanged. A
 pathspec still reaches `git add`. Absent from the index is ordinary exit 3.

@@ -289,21 +289,20 @@ func refusalFor(path string, kind pathKind) error {
 
 // checkBelowSubmodule refuses a path inside a submodule: its files are the
 // submodule's to commit, and git answers any question about them with a fatal
-// "is in submodule". Only a directory holding its own .git costs a git call.
-func checkBelowSubmodule(ctx context.Context, repo *gitx.Repo, root, path string) error {
+// "is in submodule". The gitlink is read from the index, not from a .git on
+// disk, so a deinitialised submodule is refused too.
+func checkBelowSubmodule(ctx context.Context, repo *gitx.Repo, path string) error {
 	for i := strings.IndexByte(path, '/'); i >= 0; {
 		dir := path[:i]
-		if _, err := os.Lstat(filepath.Join(root, dir, ".git")); err == nil {
-			mode, found, err := repo.LsFilesStage(ctx, dir)
-			if err != nil {
-				return err
-			}
-			if found && mode == "160000" {
-				return &PathError{
-					Code:   exitcode.SpecialPathRefused,
-					Path:   path,
-					Reason: fmt.Sprintf("inside submodule %s; run rgit -C %s commit %s", dir, dir, path[i+1:]),
-				}
+		gitlink, err := repo.IsGitlink(ctx, dir)
+		if err != nil {
+			return err
+		}
+		if gitlink {
+			return &PathError{
+				Code:   exitcode.SpecialPathRefused,
+				Path:   path,
+				Reason: fmt.Sprintf("inside submodule %s; run rgit -C %s commit %s", dir, dir, path[i+1:]),
 			}
 		}
 		next := strings.IndexByte(path[i+1:], '/')

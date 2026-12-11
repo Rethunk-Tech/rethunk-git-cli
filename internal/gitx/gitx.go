@@ -2246,6 +2246,23 @@ func (r *Repo) lsFilesStage(ctx context.Context, spec string) (mode string, foun
 	return "", false, nil
 }
 
+// IsGitlink reports whether path itself is a submodule entry (mode 160000)
+// in the index, whether or not the submodule is checked out. Unlike
+// LsFilesStage, a directory that merely contains a gitlink does not match.
+func (r *Repo) IsGitlink(ctx context.Context, path string) (bool, error) {
+	out, err := r.checked(ctx, "ls-files", "--stage", "-z", "--", ":(literal)"+path)
+	if err != nil {
+		return false, err
+	}
+	for rec := range strings.SplitSeq(string(out), "\x00") {
+		meta, name, ok := strings.Cut(rec, "\t")
+		if ok && name == path && strings.HasPrefix(meta, "160000 ") {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // Blame runs `git blame` on path, bounded to the 1-based, inclusive line
 // range [start, end] via `-L`, plus any extra flags (e.g. "--porcelain")
 // passed straight through. There is no "normal negative answer" of its own

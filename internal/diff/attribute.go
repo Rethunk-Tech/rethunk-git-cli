@@ -681,10 +681,7 @@ func attributeSymbolsOpen(lang resolve.Language, oldSrc, newSrc []byte, oldFile,
 		case inOld && inNew:
 			oldText := oldTree.exclusiveText(oldSrc, name, oldExt)
 			newText := newTree.exclusiveText(newSrc, name, newExt)
-			if ignoreSpace {
-				oldText, newText = stripSpace(oldText), stripSpace(newText)
-			}
-			added, deleted := LineCounts(oldText, newText)
+			added, deleted := lineCountsMaybeIgnoringSpace(oldText, newText, ignoreSpace)
 			if added == 0 && deleted == 0 {
 				return
 			}
@@ -801,6 +798,13 @@ func LineCounts(oldText, newText []byte) (added, deleted int) {
 		added += countLines([]byte(e.New))
 	}
 	return added, deleted
+}
+
+func lineCountsMaybeIgnoringSpace(oldText, newText []byte, ignoreSpace bool) (added, deleted int) {
+	if ignoreSpace {
+		oldText, newText = stripSpace(oldText), stripSpace(newText)
+	}
+	return LineCounts(oldText, newText)
 }
 
 // stripSpace drops every whitespace byte but the newline, so a line diff of

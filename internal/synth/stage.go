@@ -333,7 +333,7 @@ func (p *Plan) planPathspec(ctx context.Context, repo *gitx.Repo, root string, t
 	// gitignored path. The refusal in docs/ANCHORS.md is about a
 	// caller naming one concrete path, so it only applies there.
 	if !strings.HasPrefix(t.Pathspec, ":") {
-		if err := cmp.Or(checkBelowSubmodule(ctx, repo, root, t.Pathspec), checkGitignoreRefusal(ctx, repo, t.Pathspec, reads)); err != nil {
+		if err := cmp.Or(checkBelowSubmodule(ctx, repo, t.Pathspec), checkGitignoreRefusal(ctx, repo, t.Pathspec, reads)); err != nil {
 			return err
 		}
 	}
@@ -687,7 +687,7 @@ func (fp *filePlan) resolvesByPosition(anchor string) bool {
 // index's stage-0 entry. reads answers what the plan already read for every
 // file at once; nil asks git per path.
 func openFilePlanFrom(ctx context.Context, repo *gitx.Repo, root, path, base string, reads *planReads) (*filePlan, error) {
-	if err := checkBelowSubmodule(ctx, repo, root, path); err != nil {
+	if err := checkBelowSubmodule(ctx, repo, path); err != nil {
 		return nil, err
 	}
 	if err := checkGitignoreRefusal(ctx, repo, path, reads); err != nil {
