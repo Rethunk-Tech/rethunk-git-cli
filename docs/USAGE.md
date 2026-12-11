@@ -202,7 +202,8 @@ re-resolves at each later rename. `git log -L` can lose a rename that
 also moves the symbol; `--follow-rename` re-resolves at each boundary.
 Query the current name. [`LIMITATIONS.md`](LIMITATIONS.md#history-across-renames).
 
-`--porcelain`: `HASH<TAB>SUBJECT`. `--json`: one object. Each exclusive
+`--porcelain`: `HASH<TAB>SUBJECT`. `--json`: one object, each commit with
+`author` and `date`. Each exclusive
 with the other and with `-p`. [`CODES.md`](CODES.md#output-records).
 
 ### Log across renames
@@ -239,7 +240,19 @@ deleted file is still a path. Anything else is 129.
 
 `--follow` is git's `--follow` on exactly one path (else 129). A
 `FILE:SYMBOL` does not accept `--follow`; that form uses `--follow-rename`.
-`-n`/`--max-count` limits either form.
+`-n`/`--max-count` limits either form; `-N` is the same count.
+
+`--author=PATTERN`, `--grep=PATTERN` (each repeatable) and `--first-parent`
+filter either form, forwarded to git. A count, date or filter with no path
+lists the whole repository's history.
+
+```console
+$ rgit log v1.4.0..HEAD auth.go:ValidateToken --author=Alice
+a1b2c3d fix(auth): reject expired tokens
+```
+
+One `A..B`/`A...B` beside `FILE:SYMBOL` walks that range; the anchor is
+resolved at `B`. With `--source` or `--follow-rename`: 129.
 
 ## Context
 
@@ -614,6 +627,8 @@ symbols FILE` (or `--for-commit` for `commit`). Failure (no repo, not on
 | `--follow-rename` | (`show`, `blame`, `log`) Re-resolve at each rename. Combined with `--source`, starts at that revision. Plain path: 129. |
 | `--source REV` | (`show`, `blame`, `log`) Read/blame/walk `REV:FILE`. Unknown rev: 128. Absent path: 3. |
 | `--since DATE`, `--until DATE` | (`log`) Date bounds. Forwarded unparsed. |
+| `--author PATTERN`, `--grep PATTERN` | (`log`) Author and message filters. Repeatable, forwarded unparsed. |
+| `--first-parent` | (`log`) First parent of each merge only. |
 | `--follow` | (`log`, path form) Exactly one path (else 129). Not on `FILE:SYMBOL`. |
 | `-n N`, `--max-count=N` | (`log`) Cap; under `--follow-rename`, per segment (total may exceed `N`). |
 | `--json` | (`log`) `hash`/`subject` object. Exclusive with `--porcelain` and `-p`. |

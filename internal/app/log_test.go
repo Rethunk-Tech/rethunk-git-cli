@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-quicktest/qt"
 
@@ -128,6 +129,53 @@ func TestRun_LogDefaultIsPatchFreeAndListsOnlyTouchingCommits(t *testing.T) {
 
 	lines := strings.Split(strings.TrimRight(stdout, "\n"), "\n")
 	qt.Assert(t, qt.Equals(len(lines), 2))
+}
+
+// TestRun_LogRangeFiltersAndCount covers what git log takes beside a path or
+// anchor: one range, --author/--grep, -NUM, and a count with no path.
+func TestRun_LogRangeFiltersAndCount(t *testing.T) {
+	t.Parallel()
+	dir := tempRepo(t)
+	gitOut(t, dir, "tag", "v1")
+	writeAppFile(t, dir, "a.go", "package a\n\n// A returns one.\nfunc A() int {\n\treturn 111\n}\n\nfunc B() int {\n\treturn 2\n}\n")
+	gittest.Commit(t.Context(), t, dir, "fix(a): bump A")
+	writeAppFile(t, dir, "a.go", "package a\n\n// A returns one.\nfunc A() int {\n\treturn 111\n}\n\nfunc B() int {\n\treturn 222\n}\n")
+	gittest.Commit(t.Context(), t, dir, "fix(b): bump B")
+
+	for _, args := range [][]string{{"v1..HEAD", "a.go:A"}, {"a.go:A", "v1..HEAD"}, {"--grep=bump A", "a.go:A"}, {"--grep", "bump A"}} {
+		stdout, stderr, code := runApp(t, append([]string{"-C", dir, "log"}, args...)...)
+		qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%v: %s", args, stderr))
+		qt.Assert(t, qt.Equals(strings.Count(stdout, "\n"), 1), qt.Commentf("%v: %s", args, stdout))
+		qt.Assert(t, qt.StringContains(stdout, "fix(a): bump A"))
+	}
+
+	for _, args := range [][]string{{"-1"}, {"-n", "1"}, {"-1", "--first-parent", "a.go"}} {
+		stdout, stderr, code := runApp(t, append([]string{"-C", dir, "log"}, args...)...)
+		qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%v: %s", args, stderr))
+		qt.Assert(t, qt.Equals(strings.Count(stdout, "\n"), 1), qt.Commentf("%v: %s", args, stdout))
+		qt.Assert(t, qt.StringContains(stdout, "fix(b): bump B"))
+	}
+
+	stdout, _, code := runApp(t, "-C", dir, "log", "--author=no-such-author", "a.go:A")
+	qt.Assert(t, qt.Equals(code, exitcode.Success))
+	qt.Assert(t, qt.Equals(stdout, ""))
+
+	stdout, _, code = runApp(t, "-C", dir, "log", "--json", "-1", "a.go:A")
+	qt.Assert(t, qt.Equals(code, exitcode.Success))
+	var top struct {
+		Commits []struct {
+			Author string    `json:"author"`
+			Date   time.Time `json:"date"`
+		} `json:"commits"`
+	}
+	qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(stdout), &top)))
+	qt.Assert(t, qt.Equals(len(top.Commits), 1))
+	qt.Assert(t, qt.Equals(top.Commits[0].Author, strings.TrimSpace(gitOut(t, dir, "log", "-1", "--format=%an"))))
+	qt.Assert(t, qt.IsFalse(top.Commits[0].Date.IsZero()))
+
+	_, stderr, code := runApp(t, "-C", dir, "log", "v1..HEAD", "--source", "v1", "a.go:A")
+	qt.Assert(t, qt.Equals(code, exitcode.InvalidUsage))
+	qt.Assert(t, qt.StringContains(stderr, "cannot be combined with --source"))
 }
 
 // TestRun_LogPorcelainEmitsTabSeparatedRecords pins docs/CODES.md's
@@ -526,7 +574,7 @@ func TestRun_LogPathWithoutDate(t *testing.T) {
 
 	t.Run("flags without a path or a date still require an anchor", func(t *testing.T) {
 		t.Parallel()
-		for _, args := range [][]string{{}, {"--porcelain"}, {"-n", "1"}} {
+		for _, args := range [][]string{{}, {"--porcelain"}} {
 			_, stderr, code := runApp(t, append([]string{"-C", dir, "log"}, args...)...)
 			qt.Assert(t, qt.Equals(code, exitcode.InvalidUsage))
 			qt.Assert(t, qt.StringContains(stderr, "requires a FILE:SYMBOL anchor, a path, or --since/--until"))

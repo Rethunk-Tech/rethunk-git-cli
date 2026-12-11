@@ -8,6 +8,7 @@ Notable changes to `rgit`. The format follows
 
 ### Added
 
+- `rgit log` takes `--author=`, `--grep=`, `--first-parent` and `-NUM`, one `A..B`/`A...B` range beside `FILE:SYMBOL`, and lists whole-repo history for a bare count or filter; `--json` commits carry `author` and `date`.
 - `rgit release vX.Y.Z [--repo PATH]` bumps every known version site, commits, lands, tags the pushed commit, pushes the tag and installs.
 - `rgit land --branch BR --branch BR2 ...` lands several branches locally behind one gate: each is rebased onto the one before, the gate runs once on the last, and a conflict or red gate merges nothing. Not with `--push`.
 - `rgit land --branch` removes a pre-existing worktree that holds only ignored files (and deletes the branch) when it has no changes, no stash for the branch and no process with its cwd in it, instead of keeping it; otherwise it keeps it and names why. `--keep-worktree` opts out.

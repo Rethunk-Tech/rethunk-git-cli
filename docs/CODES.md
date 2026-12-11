@@ -434,13 +434,15 @@ Full object id. Newest first. Mutually exclusive with `-p`/`--patch`.
   "commits": [
     {
       "hash": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
-      "subject": "fix(auth): reject expired tokens"
+      "subject": "fix(auth): reject expired tokens",
+      "author": "Alice Example",
+      "date": "2024-01-15T10:00:00-08:00"
     }
   ]
 }
 ```
 
-Empty history is `"commits": []`. `--json` with `--porcelain` or `-p` is
+`date` is the author date, strict ISO 8601. Empty history is `"commits": []`. `--json` with `--porcelain` or `-p` is
 129.
 
 ### `rgit symbols --with-lines`

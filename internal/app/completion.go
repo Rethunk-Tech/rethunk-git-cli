@@ -126,7 +126,7 @@ const (
 	rgitCompletionFlags = "-h --help"
 	rgitShowFlags       = "--source --follow-rename --porcelain -h --help"
 	rgitBlameFlags      = "-p --porcelain --follow-rename --source -h --help"
-	rgitLogFlags        = "--porcelain --json -p --patch --follow --follow-rename --source --since --until -n --max-count -h --help"
+	rgitLogFlags        = "--porcelain --json -p --patch --follow --follow-rename --source --since --until -n --max-count --author --grep --first-parent -h --help"
 	rgitContextFlags    = "--json --brief -h --help"
 	rgitSymbolsFlags    = "--for-commit --with-lines --with-filename --limit --match --porcelain --json -h --help"
 	rgitFindFlags       = "--bodies --limit --names --json -h --help"
