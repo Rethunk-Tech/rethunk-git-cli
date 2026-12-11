@@ -17,5 +17,9 @@ func TestMain(m *testing.M) {
 		stop()
 		os.Exit(int(code))
 	}
+	if path := os.Getenv("RGIT_TEST_SETTINGS_CACHE"); path != "" {
+		settingsCachePeer(path)
+		os.Exit(0)
+	}
 	os.Exit(lsptest.RunWithoutManagedDaemon(m))
 }

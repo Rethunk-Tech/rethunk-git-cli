@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/util"
 )
 
@@ -138,10 +139,34 @@ func laterOf(a, b time.Time) time.Time {
 	return a
 }
 
+// settingsLockWait bounds the wait for another process's load-mutate-save, which takes milliseconds.
+const settingsLockWait = 10 * time.Second
+
+func (c *ghSettingsCache) lockPath() string { return c.path + ".lock" }
+
+// lockFile holds other rgit processes out of a load-mutate-save, so two lands keep each other's entries.
+// A lock that cannot be taken is skipped: a lost entry only costs a later re-read.
+func (c *ghSettingsCache) lockFile() (unlock func()) {
+	unlock = func() {}
+	if c.path == "" || os.MkdirAll(filepath.Dir(c.path), 0o750) != nil {
+		return unlock
+	}
+	f, err := os.OpenFile(c.lockPath(), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return unlock
+	}
+	for deadline := time.Now().Add(settingsLockWait); ; time.Sleep(5 * time.Millisecond) {
+		if err := gitx.LockFile(f); err == nil || !gitx.LockBusy(err) || !time.Now().Before(deadline) {
+			return func() { _ = f.Close() }
+		}
+	}
+}
+
 // update applies mutate to slug's settings, reading the file fresh so other keys survive.
 func (c *ghSettingsCache) update(slug string, mutate func(*ghRepoSettings)) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	defer c.lockFile()()
 	f := c.load()
 	if f.Repos == nil {
 		f.Repos = map[string]*ghRepoSettings{}
@@ -164,6 +189,7 @@ func (c *ghSettingsCache) update(slug string, mutate func(*ghRepoSettings)) {
 func (c *ghSettingsCache) forget(slug string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	defer c.lockFile()()
 	f := c.load()
 	if _, ok := f.Repos[slug]; !ok {
 		return
