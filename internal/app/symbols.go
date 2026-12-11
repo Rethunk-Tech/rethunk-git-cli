@@ -354,10 +354,11 @@ func symbolLines(ctx context.Context, root, prefix string, repo *gitx.Repo, igno
 			return nil, exitcode.GitFailure
 		}
 		lines := make([]string, 0, len(decls))
+		// The index answers as lineRange does, so blame and log turn the
+		// same extent into the same range.
+		index := newLineIndex(src)
 		for _, decl := range decls {
-			// lineRange, not a second conversion: blame and log turn the
-			// same extent into the same range through it.
-			start, end := lineRange(src, decl.Extent)
+			start, end := index.lineRange(decl.Extent)
 			lines = append(lines, fmt.Sprintf("%d,%d\t%s", start, end, decl.Anchor))
 		}
 		return lines, exitcode.Success

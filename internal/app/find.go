@@ -500,10 +500,14 @@ func findHitsInFile(ctx context.Context, root string, repo *gitx.Repo, ignoreCas
 	if err != nil {
 		return nil
 	}
-	out := make([]findHit, 0)
+	if len(decls) == 0 {
+		return nil
+	}
+	out := make([]findHit, 0, len(decls))
+	index := newLineIndex(src)
 	for _, decl := range decls {
 		rank, name := ranks[decl.Anchor].rank, ranks[decl.Anchor].name
-		start, end := lineRange(src, decl.Extent)
+		start, end := index.lineRange(decl.Extent)
 		out = append(out, findHit{
 			file:      path,
 			start:     start,
