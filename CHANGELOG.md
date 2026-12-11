@@ -44,6 +44,7 @@ Notable changes to `rgit`. The format follows
 - `rgit land` names a pull-request policy on a host other than github.com (`HOST requires a pull request; land opens PRs on github.com only`) instead of relaying the raw push rejection.
 - `rgit land --jobs` keeps every repo's cached GitHub settings when several repos save at once.
 - `rgit land` says which time limit killed a gate, `gh` or `make` child instead of `signal: killed`.
+- `rgit commit FILE:SYM` no longer commits a symbol as deleted when a syntax error in the worktree file hides it from the parse; it exits 3 naming the line the parse gave up near, and `rgit diff` marks that row `UNPARSED`.
 - `rgit land` probes `gate --help` under its own context, so SIGINT or a hung gate no longer stalls it there.
 - Deeply nested Rust `mod` blocks resolve in linear time (10000 levels: 1.3s to 0.08s).
 - `rgit commit --stage-only PATH` stages an unmerged path as resolved even when its worktree content matches `HEAD`.
