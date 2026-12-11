@@ -498,6 +498,7 @@ func runLandWith(ctx context.Context, dir string, args []string, d landDeps) exi
 	var branches []string
 	var repos []string
 	reposFlag := false
+	args = normalizeValueFlags(args, map[string]string{"--repo": "--repos"}, landValueFlags)
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
@@ -653,6 +654,30 @@ func landSignalExit(code exitcode.Code, d landDeps) exitcode.Code {
 func positiveCount(val string) (int, bool) {
 	n, err := strconv.Atoi(val)
 	return n, err == nil && n >= 1
+}
+
+// normalizeValueFlags rewrites `--flag=value` into `--flag value` for the
+// named value flags and renames aliases, so the parsers read one spelling.
+func normalizeValueFlags(args []string, alias, value map[string]string) []string {
+	out := make([]string, 0, len(args))
+	for i, a := range args {
+		if a == "--" {
+			return append(out, args[i:]...)
+		}
+		name, val, hasVal := strings.Cut(a, "=")
+		if to, ok := alias[name]; ok {
+			name = to
+		}
+		if _, isValue := value[name]; hasVal && isValue {
+			out = append(out, name, val)
+			continue
+		}
+		if !hasVal {
+			a = name
+		}
+		out = append(out, a)
+	}
+	return out
 }
 
 func landFlagValue(args []string, i int) (value string, next int, ok bool) {

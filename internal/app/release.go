@@ -62,6 +62,7 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 		return exitcode.InvalidUsage
 	}
 	tag, repo, dry := "", dir, false
+	args = normalizeValueFlags(args, map[string]string{"--repos": "--repo"}, map[string]string{"--repo": "a directory"})
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; {
 		case a == "--help" || a == "-h":
