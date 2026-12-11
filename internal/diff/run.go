@@ -507,8 +507,23 @@ func withPathspecs(args, pathspecs []string) []string {
 func validateSyms(ctx context.Context, repo *gitx.Repo, root string, scope Scope, syms []SymRef) ([]SymRef, []SymRef, error) {
 	canonical := make([]SymRef, len(syms))
 	var ordinals []SymRef
+	// One read and one parse per file, however many of its symbols are named.
+	sources := map[string]*symSource{}
+	defer func() {
+		for _, src := range sources {
+			src.close()
+		}
+	}()
 	for i, s := range syms {
-		res, err := validateSym(ctx, repo, root, scope, s)
+		src := sources[s.File]
+		if src == nil {
+			var err error
+			if src, err = openSymSource(ctx, repo, root, scope, s.File); err != nil {
+				return nil, nil, err
+			}
+			sources[s.File] = src
+		}
+		res, err := src.resolve(s)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -530,6 +545,25 @@ func validateSyms(ctx context.Context, repo *gitx.Repo, root string, scope Scope
 // the same anchor (internal/resolve.ResolveError), so a missing file and a
 // missing symbol need no separate message shape.
 func validateSym(ctx context.Context, repo *gitx.Repo, root string, scope Scope, s SymRef) (*resolve.Resolution, error) {
+	src, err := openSymSource(ctx, repo, root, scope, s.File)
+	if err != nil {
+		return nil, err
+	}
+	defer src.close()
+	return src.resolve(s)
+}
+
+// symSource is one --sym file, read and parsed once for every anchor named
+// in it. f is nil for a file with no grammar.
+type symSource struct {
+	lang resolve.Language
+	src  []byte
+	f    *resolve.File
+}
+
+// openSymSource is validateSym's read of file.
+func openSymSource(ctx context.Context, repo *gitx.Repo, root string, scope Scope, file string) (*symSource, error) {
+	s := SymRef{File: file}
 	ignoreCase, err := repo.IgnoreCase(ctx)
 	if err != nil {
 		return nil, err
@@ -543,15 +577,7 @@ func validateSym(ctx context.Context, repo *gitx.Repo, root string, scope Scope,
 		return nil, langErr
 	}
 	if !ok {
-		// No grammar to resolve against at all -- rgit commit's own exit 9
-		// ("unsupported language for a symbol anchor") is the closer match
-		// than pretending the name might resolve. Path is set here (and
-		// below) so runDiff (internal/app/diff.go) can recover the failed
-		// anchor's own file straight from the error, rather than matching
-		// ResolveError.Anchor's bare name back against its own --sym list --
-		// the fragile lookup that broke whenever two files shared a bare
-		// symbol name (resolve.ResolveError's own doc comment).
-		return nil, &resolve.ResolveError{Code: exitcode.UnsupportedLanguage, Anchor: s.Name, Path: s.File}
+		return &symSource{}, nil
 	}
 
 	// Unbatched: this validates the (typically few) explicit --sym targets
@@ -581,7 +607,29 @@ func validateSym(ctx context.Context, repo *gitx.Repo, root string, scope Scope,
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	return &symSource{lang: lang, src: src, f: f}, nil
+}
+
+func (o *symSource) close() {
+	if o.f != nil {
+		o.f.Close()
+	}
+}
+
+// resolve is validateSym's answer for one anchor of the opened file.
+func (o *symSource) resolve(s SymRef) (*resolve.Resolution, error) {
+	if o.f == nil {
+		// No grammar to resolve against at all -- rgit commit's own exit 9
+		// ("unsupported language for a symbol anchor") is the closer match
+		// than pretending the name might resolve. Path is set here (and
+		// below) so runDiff (internal/app/diff.go) can recover the failed
+		// anchor's own file straight from the error, rather than matching
+		// ResolveError.Anchor's bare name back against its own --sym list --
+		// the fragile lookup that broke whenever two files shared a bare
+		// symbol name (resolve.ResolveError's own doc comment).
+		return nil, &resolve.ResolveError{Code: exitcode.UnsupportedLanguage, Anchor: s.Name, Path: s.File}
+	}
+	lang, src, f := o.lang, o.src, o.f
 	res, err := f.Resolve(s.Name)
 	if err != nil {
 		// resolve.Resolve's own *ResolveError construction sites have no

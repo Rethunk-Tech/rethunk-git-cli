@@ -669,6 +669,37 @@ func TestRun_BatchesGitCatFileAcrossManyChangedFiles(t *testing.T) {
 	}
 }
 
+// TestValidateSyms_ReadsEachFileOnce: naming more symbols of one file costs
+// no further git call, since the file is read and parsed once for all of them.
+func TestValidateSyms_ReadsEachFileOnce(t *testing.T) {
+	// cannot Parallel because t.Setenv below
+	dir, repo := gittest.RepoWithFile(t.Context(), t, "a.go", "package p\n\nfunc A() {}\n\nfunc B() {}\n\nfunc C() {}\n", "chore: initial")
+	scope := Scope{Old: revSide("HEAD~0"), New: revSide("HEAD")}
+	spawns := func(names ...string) int {
+		bin, countFile := gittest.CountingGit(t, "")
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		syms := make([]SymRef, len(names))
+		for i, n := range names {
+			syms[i] = SymRef{File: "a.go", Name: n}
+		}
+		canonical, _, err := validateSyms(t.Context(), repo, dir, scope, syms)
+		if err != nil || len(canonical) != len(names) {
+			t.Fatalf("validateSyms(%v) = %v, %v", names, canonical, err)
+		}
+		count, err := os.ReadFile(filepath.Clean(countFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(count)
+	}
+	// The first call also pays the repo's one cached config read.
+	spawns("A")
+	one := spawns("A")
+	if three := spawns("A", "B", "C"); three != one {
+		t.Errorf("3 symbols of one file cost %d git calls, 1 symbol %d; want equal", three, one)
+	}
+}
+
 // TestRun_DoesNotPrefetchBinarySides pins the cost side of the binary path:
 // git's numstat already reports a binary file as "-"/"-", and
 // buildFileReport throws the content away on seeing that, so prefetching the
