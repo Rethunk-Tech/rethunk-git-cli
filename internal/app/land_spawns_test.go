@@ -37,6 +37,23 @@ type holdFetch struct {
 	otherDone   chan struct{}
 }
 
+func (h holdFetch) run(dir string, args ...string) (string, error) {
+	if args[0] != "fetch" {
+		return h.gitRunner.run(dir, args...)
+	}
+	switch dir {
+	case h.held:
+		select {
+		case <-h.otherDone:
+		case <-time.After(2 * time.Minute):
+			h.t.Error("the second repo's fetch never ran while the first was open")
+		}
+	case h.other:
+		defer close(h.otherDone)
+	}
+	return h.gitRunner.run(dir, args...)
+}
+
 // A dry run fetches its repos at once and still prints them in run order.
 func TestLandDryRunFetchesReposAtOnce(t *testing.T) {
 	t.Parallel()
