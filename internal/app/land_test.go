@@ -1053,6 +1053,127 @@ func TestLandBranchRedGateExit3(t *testing.T) {
 	}
 }
 
+func worktreePorcelainPaths(t *testing.T, dir string) []string {
+	t.Helper()
+	var paths []string
+	for line := range strings.SplitSeq(gitOut(t, dir, "worktree", "list", "--porcelain"), "\n") {
+		if p, ok := strings.CutPrefix(line, "worktree "); ok {
+			paths = append(paths, p)
+		}
+	}
+	return paths
+}
+
+func extraWorktrees(t *testing.T, dir string) []string {
+	t.Helper()
+	var extra []string
+	for _, p := range worktreePorcelainPaths(t, dir) {
+		if p != dir {
+			extra = append(extra, p)
+		}
+	}
+	return extra
+}
+
+func branchNoWorktree(t *testing.T, dir, branch, file, content string) {
+	t.Helper()
+	gitOut(t, dir, "checkout", "-q", "-b", branch)
+	gittest.Write(t, dir, file, content)
+	gittest.Commit(t.Context(), t, dir, branch)
+	gitOut(t, dir, "checkout", "-q", "main")
+}
+
+func assertBranchKeptNoExtraWorktree(t *testing.T, dir, branch string, d landDeps) {
+	t.Helper()
+	if extra := extraWorktrees(t, dir); len(extra) != 0 {
+		t.Errorf("extra worktrees after failed land: %q", extra)
+	}
+	if _, err := d.git.run(dir, "show-ref", "--verify", "--quiet", "refs/heads/"+branch); err != nil {
+		t.Errorf("failed land deleted branch %s", branch)
+	}
+}
+
+func TestLandCreatedWorktreeRemovedOnRedGate(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	branchNoWorktree(t, dir, "feat", "feat.txt", "feat\n")
+	d, _, stderr := landDepsOut(t)
+	d.gate = func(string, bool) (string, error) {
+		return "stub-gate-fail\n", errors.New("exit 1")
+	}
+	code := runLandWith(t.Context(), dir, []string{"--branch", "feat"}, d)
+	if code != 3 {
+		t.Fatalf("code = %v stderr=%q; want 3", code, stderr.String())
+	}
+	assertBranchKeptNoExtraWorktree(t, dir, "feat", d)
+}
+
+func TestLandCreatedWorktreeRemovedOnRebaseConflict(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	branchNoWorktree(t, dir, "feat", "base.txt", "branch\n")
+	gittest.Write(t, dir, "base.txt", "mainline\n")
+	gittest.Commit(t.Context(), t, dir, "mainline")
+	d, _, stderr := landDepsOut(t)
+	code := runLandWith(t.Context(), dir, []string{"--branch", "feat"}, d)
+	if code != 2 {
+		t.Fatalf("code = %v stderr=%q; want 2", code, stderr.String())
+	}
+	assertBranchKeptNoExtraWorktree(t, dir, "feat", d)
+}
+
+func TestLandExistingWorktreeKeptOnRedGate(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	wt, _ := featWorktree(t, dir)
+	d, _, stderr := landDepsOut(t)
+	d.gate = func(string, bool) (string, error) {
+		return "stub-gate-fail\n", errors.New("exit 1")
+	}
+	code := runLandWith(t.Context(), dir, []string{"--branch", "feat"}, d)
+	if code != 3 {
+		t.Fatalf("code = %v stderr=%q; want 3", code, stderr.String())
+	}
+	extra := extraWorktrees(t, dir)
+	if len(extra) != 1 || extra[0] != wt {
+		t.Errorf("worktrees = %q; want only %s", extra, wt)
+	}
+	if _, err := d.git.run(dir, "show-ref", "--verify", "--quiet", "refs/heads/feat"); err != nil {
+		t.Error("red gate deleted branch feat")
+	}
+}
+
+func TestLandBranchesCreatedWorktreesRemovedOnRedGate(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	branchNoWorktree(t, dir, "a", "a.txt", "a\n")
+	branchNoWorktree(t, dir, "b", "b.txt", "b\n")
+	d, _, stderr := landDepsOut(t)
+	d.gate = func(string, bool) (string, error) {
+		return "stub-gate-fail\n", errors.New("exit 1")
+	}
+	code := runLandWith(t.Context(), dir, []string{"--branch", "a", "--branch", "b"}, d)
+	if code != 3 {
+		t.Fatalf("code = %v stderr=%q; want 3", code, stderr.String())
+	}
+	assertBranchKeptNoExtraWorktree(t, dir, "a", d)
+	assertBranchKeptNoExtraWorktree(t, dir, "b", d)
+}
+
+func TestLandBranchesCreatedWorktreesRemovedOnChainConflict(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	branchNoWorktree(t, dir, "a", "same.txt", "a\n")
+	branchNoWorktree(t, dir, "b", "same.txt", "b\n")
+	d, _, stderr := landDepsOut(t)
+	code := runLandWith(t.Context(), dir, []string{"--branch", "a", "--branch", "b"}, d)
+	if code != 2 {
+		t.Fatalf("code = %v stderr=%q; want 2", code, stderr.String())
+	}
+	assertBranchKeptNoExtraWorktree(t, dir, "a", d)
+	assertBranchKeptNoExtraWorktree(t, dir, "b", d)
+}
+
 func TestLandBranchDirtyWorktreeLeavesBoth(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)

@@ -1703,6 +1703,7 @@ func landBranch(ctx context.Context, repoArg, branch string, install, noPush boo
 	prep.gated = headSHA(prep.wt, d)
 	if prep.gated == "" {
 		fmt.Fprintf(d.stderr, "error: cannot resolve HEAD of %s to gate; nothing landed\n", prep.wt)
+		dropCreatedLandWorktree(prep, d)
 		return exitcode.GitFailure
 	}
 	logPath, code := gateLandBranch(prep, d)
@@ -1713,9 +1714,14 @@ func landBranch(ctx context.Context, repoArg, branch string, install, noPush boo
 				d.branchJSON.Route = "local"
 			}
 		}
+		dropCreatedLandWorktree(prep, d)
 		return code
 	}
-	return finishLandBranch(ctx, prep, logPath, install, noPush, d)
+	code = finishLandBranch(ctx, prep, logPath, install, noPush, d)
+	if code != exitcode.Success {
+		dropCreatedLandWorktree(prep, d)
+	}
+	return code
 }
 
 // landBranchRepo is where a --branch land happens: the main checkout, also when run from a linked worktree,
@@ -1816,11 +1822,13 @@ func prepareLandBranch(repoArg, branch, chainBase string, noPush bool, d landDep
 	prep.opts.afterGate = true
 	if names := dirtyTracked(wt, d); len(names) > 0 {
 		fmt.Fprintf(d.stderr, "error: worktree %s has uncommitted changes (%s); %s not rebased\n", wt, strings.Join(names, ", "), branch)
+		dropCreatedLandWorktree(prep, d)
 		return landBranchPrep{}, exitcode.LandSkipped
 	}
 	unlock, err := gitx.New(wt).LockCommits(d.ctx)
 	if err != nil {
 		fmt.Fprintf(d.stderr, "error: %v\n", err)
+		dropCreatedLandWorktree(prep, d)
 		return landBranchPrep{}, exitcode.GitFailure
 	}
 	defer unlock()
@@ -1828,6 +1836,7 @@ func prepareLandBranch(repoArg, branch, chainBase string, noPush bool, d landDep
 		files, _ := d.git.run(wt, "diff", "--name-only", "-z", "--diff-filter=U")
 		abortRebase(wt, d)
 		names := gitx.SplitNUL([]byte(files))
+		dropCreatedLandWorktree(prep, d)
 		if len(names) == 0 {
 			fmt.Fprintf(d.stderr, "error: rebase failed: %v\n", err)
 			return landBranchPrep{}, exitcode.GitFailure
@@ -1879,6 +1888,7 @@ func landBranches(ctx context.Context, repoArg string, branches []string, instal
 		prep, code := prepareLandBranch(repoArg, b, chain, true, d)
 		if code != exitcode.Success {
 			fmt.Fprintf(d.stderr, "rgit land: %s did not land (rebase onto %s); nothing merged\n", b, baseName(chain, "the default branch"))
+			dropCreatedLandWorktrees(preps, d)
 			return code
 		}
 		preps = append(preps, prep)
@@ -1888,6 +1898,7 @@ func landBranches(ctx context.Context, repoArg string, branches []string, instal
 	last.gated = headSHA(last.wt, d)
 	if last.gated == "" {
 		fmt.Fprintf(d.stderr, "error: cannot resolve HEAD of %s to gate; nothing landed\n", last.wt)
+		dropCreatedLandWorktrees(preps, d)
 		return exitcode.GitFailure
 	}
 	logPath, code := gateLandBranch(last, d)
@@ -1897,9 +1908,11 @@ func landBranches(ctx context.Context, repoArg string, branches []string, instal
 			d.branchJSON.Route = "local"
 		}
 		fmt.Fprintf(d.stderr, "rgit land: gate ran against %s (%s combined); nothing merged\n", last.branch, strings.Join(branches, ", "))
+		dropCreatedLandWorktrees(preps, d)
 		return code
 	}
 	if code := ffLandBranch(last, true, d); code != exitcode.Success {
+		dropCreatedLandWorktrees(preps, d)
 		return code
 	}
 	for _, prep := range preps {
@@ -2114,6 +2127,20 @@ func finishLandBranch(ctx context.Context, prep landBranchPrep, logPath string, 
 		}
 	}
 	return exitcode.Success
+}
+
+// dropCreatedLandWorktree removes a worktree land made for this prep. The branch stays.
+func dropCreatedLandWorktree(prep landBranchPrep, d landDeps) {
+	if !prep.wtCreated || prep.wt == "" || prep.repo == "" {
+		return
+	}
+	_, _ = d.git.run(prep.repo, "worktree", "remove", prep.wt)
+}
+
+func dropCreatedLandWorktrees(preps []landBranchPrep, d landDeps) {
+	for _, prep := range preps {
+		dropCreatedLandWorktree(prep, d)
+	}
 }
 
 // cleanupLandBranch writes resetToRemote's warnings into res, which printLandBranchResult prints.

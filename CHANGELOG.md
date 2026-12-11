@@ -55,6 +55,7 @@ Notable changes to `rgit`. The format follows
 
 ### Fixed
 
+- `rgit land --branch` removes a temporary worktree it created when the land does not complete (red gate, rebase conflict, or any error after prep) and keeps the branch; a pre-existing worktree is left in place.
 - Test fixture repositories retain their configured identity during parallel runs.
 - `rgit diff` gives the blank line between a new file's `@header` and `@imports` to `@imports`, as `commit --dry-run` does, instead of leaving it `(unanchorable)`.
 - `rgit find --limit 0` no longer reports "no symbols matching" for a query that matches; it prints nothing and exits 0.
