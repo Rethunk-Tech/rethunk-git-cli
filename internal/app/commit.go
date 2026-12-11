@@ -745,6 +745,33 @@ func (r *commitRun) stageOnlyOutput(results []synth.TargetResult) exitcode.Code 
 	return exitcode.Success
 }
 
+// warnUntrackedUnderRoot explains why a root target skipped untracked files:
+// the root stays tracked-only, so a fresh repo's "no uncommitted changes" would
+// otherwise be false.
+func (r *commitRun) warnUntrackedUnderRoot(ctx context.Context, repo *gitx.Repo, results []synth.TargetResult) {
+	root := false
+	for _, res := range results {
+		if sp := res.Target.Pathspec; sp == "." || sp == ":/" {
+			root = true
+		}
+	}
+	if !root {
+		return
+	}
+	files, err := repo.UntrackedFiles(ctx)
+	if err != nil || len(files) == 0 || files[0] == "" {
+		return
+	}
+	fmt.Fprintf(r.stderr, "[warning] %d untracked files are not staged by the root target; name them or their directories:\n", len(files))
+	for i, f := range files {
+		if i == 8 {
+			fmt.Fprintf(r.stderr, "  ... and %d more\n", len(files)-8)
+			break
+		}
+		fmt.Fprintf(r.stderr, "  %s\n", f)
+	}
+}
+
 // planTargets resolves the named targets into a stage plan and prints its
 // notices; a non-Success code means the command must exit with it.
 func (r *commitRun) planTargets(ctx context.Context, root, prefix string, repo *gitx.Repo, positionals []string) (*synth.Plan, exitcode.Code) {
@@ -828,6 +855,8 @@ func (r *commitRun) stageTargets(ctx context.Context, root, prefix string, repo 
 		}
 		fmt.Fprintf(r.stderr, "[warning] target '%s' has no uncommitted changes; skipping\n", targetLabel(res.Target))
 	}
+
+	r.warnUntrackedUnderRoot(ctx, repo, results)
 
 	// docs/USAGE.md § Targets with nothing to commit: exit 11 only when
 	// EVERY named target turned out unchanged, and only then -- a mix of

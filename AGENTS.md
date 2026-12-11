@@ -4,7 +4,7 @@ Internals for changing this repo. Usage: [HUMANS.md](HUMANS.md). Process: [CONTR
 
 ## The one invariant
 
-**`rgit commit <targets>` is `git commit --only` at symbol granularity.** Targets are required; none only with `--amend`, `--allow-empty`, `--fixup`, `--squash` or `--reuse-message`. Match git wherever git has an opinion. Divergence needs an explicit PR argument. One divergence: a directory target also stages untracked files beneath it, as `git add DIR` does, since `--only` refusing them silently dropped new trees from commits.
+**`rgit commit <targets>` is `git commit --only` at symbol granularity.** Targets are required; none only with `--amend`, `--allow-empty`, `--fixup`, `--squash` or `--reuse-message`. Match git wherever git has an opinion. Divergence needs an explicit PR argument. One divergence: a directory target also stages untracked files beneath it, as `git add DIR` does (the root target `.`/`:/` stays tracked-only and warns), since `--only` refusing them silently dropped new trees from commits.
 
 Inherited behaviour: [docs/USAGE.md § Behaviour inherited from git](docs/USAGE.md#behaviour-inherited-from-git).
 

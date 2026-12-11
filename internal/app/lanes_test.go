@@ -943,6 +943,18 @@ func TestRun_CommitAcceptsGitSpellings(t *testing.T) {
 	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr: %s", stderr))
 }
 
+func TestRun_CommitRootTargetNamesUntrackedFiles(t *testing.T) {
+	t.Parallel()
+	dir := tempRepo(t)
+	writeAppFile(t, dir, "new.txt", "x\n")
+
+	_, stderr, code := runApp(t, "-C", dir, "commit", "-m", "chore: x", ".")
+
+	qt.Assert(t, qt.Equals(code, exitcode.NothingToCommit))
+	qt.Assert(t, qt.StringContains(stderr, "1 untracked files are not staged by the root target"))
+	qt.Assert(t, qt.StringContains(stderr, "new.txt"))
+}
+
 func TestRun_ReeditMessageRefused(t *testing.T) {
 	t.Parallel()
 	cwd := tempRepo(t)

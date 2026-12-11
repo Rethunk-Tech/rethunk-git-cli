@@ -1350,6 +1350,15 @@ func (r *Repo) LsFilesStageZ(ctx context.Context) ([]byte, error) {
 	return r.checked(ctx, "ls-files", "-s", "-z")
 }
 
+// UntrackedFiles lists the untracked, non-ignored paths of the whole worktree.
+func (r *Repo) UntrackedFiles(ctx context.Context) ([]string, error) {
+	out, err := r.checked(ctx, "ls-files", "--others", "--exclude-standard", "-z", "--full-name", ":/")
+	if err != nil {
+		return nil, err
+	}
+	return strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00"), nil
+}
+
 // UpdateIndexInfo applies NUL-terminated `<mode> <sha> <stage>\t<path>`
 // records from info to r's index.
 func (r *Repo) UpdateIndexInfo(ctx context.Context, info io.Reader) error {

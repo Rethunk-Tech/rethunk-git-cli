@@ -112,7 +112,10 @@ shared declaration is reported under its first name; filtering by any name
 in the group selects that row.
 
 No commits yet: default scope falls back to the empty tree; `commit`
-writes the root commit.
+writes the root commit. A directory target also stages untracked files
+beneath it; the root target (`.`, `:/`) stays tracked-only and warns with the
+untracked files it skipped, so name them or their directories (a fresh
+repo's first commit needs that).
 
 ## Output
 
