@@ -130,7 +130,7 @@ func TestRun_CommitOutsideARepoHintsTheDashCSpelling(t *testing.T) {
 
 func TestRun_DashCAfterTheCommandSaysWhereItGoes(t *testing.T) {
 	t.Parallel()
-	_, stderr, code := runApp(t, "commit", "-C", "x", "-m", "fix(a): x", "a.go")
+	_, stderr, code := runApp(t, "show", "-C", "x", "a.go:A")
 
 	qt.Assert(t, qt.Equals(code, exitcode.InvalidUsage))
 	qt.Assert(t, qt.StringContains(stderr, "-C goes before the command"))
