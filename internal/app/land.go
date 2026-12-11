@@ -229,10 +229,9 @@ func hasPrePushHook(ctx context.Context, dir string) bool {
 var (
 	gateTimeout  = 30 * time.Minute
 	childTimeout = 5 * time.Minute
+	// childWaitDelay bounds the wait for a killed child's pipes, which a grandchild can keep open.
+	childWaitDelay = 5 * time.Second
 )
-
-// childWaitDelay bounds the wait for a killed child's pipes, which a grandchild can keep open.
-const childWaitDelay = 5 * time.Second
 
 // boundedCommand is exec.CommandContext with a wall-clock limit; call cancel when the command is done.
 func boundedCommand(ctx context.Context, limit time.Duration, name string, args ...string) (*exec.Cmd, context.CancelFunc) {

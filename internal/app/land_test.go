@@ -523,9 +523,10 @@ func TestLandChildTimeoutKillsHungChild(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	old := childTimeout
-	childTimeout = 200 * time.Millisecond
-	t.Cleanup(func() { childTimeout = old })
+	oldTimeout, oldDelay := childTimeout, childWaitDelay
+	// The stub's sleep outlives sh and holds the pipe, so the wait delay is on the path too.
+	childTimeout, childWaitDelay = 200*time.Millisecond, 50*time.Millisecond
+	t.Cleanup(func() { childTimeout, childWaitDelay = oldTimeout, oldDelay })
 	start := time.Now()
 	if _, err := runGH(t.Context(), "", "api", "x"); err == nil {
 		t.Fatal("hung gh returned success")
