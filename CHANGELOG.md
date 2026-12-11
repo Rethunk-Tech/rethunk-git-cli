@@ -34,6 +34,7 @@ Notable changes to `rgit`. The format follows
 
 ### Changed
 
+- `find`, `diff`, `show`, `log`, `blame`, `context`, `commit` and `land` spawn far fewer git processes (find: one index listing instead of two probes per file; diff: modes from one `--raw --numstat`), tree-sitter allocates through libc instead of cgo trampolines, and `find` bounds the source it parses at once.
 - Unrecognized-argument refusals on `find`, `symbols`, `land`, and `release` use the same `unrecognized argument` wording as the other commands.
 - `rgit context` text C rows print a 12-character commit hash; `--json` still carries the full 40.
 - `rgit land` names the dirty tracked files in its skip line.
