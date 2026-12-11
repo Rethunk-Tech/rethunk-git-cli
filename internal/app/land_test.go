@@ -2823,6 +2823,8 @@ func TestHasPrePushHook(t *testing.T) {
 // A pre-push hook that runs gate must find land's pass: both gate the same root.
 func TestLandBranchPushHookReusesGatePass(t *testing.T) {
 	t.Setenv("GATE_STATE_DIR", t.TempDir())
+	// gate otherwise first waits up to 2m per run for a busy machine's load to fall.
+	t.Setenv("GATE_NO_LOAD_WAIT", "1")
 	if _, err := exec.LookPath("gate"); err != nil {
 		t.Skip("gate not installed")
 	}
