@@ -370,7 +370,19 @@ func runLogAnchor(ctx context.Context, dir string, opened *openedRepo, args []st
 	if resolveAt != "" {
 		fetch = showSource(resolveAt)
 	}
-	repo, file, blob, res, anchorName, code := resolveAnchorExtent(ctx, dir, stderr, opened, opts.positional, resolveAt, "log", logHelp, fetch)
+	var resolveErr bytes.Buffer
+	repo, file, blob, res, anchorName, code := resolveAnchorExtent(ctx, dir, &resolveErr, opened, opts.positional, resolveAt, "log", logHelp, fetch)
+	if code == exitcode.AnchorUnresolvable && resolveAt == "" {
+		// The refusal alone does not say that log reads HEAD, which is the
+		// whole reason a symbol blame and show can see is missing here.
+		hint := " (not in HEAD; try --source REV)"
+		if _, _, _, _, _, probe := resolveAnchorExtent(ctx, dir, io.Discard, opened, opts.positional, "", "log", logHelp, showSource("")); probe == exitcode.Success {
+			hint = " (in the worktree only; log reads committed history)"
+		}
+		fmt.Fprintf(stderr, "%s%s\n", strings.TrimRight(resolveErr.String(), "\n"), hint)
+		return code
+	}
+	_, _ = stderr.Write(resolveErr.Bytes())
 	if code != exitcode.Success {
 		return code
 	}

@@ -274,7 +274,22 @@ func TestRun_LogPatchKeepsFormFeed(t *testing.T) {
 // construction.
 func TestRun_LogResolvesAgainstHEADNotWorktree(t *testing.T) {
 	t.Parallel()
-	dir := tempRepo(t) // "chore: initial" touches A
+	dir := tempRepo(t)
+
+	t.Run("an unresolved anchor says where it was looked for", func(t *testing.T) {
+		t.Parallel()
+		dir := tempRepo(t)
+		writeAppFile(t, dir, "a.go", "package a\n\n// A returns one.\nfunc A() int {\n\treturn 1\n}\n\nfunc B() int {\n\treturn 2\n}\n\nfunc W() {}\n")
+		_, stderr, code := runApp(t, "-C", dir, "log", "a.go:W")
+		qt.Assert(t, qt.Equals(code, exitcode.AnchorUnresolvable))
+		qt.Assert(t, qt.StringContains(stderr, "unresolved"))
+		qt.Assert(t, qt.StringContains(stderr, "(in the worktree only; log reads committed history)\n"))
+
+		_, stderr, code = runApp(t, "-C", dir, "log", "a.go:Gone")
+		qt.Assert(t, qt.Equals(code, exitcode.AnchorUnresolvable))
+		qt.Assert(t, qt.StringContains(stderr, "(not in HEAD; try --source REV)\n"))
+		qt.Assert(t, qt.Equals(strings.Count(stderr, "\n"), 1))
+	}) // "chore: initial" touches A
 
 	writeAppFile(t, dir, "a.go", "package a\n\n// leading comment shifting everything below\n\n"+
 		"// A returns one.\nfunc A() int {\n\treturn 1\n}\n\nfunc B() int {\n\treturn 2\n}\n")
