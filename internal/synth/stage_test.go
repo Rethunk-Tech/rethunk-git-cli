@@ -154,7 +154,7 @@ func TestPathspecFileCounts_UnreadableUntrackedFileWarns(t *testing.T) {
 		}
 	})
 
-	files, warnings := pathspecFileCounts(ctx, repo, dir, "secret.txt", true)
+	files, warnings := pathspecFileCounts(ctx, repo, dir, "secret.txt", true, nil)
 
 	for _, f := range files {
 		if f.path == "secret.txt" {
@@ -423,11 +423,12 @@ func TestPlanAndStageSpawnsDoNotGrowWithFiles(t *testing.T) {
 	ctx := t.Context()
 	dir, repo := gittest.New(ctx, t)
 	const files = 6
-	var targets []Target
+	var targets, pathTargets []Target
 	for i := range files {
 		name := fmt.Sprintf("f%d.go", i)
 		gittest.Write(t, dir, name, "package p\n\nfunc F() int { return 0 }\n")
 		targets = append(targets, AnchorTarget(name, "F"))
+		pathTargets = append(pathTargets, PathTarget(name))
 	}
 	gittest.Git(ctx, t, dir, "add", ".")
 	gittest.Git(ctx, t, dir, "commit", "-q", "-m", "chore: initial")
@@ -451,18 +452,26 @@ func TestPlanAndStageSpawnsDoNotGrowWithFiles(t *testing.T) {
 		return info.Size()
 	}
 
+	if _, err := PlanStage(ctx, repo, dir, pathTargets); err != nil {
+		t.Fatal(err)
+	}
+	pathPlanned := spawns()
+	if want := int64(2*files + 2); pathPlanned != want {
+		t.Errorf("PlanStage ran %d git calls for %d path targets; want %d (one check-ignore, one rev-parse, numstat and ls-files --others each)", pathPlanned, files, want)
+	}
+
 	plan, err := PlanStage(ctx, repo, dir, targets)
 	if err != nil {
 		t.Fatal(err)
 	}
-	planned := spawns()
+	planned := spawns() - pathPlanned
 	if planned != 4 {
 		t.Errorf("PlanStage ran %d git calls for %d files; want 4 (check-ignore, ls-files -u, ls-files -v, cat-file --batch)", planned, files)
 	}
 	if err := plan.StageInto(ctx, repo, dir, repo); err != nil {
 		t.Fatal(err)
 	}
-	if staged := spawns() - planned; staged != files+1 {
+	if staged := spawns() - planned - pathPlanned; staged != files+1 {
 		t.Errorf("StageInto ran %d git calls for %d files; want %d (one hash-object each, one update-index)", staged, files, files+1)
 	}
 	if got := gittest.Git(ctx, t, dir, "diff", "--cached", "--name-only"); strings.Count(got, "\n") != files {

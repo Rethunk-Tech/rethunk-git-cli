@@ -218,7 +218,7 @@ func planStage(ctx context.Context, repo *gitx.Repo, root string, targets []Targ
 	reads := prefetchPlanReads(ctx, repo, targets, base)
 	for _, t := range targets {
 		if t.Pathspec != "" {
-			if err := plan.planPathspec(ctx, repo, root, t); err != nil {
+			if err := plan.planPathspec(ctx, repo, root, t, reads); err != nil {
 				return nil, err
 			}
 			continue
@@ -309,7 +309,7 @@ func (p *Plan) markNormalizedUnchanged(ctx context.Context, repo *gitx.Repo) err
 	return nil
 }
 
-func (p *Plan) planPathspec(ctx context.Context, repo *gitx.Repo, root string, t Target) error {
+func (p *Plan) planPathspec(ctx context.Context, repo *gitx.Repo, root string, t Target, reads *planReads) error {
 	// Pathspec magic (leading ":") is a pattern, not a path --
 	// check-ignore does not accept the same magic forms `git add`
 	// does (e.g. ":(glob)**/*.txt" is not a valid check-ignore
@@ -318,7 +318,7 @@ func (p *Plan) planPathspec(ctx context.Context, repo *gitx.Repo, root string, t
 	// gitignored path. The refusal in docs/ANCHORS.md is about a
 	// caller naming one concrete path, so it only applies there.
 	if !strings.HasPrefix(t.Pathspec, ":") {
-		if err := checkGitignoreRefusal(ctx, repo, t.Pathspec, nil); err != nil {
+		if err := checkGitignoreRefusal(ctx, repo, t.Pathspec, reads); err != nil {
 			return err
 		}
 	}
@@ -341,7 +341,7 @@ func (p *Plan) planPathspec(ctx context.Context, repo *gitx.Repo, root string, t
 	// stages every file under it, and a single summed total says
 	// nothing about which. `rgit diff` already breaks the same
 	// change down this way, and the two are supposed to agree.
-	files, warnings := pathspecFileCounts(ctx, repo, root, gitSpec, literal)
+	files, warnings := pathspecFileCounts(ctx, repo, root, gitSpec, literal, reads)
 	p.CountingWarnings = append(p.CountingWarnings, warnings...)
 	switch quiet := len(files) == 0 && len(warnings) == 0; {
 	case !quiet:
@@ -775,6 +775,23 @@ type planReads struct {
 	hasTags  bool
 	rev      string
 	blobs    map[string]gitx.BatchCatFileResult
+
+	// The committable base cannot change during one plan, so the first
+	// pathspec target's answer, error included, serves the rest.
+	commitBase     string
+	commitBaseErr  error
+	commitBaseRead bool
+}
+
+func (r *planReads) committableBase(ctx context.Context, repo *gitx.Repo) (string, error) {
+	if r == nil {
+		return repo.CommittableBase(ctx)
+	}
+	if !r.commitBaseRead {
+		r.commitBase, r.commitBaseErr = repo.CommittableBase(ctx)
+		r.commitBaseRead = true
+	}
+	return r.commitBase, r.commitBaseErr
 }
 
 // maxBatchedPathArgs keeps the batched `ls-files` argument list under the
@@ -782,22 +799,30 @@ type planReads struct {
 const maxBatchedPathArgs = 16 << 10
 
 func prefetchPlanReads(ctx context.Context, repo *gitx.Repo, targets []Target, base string) *planReads {
-	var paths []string
+	var paths, ignorable []string
 	seen := map[string]bool{}
 	size := 0
 	for _, t := range targets {
-		if path := t.Symbol.Path; t.Pathspec == "" && !seen[path] {
+		if t.Pathspec != "" {
+			// Magic pathspecs are never checked: planPathspec says why.
+			if !strings.HasPrefix(t.Pathspec, ":") {
+				ignorable = append(ignorable, t.Pathspec)
+			}
+			continue
+		}
+		if path := t.Symbol.Path; !seen[path] {
 			seen[path] = true
 			paths = append(paths, path)
+			ignorable = append(ignorable, path)
 			size += len(path) + len(":(literal) ")
 		}
 	}
 	reads := &planReads{rev: base}
+	if ignored, err := repo.CheckIgnoreAll(ctx, ignorable); err == nil {
+		reads.ignored = ignored
+	}
 	if len(paths) == 0 {
 		return reads
-	}
-	if ignored, err := repo.CheckIgnoreAll(ctx, paths); err == nil {
-		reads.ignored = ignored
 	}
 	if unmerged, err := repo.UnmergedPaths(ctx); err == nil {
 		reads.unmerged = unmerged
@@ -1465,10 +1490,10 @@ type pathFile struct {
 // expand against the index, so this listing is never the commit list. But a
 // preview built on a partial answer must say so rather than presenting an
 // understated total as if it were exact.
-func pathspecFileCounts(ctx context.Context, repo *gitx.Repo, root, pathspec string, withUntracked bool) (out []pathFile, warnings []string) {
+func pathspecFileCounts(ctx context.Context, repo *gitx.Repo, root, pathspec string, withUntracked bool, reads *planReads) (out []pathFile, warnings []string) {
 	seen := map[string]bool{}
 
-	base, err := repo.CommittableBase(ctx)
+	base, err := reads.committableBase(ctx, repo)
 	var entries []gitx.NumstatEntry
 	if err == nil {
 		// --no-renames: a rename inside the pathspec is listed as the
