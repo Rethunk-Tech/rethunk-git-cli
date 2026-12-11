@@ -48,13 +48,13 @@ timeout = "10m"
 needs = ["build"]
 run = "make test-race"
 
-# CI's `full` job SQL lane (rgit_sql). e2e: it needs the generated SQL parser
-# (tree-sitter-cli, `make sql-parser`) and about 20 s of extra cgo compile.
+# The SQL lane (rgit_sql), limited to the packages holding rgit_sql files. CI runs
+# it in the full job, which has the tree-sitter CLI the unit lane lacks.
 [gates.test-sql]
-e2e = true
 timeout = "10m"
 needs = ["build"]
-run = "{ [ -f internal/resolve/sqlgrammar/csrc/parser.c ] || make sql-parser; } && go test -tags rgit_sql -short ./..."
+run = "[ \"${GITHUB_ACTIONS:-}\" = true ] && exit 0; { [ -f internal/resolve/sqlgrammar/csrc/parser.c ] || make sql-parser; } && go test -tags rgit_sql -short ./cmd/rgit ./internal/resolve/... && go test -tags rgit_sql -short -run SQL ./internal/app"
+env = { GOFLAGS = "-race" }
 
 # CI's `xcheck` job: every grammar against its live language server, strict.
 # e2e: it fails unless every server (gopls, rust-analyzer, marksman, vtsls, zsh

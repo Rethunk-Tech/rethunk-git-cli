@@ -96,6 +96,16 @@ jobs:
       # absent from the runner.
       - run: go test -race -coverpkg=./... -coverprofile=coverage.out ./...
       - run: go tool cover -func=coverage.out | tail -1
+      # The SQL lane runs here, beside the tree-sitter CLI this job already
+      # installs, rather than ahead of make cross on the slowest job.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: sql-csrc
+        with:
+          path: internal/resolve/sqlgrammar/csrc
+          key: sql-csrc-${{ runner.os }}-${{ env.TREE_SITTER_CLI_VERSION }}-${{ hashFiles('cmd/rgit-install/**', '!cmd/rgit-install/*_test.go') }}
+      - if: steps.sql-csrc.outputs.cache-hit != 'true'
+        run: make sql-parser
+      - run: go test -tags rgit_sql -short ./...
 
   # Every other Go job here builds for linux/amd64 only, so without this one
   # the published linux/arm64 and windows binaries would first be compiled
@@ -159,7 +169,6 @@ jobs:
           PATH="$d/node_modules/.bin:$PATH" make sql-parser
       - name: require generated SQL parser
         run: test -f internal/resolve/sqlgrammar/csrc/parser.c
-      - run: go test -tags rgit_sql -short ./...
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/go-build
