@@ -158,10 +158,7 @@ func buildDiffOptions(ctx context.Context, f *diffFlags, positionals []string, r
 	// Revisions named as separate positionals are range ends too, and must be
 	// known before a ".."-bearing path is tested against them.
 	revs := cli.GitRevisionResolver{Repo: repo, Memo: map[string]bool{}}
-	positionals, err := expandParentShorthand(ctx, positionals, &checker, revs)
-	if err != nil {
-		return diffpkg.Options{}, printClassifyError(stderr, err)
-	}
+	positionals = expandParentShorthand(ctx, positionals, &checker, revs)
 	for _, a := range positionals {
 		if a == "--" {
 			break
@@ -339,8 +336,10 @@ func writeDiffNames(w io.Writer, porcelain string, withStatus bool) {
 }
 
 // expandParentShorthand rewrites git's REV^! (the commit against its first
-// parent) to the range REV^..REV, which the range rules already handle.
-func expandParentShorthand(ctx context.Context, positionals []string, checker *cli.GitPathChecker, revs cli.GitRevisionResolver) ([]string, error) {
+// parent) to the range REV^..REV, which the range rules already handle. A
+// token it cannot check is left as typed: classification asks git the same
+// questions next and reports the failure.
+func expandParentShorthand(ctx context.Context, positionals []string, checker *cli.GitPathChecker, revs cli.GitRevisionResolver) []string {
 	out := slices.Clone(positionals)
 	for i, a := range out {
 		if a == "--" {
@@ -351,18 +350,13 @@ func expandParentShorthand(ctx context.Context, positionals []string, checker *c
 			continue
 		}
 		if exists, err := checker.ExistsInWorktreeOrHEAD(ctx, a); err != nil || exists {
-			if err != nil {
-				return nil, err
-			}
 			continue
 		}
-		if ok, err := revs.ResolvesAsRevision(ctx, rev+"^"); err != nil {
-			return nil, err
-		} else if ok {
+		if ok, err := revs.ResolvesAsRevision(ctx, rev+"^"); err == nil && ok {
 			out[i] = rev + "^.." + rev
 		}
 	}
-	return out, nil
+	return out
 }
 
 func refuseDiffFormatConflict(porcelain, asJSON, patch, quiet bool, stderr io.Writer) exitcode.Code {
