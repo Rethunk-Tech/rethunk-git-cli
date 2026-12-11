@@ -160,6 +160,20 @@ func TestRunFindAbsDir(t *testing.T) {
 	qt.Assert(t, qt.DeepEquals(findHeaderNames(t, stdout), []string{"abc", "ABC", "abcd", "xabc", "aXbXc"}))
 }
 
+func TestRunFindSeesUntrackedAndFileScope(t *testing.T) {
+	t.Parallel()
+	dir := findRankRepo(t)
+	writeAppFile(t, dir, "new.go", "package demo\n\nfunc BrandNewThing() {}\n")
+
+	stdout, stderr, code := runApp(t, "-C", dir, "find", "--names", "BrandNewThing")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr %q", stderr))
+	qt.Assert(t, qt.DeepEquals(findHeaderNames(t, stdout), []string{"BrandNewThing"}))
+
+	stdout, _, code = runApp(t, "-C", dir, "find", "--names", "Brand", "new.go")
+	qt.Assert(t, qt.Equals(code, exitcode.Success))
+	qt.Assert(t, qt.DeepEquals(findHeaderNames(t, stdout), []string{"BrandNewThing"}))
+}
+
 func TestRunFindDottedQuery(t *testing.T) {
 	t.Parallel()
 	dir, _ := gittest.New(t.Context(), t)
@@ -277,7 +291,7 @@ func TestRun_FindAndSymbolsThroughSymlinkedCwd(t *testing.T) {
 	qt.Assert(t, qt.StringContains(stdout, "A"))
 }
 
-func TestRunFindDirThatIsAFileIsUsage(t *testing.T) {
+func TestRunFindFileScopeWithoutMatchIsNoMatch(t *testing.T) {
 	t.Parallel()
 	dir := findRankRepo(t)
 	file := filepath.Join(dir, "afile.txt")
@@ -285,8 +299,8 @@ func TestRunFindDirThatIsAFileIsUsage(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, stderr, code := runApp(t, "-C", dir, "find", "init", "afile.txt")
-	qt.Assert(t, qt.Equals(code, exitcode.InvalidUsage))
-	qt.Assert(t, qt.StringContains(stderr, `not a directory "afile.txt"`))
+	qt.Assert(t, qt.Equals(code, findNoMatch))
+	qt.Assert(t, qt.Not(qt.StringContains(stderr, "not a directory")))
 	qt.Assert(t, qt.Not(qt.StringContains(stderr, "rev-parse")))
 }
 

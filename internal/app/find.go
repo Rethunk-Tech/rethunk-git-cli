@@ -20,10 +20,10 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/synth"
 )
 
-const findHelp = `usage: rgit find [--bodies N] [--limit N] [--names] [--json] <query> [dir...] (parsers: use --json for JSON records)
+const findHelp = `usage: rgit find [--bodies N] [--limit N] [--names] [--json] <query> [dir-or-file...] (parsers: use --json for JSON records)
 
-Find declared symbols matching <query> in tracked files under each dir (default:
-the repository root) and print their code. Extensionless shebang scripts are
+Find declared symbols matching <query> in tracked and untracked-not-ignored files
+under each dir, or in a named file (default: the repository root) and print their code. Extensionless shebang scripts are
 included, as with symbols.
 
 Match order is exact name, case-insensitive exact, prefix, substring, then
@@ -181,12 +181,12 @@ func runFind(ctx context.Context, dir string, args []string, stdout, stderr io.W
 	return exitcode.Success
 }
 
-// listFindFiles lists the tracked files under pathspecs and, from the same
+// listFindFiles lists the tracked and untracked-not-ignored files under pathspecs and, from the same
 // listing's status tags, which of them are plain index entries: not
 // unmerged, skip-worktree or assume-unchanged. Those need no per-file index
 // probe before they are read.
 func listFindFiles(ctx context.Context, repo *gitx.Repo, pathspecs []string) (files []string, plain map[string]bool, err error) {
-	extra := []string{"-v"}
+	extra := []string{"-v", "--cached", "--others", "--exclude-standard"}
 	if len(pathspecs) > 0 {
 		extra = append(append(extra, "--"), pathspecs...)
 	}
@@ -202,7 +202,8 @@ func listFindFiles(ctx context.Context, repo *gitx.Repo, pathspecs []string) (fi
 			continue
 		}
 		files = append(files, path)
-		if tag == "H" {
+		// "?" is an untracked file: no index entry, so no index bits to probe.
+		if tag == "H" || tag == "?" {
 			plain[path] = true
 		}
 	}
@@ -240,11 +241,11 @@ func planFindSearches(ctx context.Context, chdir string, dirs []string, stderr i
 			fmt.Fprintf(stderr, "rgit: find: no such directory %q\n%s", d, usageHint(findHelp))
 			return nil, exitcode.InvalidUsage
 		}
+		openAt := abs
 		if !fi.IsDir() {
-			fmt.Fprintf(stderr, "rgit: find: not a directory %q\n%s", d, usageHint(findHelp))
-			return nil, exitcode.InvalidUsage
+			openAt = filepath.Dir(abs)
 		}
-		root, _, repo, code := openRepo(ctx, abs, stderr)
+		root, _, repo, code := openRepo(ctx, openAt, stderr)
 		if code != exitcode.Success {
 			return nil, code
 		}
