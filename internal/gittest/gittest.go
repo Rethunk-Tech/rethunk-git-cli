@@ -272,6 +272,19 @@ func Commit(ctx context.Context, t testing.TB, dir, message string) {
 	Git(ctx, t, dir, "commit", "-q", "-m", message)
 }
 
+// CommitAt is Commit with author and committer date pinned to date on that
+// one command, so a test needs neither t.Setenv nor to give up t.Parallel.
+func CommitAt(ctx context.Context, t testing.TB, dir, message, date string) {
+	t.Helper()
+	Git(ctx, t, dir, "add", "-A")
+	cmd := exec.CommandContext(ctx, "git", "commit", "-q", "-m", message) //nolint:gosec // fixed arguments to the real git binary
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git commit: %v: %s", err, out)
+	}
+}
+
 // Unmerged rewrites path's index entry as a conflict, staging the same blob
 // at all three merge stages. A real merge is not needed to produce one, and
 // the index is the only thing rgit reads to tell a conflicted path apart.

@@ -1982,18 +1982,6 @@ func featWorktree(t *testing.T, dir string) (wt, tip string) {
 	return branchWorktree(t, dir, "feat", "feat.txt", "feat\n")
 }
 
-func initBareOrigin(t *testing.T, dir string) string {
-	t.Helper()
-	bare := t.TempDir()
-	gitOut(t, bare, "init", "--bare", "-b", "main")
-	gitOut(t, dir, "remote", "add", "origin", bare)
-	gitOut(t, dir, "push", "-u", "origin", "HEAD")
-	gitOut(t, dir, "fetch", "origin")
-	br := strings.TrimSpace(gitOut(t, dir, "rev-parse", "--abbrev-ref", "HEAD"))
-	gitOut(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/"+br)
-	return bare
-}
-
 // assertNoFleetTouch pins that land leaves no fleet-touch inbox behind: nothing reads it any more.
 func assertNoFleetTouch(t *testing.T, d landDeps) {
 	t.Helper()

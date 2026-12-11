@@ -276,20 +276,18 @@ func TestRun_LogSourceRevisionListsThatExtent(t *testing.T) {
 // together -- so the filtering is proven to be git's own, not a string
 // match this command invents.
 func TestRun_LogPathScopedSinceAndUntil(t *testing.T) {
-	dir := chdirTempRepo(t) // "chore: initial", undated (today)
+	t.Parallel()
+	dir := tempRepo(t) // "chore: initial", undated (today)
 
-	t.Setenv("GIT_AUTHOR_DATE", "2020-01-01T00:00:00")
-	t.Setenv("GIT_COMMITTER_DATE", "2020-01-01T00:00:00")
 	writeAppFile(t, dir, "old.txt", "old\n")
-	gittest.Commit(t.Context(), t, dir, "chore: old commit")
+	gittest.CommitAt(t.Context(), t, dir, "chore: old commit", "2020-01-01T00:00:00")
 
-	t.Setenv("GIT_AUTHOR_DATE", "2030-01-01T00:00:00")
-	t.Setenv("GIT_COMMITTER_DATE", "2030-01-01T00:00:00")
 	writeAppFile(t, dir, "new.txt", "new\n")
-	gittest.Commit(t.Context(), t, dir, "chore: new commit")
+	gittest.CommitAt(t.Context(), t, dir, "chore: new commit", "2030-01-01T00:00:00")
 
 	t.Run("--since alone excludes the earlier commit", func(t *testing.T) {
-		stdout, stderr, code := runApp(t, "log", "--since=2025-01-01")
+		t.Parallel()
+		stdout, stderr, code := runApp(t, "-C", dir, "log", "--since=2025-01-01")
 		qt.Assert(t, qt.Equals(code, exitcode.Success))
 		qt.Assert(t, qt.Equals(stderr, ""))
 		qt.Assert(t, qt.StringContains(stdout, "new commit"))
@@ -297,14 +295,16 @@ func TestRun_LogPathScopedSinceAndUntil(t *testing.T) {
 	})
 
 	t.Run("--until alone excludes the later commit", func(t *testing.T) {
-		stdout, _, code := runApp(t, "log", "--until=2025-01-01")
+		t.Parallel()
+		stdout, _, code := runApp(t, "-C", dir, "log", "--until=2025-01-01")
 		qt.Assert(t, qt.Equals(code, exitcode.Success))
 		qt.Assert(t, qt.StringContains(stdout, "old commit"))
 		qt.Assert(t, qt.Not(qt.StringContains(stdout, "new commit")))
 	})
 
 	t.Run("--since and --until together bound both ends", func(t *testing.T) {
-		stdout, _, code := runApp(t, "log", "--since=2019-01-01", "--until=2021-01-01")
+		t.Parallel()
+		stdout, _, code := runApp(t, "-C", dir, "log", "--since=2019-01-01", "--until=2021-01-01")
 		qt.Assert(t, qt.Equals(code, exitcode.Success))
 		qt.Assert(t, qt.StringContains(stdout, "old commit"))
 		qt.Assert(t, qt.Not(qt.StringContains(stdout, "new commit")))
@@ -313,28 +313,23 @@ func TestRun_LogPathScopedSinceAndUntil(t *testing.T) {
 }
 
 func TestRun_LogAnchorSince(t *testing.T) {
-	dir := chdirTempRepo(t)
+	t.Parallel()
+	dir := tempRepo(t)
 
-	t.Setenv("GIT_AUTHOR_DATE", "2020-01-01T00:00:00")
-	t.Setenv("GIT_COMMITTER_DATE", "2020-01-01T00:00:00")
 	writeAppFile(t, dir, "a.go", "package a\n\n// A returns one.\nfunc A() int {\n\treturn 10\n}\n\nfunc B() int {\n\treturn 2\n}\n")
-	gitOut(t, dir, "add", "a.go")
-	gitOut(t, dir, "commit", "-m", "fix(a): old anchor change")
+	gittest.CommitAt(t.Context(), t, dir, "fix(a): old anchor change", "2020-01-01T00:00:00")
 
-	t.Setenv("GIT_AUTHOR_DATE", "2030-01-01T00:00:00")
-	t.Setenv("GIT_COMMITTER_DATE", "2030-01-01T00:00:00")
 	writeAppFile(t, dir, "a.go", "package a\n\n// A returns one.\nfunc A() int {\n\treturn 20\n}\n\nfunc B() int {\n\treturn 2\n}\n")
-	gitOut(t, dir, "add", "a.go")
-	gitOut(t, dir, "commit", "-m", "fix(a): new anchor change")
+	gittest.CommitAt(t.Context(), t, dir, "fix(a): new anchor change", "2030-01-01T00:00:00")
 
-	stdout, stderr, code := runApp(t, "log", "a.go:A", "--since=2029-01-01")
+	stdout, stderr, code := runApp(t, "-C", dir, "log", "a.go:A", "--since=2029-01-01")
 	qt.Assert(t, qt.Equals(code, exitcode.Success))
 	qt.Assert(t, qt.Equals(stderr, ""))
 	qt.Assert(t, qt.StringContains(stdout, "fix(a): new anchor change"))
 	qt.Assert(t, qt.Not(qt.StringContains(stdout, "fix(a): old anchor change")))
 	qt.Assert(t, qt.Not(qt.StringContains(stdout, "chore: initial")))
 
-	stdout, stderr, code = runApp(t, "log", "a.go:A", "--until=2025-01-01")
+	stdout, stderr, code = runApp(t, "-C", dir, "log", "a.go:A", "--until=2025-01-01")
 	qt.Assert(t, qt.Equals(code, exitcode.Success))
 	qt.Assert(t, qt.Equals(stderr, ""))
 	qt.Assert(t, qt.StringContains(stdout, "fix(a): old anchor change"))
@@ -343,7 +338,8 @@ func TestRun_LogAnchorSince(t *testing.T) {
 
 	for _, args := range [][]string{{"-n", "1"}, {"--max-count=1"}} {
 		t.Run("anchor max-count "+strings.Join(args, " "), func(t *testing.T) {
-			stdout, stderr, code := runApp(t, append([]string{"log", "a.go:A"}, args...)...)
+			t.Parallel()
+			stdout, stderr, code := runApp(t, append([]string{"-C", dir, "log", "a.go:A"}, args...)...)
 			qt.Assert(t, qt.Equals(code, exitcode.Success))
 			qt.Assert(t, qt.Equals(stderr, ""))
 			qt.Assert(t, qt.StringContains(stdout, "fix(a): new anchor change"))
@@ -761,9 +757,11 @@ func TestRun_LogSurvivesWorktreeDeletion(t *testing.T) {
 // tree-sitter at the boundary, reaches the pre-rename commit under the old
 // name.
 func TestRun_LogFollowRenameCrossesARenameThatReordersTheSymbol(t *testing.T) {
+	t.Parallel()
 	dir := renameReorderFixture(t)
 
 	t.Run("without the flag, history stops at the rename", func(t *testing.T) {
+		t.Parallel()
 		stdout, stderr, code := runApp(t, "-C", dir, "log", "new.go:Foo")
 		qt.Assert(t, qt.Equals(code, exitcode.Success))
 		qt.Assert(t, qt.Equals(stderr, ""))
@@ -773,6 +771,7 @@ func TestRun_LogFollowRenameCrossesARenameThatReordersTheSymbol(t *testing.T) {
 	})
 
 	t.Run("--follow-rename reaches the pre-rename commit", func(t *testing.T) {
+		t.Parallel()
 		stdout, stderr, code := runApp(t, "-C", dir, "log", "new.go:Foo", "--follow-rename")
 		qt.Assert(t, qt.Equals(code, exitcode.Success))
 		qt.Assert(t, qt.Equals(stderr, ""))
@@ -785,6 +784,7 @@ func TestRun_LogFollowRenameCrossesARenameThatReordersTheSymbol(t *testing.T) {
 	})
 
 	t.Run("--follow-rename --porcelain keeps the two-field record shape across segments", func(t *testing.T) {
+		t.Parallel()
 		stdout, _, code := runApp(t, "-C", dir, "log", "new.go:Foo", "--follow-rename", "--porcelain")
 		qt.Assert(t, qt.Equals(code, exitcode.Success))
 		lines := strings.Split(strings.TrimRight(stdout, "\n"), "\n")
@@ -795,6 +795,7 @@ func TestRun_LogFollowRenameCrossesARenameThatReordersTheSymbol(t *testing.T) {
 	})
 
 	t.Run("--follow-rename --json is one document holding commits from both sides of the rename", func(t *testing.T) {
+		t.Parallel()
 		stdout, stderr, code := runApp(t, "-C", dir, "log", "new.go:Foo", "--follow-rename", "--json")
 		qt.Assert(t, qt.Equals(code, exitcode.Success))
 		qt.Assert(t, qt.Equals(stderr, ""))
@@ -810,6 +811,7 @@ func TestRun_LogFollowRenameCrossesARenameThatReordersTheSymbol(t *testing.T) {
 	})
 
 	t.Run("--follow-rename forwards date bounds across segments", func(t *testing.T) {
+		t.Parallel()
 		stdout, stderr, code := runApp(t, "-C", dir, "log", "new.go:Foo", "--follow-rename", "--since=2021-01-01")
 		qt.Assert(t, qt.Equals(code, exitcode.Success))
 		qt.Assert(t, qt.Equals(stderr, ""))
@@ -819,6 +821,7 @@ func TestRun_LogFollowRenameCrossesARenameThatReordersTheSymbol(t *testing.T) {
 	})
 
 	t.Run("--source at HEAD with --follow-rename reaches the pre-rename commit", func(t *testing.T) {
+		t.Parallel()
 		stdout, stderr, code := runApp(t, "-C", dir, "log", "--source", "HEAD", "--follow-rename", "new.go:Foo")
 		qt.Assert(t, qt.Equals(code, exitcode.Success))
 		qt.Assert(t, qt.Equals(stderr, ""))
@@ -828,6 +831,7 @@ func TestRun_LogFollowRenameCrossesARenameThatReordersTheSymbol(t *testing.T) {
 	})
 
 	t.Run("--source at the rename with --follow-rename still crosses it", func(t *testing.T) {
+		t.Parallel()
 		stdout, stderr, code := runApp(t, "-C", dir, "log", "--source", "HEAD~1", "--follow-rename", "new.go:Foo")
 		qt.Assert(t, qt.Equals(code, exitcode.Success))
 		qt.Assert(t, qt.Equals(stderr, ""))
@@ -837,6 +841,7 @@ func TestRun_LogFollowRenameCrossesARenameThatReordersTheSymbol(t *testing.T) {
 	})
 
 	t.Run("--source without --follow-rename stays on the current name", func(t *testing.T) {
+		t.Parallel()
 		stdout, stderr, code := runApp(t, "-C", dir, "log", "--source", "HEAD", "new.go:Foo")
 		qt.Assert(t, qt.Equals(code, exitcode.Success))
 		qt.Assert(t, qt.Equals(stderr, ""))
