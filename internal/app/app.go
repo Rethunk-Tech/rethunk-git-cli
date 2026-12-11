@@ -164,9 +164,15 @@ func Run(ctx context.Context, version string, args []string, stdout, stderr io.W
 	case "land":
 		return runLand(ctx, dir, args[1:], stdout, stderr)
 	case "release":
+		if code := refuseUnsupportedJSON(asJSON || hasJSONFlag(args[1:]), "release", stderr); code != exitcode.Success {
+			return code
+		}
 		return runRelease(ctx, dir, args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "rgit: unknown command %q\n", args[0])
+		if hint := unknownCommandHint(args[0]); hint != "" {
+			fmt.Fprintln(stderr, hint)
+		}
 		fmt.Fprintln(stderr, usageLine)
 		return exitcode.InvalidUsage
 	}
@@ -283,4 +289,63 @@ func parseChdir(args []string, stderr io.Writer) (dir string, rest []string, cod
 		return "", nil, exitcode.GitFailure, false
 	}
 	return dir, args, exitcode.Success, true
+}
+
+// gitVerbRemedy maps git verbs rgit has a counterpart for to that counterpart.
+var gitVerbRemedy = map[string]string{
+	"push":   "rgit land",
+	"status": "rgit context",
+	"add":    "rgit commit --stage-only",
+}
+
+// gitVerbs are git commands rgit does not wrap at all.
+var gitVerbs = map[string]bool{
+	"checkout": true, "switch": true, "branch": true, "merge": true, "rebase": true,
+	"pull": true, "fetch": true, "clone": true, "init": true, "reset": true,
+	"stash": true, "tag": true, "remote": true, "restore": true, "rm": true,
+	"mv": true, "cherry-pick": true, "revert": true, "config": true, "clean": true,
+}
+
+// unknownCommandHint names the nearest rgit command by edit distance, or
+// points a git verb at its rgit counterpart or at plain git.
+func unknownCommandHint(cmd string) string {
+	if r, ok := gitVerbRemedy[cmd]; ok {
+		return "rgit does not wrap git " + cmd + "; use " + r
+	}
+	if gitVerbs[cmd] {
+		return "rgit does not wrap git " + cmd + "; run git " + cmd
+	}
+	best, bestD := "", 3
+	for c := range strings.FieldsSeq(rgitSubcommands) {
+		if strings.HasPrefix(c, "-") {
+			continue
+		}
+		if d := editDistance(cmd, c); d < bestD {
+			best, bestD = c, d
+		}
+	}
+	if best != "" {
+		return "did you mean: " + best + "?"
+	}
+	return ""
+}
+
+func editDistance(a, b string) int {
+	prev := make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		cur := make([]int, len(b)+1)
+		cur[0] = i
+		for j := 1; j <= len(b); j++ {
+			c := 1
+			if a[i-1] == b[j-1] {
+				c = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+c)
+		}
+		prev = cur
+	}
+	return prev[len(b)]
 }

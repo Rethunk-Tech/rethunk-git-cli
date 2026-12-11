@@ -262,6 +262,26 @@ func TestRun_UsageErrors(t *testing.T) {
 		args: []string{"commit", "-m", "feat(x): y"},
 		want: "commit requires at least one target",
 	}, {
+		name: "commit: -a names the whole-repo target",
+		args: []string{"commit", "-a", "-m", "feat(x): y", "a.go"},
+		want: "name . for the tracked whole-repo target",
+	}, {
+		name: "commit: -c is refused with the reuse-message remedy",
+		args: []string{"commit", "-c", "HEAD", "a.go"},
+		want: "use --reuse-message",
+	}, {
+		name: "unknown command: typo gets a suggestion",
+		args: []string{"comit"},
+		want: "did you mean: commit?",
+	}, {
+		name: "unknown command: git verb gets its counterpart",
+		args: []string{"push"},
+		want: "use rgit land",
+	}, {
+		name: "land: --jobs= and --repo parse like their spaced forms",
+		args: []string{"land", "--jobs=0", "--repo", "."},
+		want: "--jobs needs a positive count",
+	}, {
 		name: "commit: an unknown flag is a usage error",
 		args: []string{"commit", "--no-such-flag", "-m", "feat(x): y", "a.go"},
 		want: "unknown flag",
@@ -548,6 +568,7 @@ func TestRun_CommitExitCodes(t *testing.T) {
 		_, stderr, code := runApp(t, "-C", dir, "commit", "-m", "chore: leak", "secret.log")
 		qt.Assert(t, qt.Equals(code, exitcode.PathRefused))
 		qt.Assert(t, qt.StringContains(stderr, "gitignored and untracked"))
+		qt.Assert(t, qt.StringContains(stderr, "git add -f secret.log"))
 	})
 }
 
