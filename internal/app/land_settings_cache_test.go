@@ -3,6 +3,8 @@ package app
 import (
 	"errors"
 	"path/filepath"
+	"strconv"
+	"sync"
 	"testing"
 	"time"
 )
@@ -171,5 +173,26 @@ func TestGHSettingsCacheFutureDatedEntryRereads(t *testing.T) {
 	}
 	if inner.squash != 2 {
 		t.Fatalf("inner reached %d times after the clock moved back, want 2", inner.squash)
+	}
+}
+
+// Repos landing at once share one cache: each one's answer must survive the others' saves.
+func TestGHSettingsCacheKeepsConcurrentUpdates(t *testing.T) {
+	c, _ := newSettingsTestCache(t, &settingsProbeGH{})
+	const repos = 16
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range repos {
+		wg.Go(func() {
+			<-start
+			c.update("o/r"+strconv.Itoa(i), func(rs *ghRepoSettings) {
+				rs.SquashMerge = &ghFlagEntry{Read: c.now(), Allowed: true}
+			})
+		})
+	}
+	close(start)
+	wg.Wait()
+	if got := len(c.load().Repos); got != repos {
+		t.Fatalf("cache holds %d repos after %d concurrent updates", got, repos)
 	}
 }

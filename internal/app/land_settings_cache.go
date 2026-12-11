@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/util"
@@ -49,6 +50,8 @@ type ghSettingsCache struct {
 	gitHub
 	path string
 	now  func() time.Time
+	// mu holds one load-mutate-save at a time, so repos landing at once keep each other's entries.
+	mu sync.Mutex
 }
 
 func newGHSettingsCache(inner gitHub, path string) *ghSettingsCache {
@@ -137,6 +140,8 @@ func laterOf(a, b time.Time) time.Time {
 
 // update applies mutate to slug's settings, reading the file fresh so other keys survive.
 func (c *ghSettingsCache) update(slug string, mutate func(*ghRepoSettings)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	f := c.load()
 	if f.Repos == nil {
 		f.Repos = map[string]*ghRepoSettings{}
@@ -157,6 +162,8 @@ func (c *ghSettingsCache) update(slug string, mutate func(*ghRepoSettings)) {
 
 // forget drops slug's cached answers so the next land reads them again.
 func (c *ghSettingsCache) forget(slug string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	f := c.load()
 	if _, ok := f.Repos[slug]; !ok {
 		return
