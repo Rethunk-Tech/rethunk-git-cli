@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
 )
@@ -243,6 +244,12 @@ type GitPathChecker struct {
 	// reading a deleted file at an old revision was refused as
 	// unclassifiable rather than resolved.
 	ExtraRevs []string
+
+	// asked remembers git's answer per path and ExtraRevs: a checker lives
+	// for one command's classification, which never changes the index or a
+	// tree, and callers classify the same token more than once.
+	asked   map[string]bool
+	askedMu sync.Mutex
 }
 
 func (c *GitPathChecker) ExistsInWorktreeOrHEAD(ctx context.Context, path string) (bool, error) {
@@ -256,6 +263,29 @@ func (c *GitPathChecker) ExistsInWorktreeOrHEAD(ctx context.Context, path string
 		return false, err
 	}
 
+	key := rel + "\x00" + strings.Join(c.ExtraRevs, "\x00")
+	c.askedMu.Lock()
+	exists, ok := c.asked[key]
+	c.askedMu.Unlock()
+	if ok {
+		return exists, nil
+	}
+	exists, err = c.existsInGit(ctx, rel)
+	if err != nil {
+		return false, err
+	}
+	c.askedMu.Lock()
+	if c.asked == nil {
+		c.asked = map[string]bool{}
+	}
+	c.asked[key] = exists
+	c.askedMu.Unlock()
+	return exists, nil
+}
+
+// existsInGit is ExistsInWorktreeOrHEAD past the worktree: the index, HEAD,
+// then ExtraRevs.
+func (c *GitPathChecker) existsInGit(ctx context.Context, rel string) (bool, error) {
 	// Only this path is asked of the index: listing every tracked path to
 	// rule out one colon-bearing name costs memory and time with the tree.
 	ignoreCase, err := c.Repo.IgnoreCase(ctx)

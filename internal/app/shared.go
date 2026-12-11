@@ -471,7 +471,7 @@ func openRepo(ctx context.Context, dir string, stderr io.Writer) (root, prefix s
 }
 
 // openedRepo is a repository openRepo already resolved, with the path checker
-// whose index lookup is cached, handed from log's anchor selection to its
+// that remembers what it asked git, handed from log's anchor selection to its
 // anchor resolution so neither is repeated.
 type openedRepo struct {
 	root, prefix string
