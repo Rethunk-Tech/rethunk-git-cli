@@ -1121,9 +1121,13 @@ func pullRebase(repo string, d landDeps) bool {
 func abortRebase(dir string, d landDeps) {
 	out, _ := d.git.run(dir, "diff", "--name-only", "-z", "--diff-filter=M")
 	unmerged, _ := d.git.run(dir, "diff", "--name-only", "-z", "--diff-filter=U")
+	conflicted := map[string]bool{}
+	for _, name := range gitx.SplitNUL([]byte(unmerged)) {
+		conflicted[name] = true
+	}
 	kept := map[string][]byte{}
 	for _, name := range gitx.SplitNUL([]byte(out)) {
-		if slices.Contains(gitx.SplitNUL([]byte(unmerged)), name) {
+		if conflicted[name] {
 			continue
 		}
 		if b, err := os.ReadFile(filepath.Join(dir, name)); err == nil { //nolint:gosec // git-listed path inside the repo being landed
