@@ -341,7 +341,26 @@ func (p *Plan) planPathspec(ctx context.Context, repo *gitx.Repo, root string, t
 	// change down this way, and the two are supposed to agree.
 	files, warnings := pathspecFileCounts(ctx, repo, root, gitSpec, literal)
 	p.CountingWarnings = append(p.CountingWarnings, warnings...)
-	if len(files) == 0 && len(warnings) == 0 && !strings.HasPrefix(t.Pathspec, ":") && (gitSpec != t.Pathspec || !strings.ContainsAny(t.Pathspec, "*?[\\")) {
+	plain := !strings.HasPrefix(t.Pathspec, ":") && (gitSpec != t.Pathspec || !strings.ContainsAny(t.Pathspec, "*?[\\"))
+	if len(files) == 0 && len(warnings) == 0 && !plain {
+		// A glob or magic pathspec whose every match is an ordinary cached
+		// entry (tag H: not skip-worktree, assume-unchanged or unmerged) has
+		// nothing to stage. No match at all stays git add's error to raise.
+		tagged, err := repo.LsFilesTracked(ctx, "-v", "--", gitSpec)
+		if err != nil {
+			return err
+		}
+		ordinary := len(tagged) > 0
+		for _, entry := range tagged {
+			ordinary = ordinary && strings.HasPrefix(entry, "H ")
+		}
+		if ordinary {
+			p.trackedSpecs = p.trackedSpecs[:len(p.trackedSpecs)-1]
+			p.Results = append(p.Results, TargetResult{Target: t, Outcome: Unchanged, Path: t.Pathspec})
+			return nil
+		}
+	}
+	if len(files) == 0 && len(warnings) == 0 && plain {
 		// Skip-worktree and assume-unchanged entries hide edits from the counts; git add answers for them.
 		skip, assume, _, berr := repo.IndexWorktreeBits(ctx, t.Pathspec)
 		if berr != nil {
