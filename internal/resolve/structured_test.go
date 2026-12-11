@@ -128,42 +128,39 @@ func TestResolve_DeepJSONScaling(t *testing.T) {
 	}
 }
 
-func TestResolve_DeepCSSLinear(t *testing.T) {
-	const depth = 20000
-	lang, ok := ForExtension(".css")
+// assertLinearDepth times DeclOrder at depth and depth/8. A ratio, not a
+// wall-clock bound, so a race-instrumented or loaded run slows both sides:
+// linear work grows about 8x, the quadratic append it guards grows 64x.
+func assertLinearDepth(t *testing.T, ext string, depth int, src func(int) string) {
+	t.Helper()
+	lang, ok := ForExtension(ext)
 	if !ok {
-		t.Fatal(".css is not registered")
+		t.Fatalf("%s is not registered", ext)
 	}
-	start := time.Now()
-	order, err := DeclOrder(lang, []byte(strings.Repeat("a{", depth)+strings.Repeat("}", depth)))
-	if err != nil {
-		t.Fatal(err)
+	measure := func(n int) time.Duration {
+		start := time.Now()
+		order, err := DeclOrder(lang, []byte(src(n)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(order) != n {
+			t.Fatalf("got %d declarations, want %d", len(order), n)
+		}
+		return time.Since(start)
 	}
-	if len(order) != depth {
-		t.Fatalf("got %d declarations, want %d", len(order), depth)
-	}
-	if elapsed := time.Since(start); elapsed > 2*time.Second {
-		t.Fatalf("nested CSS took %s, want linear time", elapsed)
+	small := measure(depth / 8)
+	large := measure(depth)
+	if limit := max(24*small, time.Second); large > limit {
+		t.Fatalf("nested %s scales too slowly: %d levels %s, %d levels %s (limit %s)", ext, depth/8, small, depth, large, limit)
 	}
 }
 
+func TestResolve_DeepCSSLinear(t *testing.T) {
+	assertLinearDepth(t, ".css", 20000, func(n int) string { return strings.Repeat("a{", n) + strings.Repeat("}", n) })
+}
+
 func TestResolve_DeepRustModLinear(t *testing.T) {
-	const depth = 10000
-	lang, ok := ForExtension(".rs")
-	if !ok {
-		t.Fatal(".rs is not registered")
-	}
-	start := time.Now()
-	order, err := DeclOrder(lang, []byte(strings.Repeat("mod a {\n", depth)+strings.Repeat("}\n", depth)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(order) != depth {
-		t.Fatalf("got %d declarations, want %d", len(order), depth)
-	}
-	if elapsed := time.Since(start); elapsed > 2*time.Second {
-		t.Fatalf("nested Rust mods took %s, want linear time", elapsed)
-	}
+	assertLinearDepth(t, ".rs", 10000, func(n int) string { return strings.Repeat("mod a {\n", n) + strings.Repeat("}\n", n) })
 }
 
 func TestOpenContext_CancelledReturnsCtxErr(t *testing.T) {
