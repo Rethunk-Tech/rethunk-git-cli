@@ -518,6 +518,22 @@ func TestCommitDryRunNeedsNoMessage(t *testing.T) {
 	}
 }
 
+// TestCommitDryRun_RefusesMissingCommitAndWordsStageOnly pins that a preview fails like the real
+// commit on a --fixup commit that does not exist, and says "stage" for --stage-only.
+func TestCommitDryRun_RefusesMissingCommitAndWordsStageOnly(t *testing.T) {
+	t.Parallel()
+	dir, _ := gittest.New(t.Context(), t)
+	gittest.Write(t, dir, "new.txt", "hello\n")
+	var stdout, stderr strings.Builder
+	if code := runCommit(t.Context(), dir, []string{"--dry-run", "--fixup=nosuch", "new.txt"}, &stdout, &stderr); code != exitcode.GitFailure {
+		t.Fatalf("--fixup=nosuch = %v; want GitFailure; stderr: %s", code, stderr.String())
+	}
+	stdout.Reset()
+	if code := runCommit(t.Context(), dir, []string{"--dry-run", "--stage-only", "new.txt"}, &stdout, &stderr); code != exitcode.Success || !strings.Contains(stdout.String(), "Would stage:") {
+		t.Fatalf("--stage-only dry run = %v; stdout: %s", code, stdout.String())
+	}
+}
+
 // TestCommit_DirectoryTargetStagesUntrackedFiles pins that a directory (dotdir included) stages its
 // untracked files as git add would, beside its tracked edits, and leaves ignored files out.
 func TestCommit_DirectoryTargetStagesUntrackedFiles(t *testing.T) {

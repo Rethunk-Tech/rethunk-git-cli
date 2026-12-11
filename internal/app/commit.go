@@ -394,6 +394,22 @@ func collapseRepeats(b []byte) []byte {
 	return []byte(strings.Join(out, ""))
 }
 
+// verifyCommitRefs makes a dry run fail on a --fixup/--squash/-C commit that
+// does not exist, as the real commit would.
+func (r *commitRun) verifyCommitRefs(ctx context.Context, repo *gitx.Repo) exitcode.Code {
+	fixup := strings.TrimPrefix(strings.TrimPrefix(r.f.fixup, "amend:"), "reword:")
+	for _, rev := range []string{fixup, r.f.squash, r.f.reuseMessage} {
+		if rev == "" {
+			continue
+		}
+		if _, ok, err := repo.RevParseVerify(ctx, rev+"^{commit}"); err != nil || !ok {
+			fmt.Fprintf(r.stderr, "rgit: could not lookup commit %s\n", rev)
+			return exitcode.GitFailure
+		}
+	}
+	return exitcode.Success
+}
+
 func (r *commitRun) usage(format string, a ...any) exitcode.Code {
 	fmt.Fprintf(r.stderr, "rgit: "+format+"\n", a...)
 	return exitcode.InvalidUsage
@@ -724,7 +740,11 @@ func (r *commitRun) dryRunOutput(results []synth.TargetResult, withTargets bool)
 	case r.asJSON:
 		return r.writeJSON(results)
 	case !r.f.quiet:
-		fmt.Fprintln(r.stdout, "dry run: nothing written, nothing staged. Would commit:")
+		verb := "commit"
+		if r.f.stageOnly {
+			verb = "stage"
+		}
+		fmt.Fprintf(r.stdout, "dry run: nothing written, nothing staged. Would %s:\n", verb)
 		if withTargets {
 			writeTargetListing(r.stdout, results)
 		}
@@ -869,6 +889,9 @@ func (r *commitRun) stageTargets(ctx context.Context, root, prefix string, repo 
 	// docs/USAGE.md: dry-run "writes no objects, stages nothing, runs no
 	// hooks" -- resolution already happened as a pure read.
 	if f.dryRun {
+		if code := r.verifyCommitRefs(ctx, repo); code != exitcode.Success {
+			return results, nil, code, true
+		}
 		return results, nil, r.dryRunOutput(results, true), true
 	}
 
