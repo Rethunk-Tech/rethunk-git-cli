@@ -263,6 +263,31 @@ func TestRun_NewFileRowsAgreeBetweenDiffAndDryRun(t *testing.T) {
 	qt.Assert(t, qt.Equals(got, n[3]+"\t"+n[4]))
 }
 
+// The blank line between a new file's @header and @imports belongs to @imports in both views.
+func TestRun_NewFileImportsSeparatorAgreesBetweenDiffAndDryRun(t *testing.T) {
+	t.Parallel()
+	dir := tempRepo(t)
+	writeAppFile(t, dir, "new.go", "package main\n\nimport \"fmt\"\n\nfunc Hello() {\n\tfmt.Println()\n}\n")
+	rows := func(out string) map[string]string {
+		m := map[string]string{}
+		for line := range strings.SplitSeq(strings.TrimSpace(out), "\n") {
+			f := strings.Split(line, "\t")
+			m[f[1]] = f[len(f)-2] + "\t" + f[len(f)-1]
+		}
+		return m
+	}
+	diffOut, _, code := runApp(t, "-C", dir, "diff", "--porcelain", "new.go")
+	qt.Assert(t, qt.Equals(code, exitcode.Success))
+	dry, _, code := runApp(t, "-C", dir, "commit", "--dry-run", "--porcelain", "-m", "feat: n", "new.go:Hello")
+	qt.Assert(t, qt.Equals(code, exitcode.Success))
+	d, w := rows(diffOut), rows(dry)
+	for _, name := range []string{"@header", "@imports", "Hello"} {
+		qt.Assert(t, qt.Equals(d[name], w[name]), qt.Commentf("%s", name))
+	}
+	_, unanchorable := d["UNANCHORABLE"]
+	qt.Assert(t, qt.IsFalse(unanchorable))
+}
+
 // A positional anchor warns when it resolved by position in HEAD only (the
 // worktree no longer has that declaration).
 func TestRun_PositionalWarningWhenOnlyHEADResolvesIt(t *testing.T) {

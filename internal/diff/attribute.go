@@ -318,7 +318,7 @@ func regionSeparator(name string, src []byte, ext resolve.Extent) int {
 // to be the gap its neighbours already had. That is what synth's spliceInsert
 // writes, so a field added after a blank line owns that line.
 func insertedSeparator(name string, src []byte, ext resolve.Extent) int {
-	if strings.HasPrefix(name, "@") {
+	if name != "@imports" && strings.HasPrefix(name, "@") {
 		return 0
 	}
 	trailing := 0
@@ -336,6 +336,11 @@ func insertedSeparator(name string, src []byte, ext resolve.Extent) int {
 		if src[s-1] == '\n' {
 			leading++
 		}
+	}
+	if name == "@imports" {
+		// The blank line after @header belongs to the region that follows
+		// it, as in `commit --dry-run`.
+		return max(leading, 1) - 1
 	}
 	return max(leading, trailing, 1) - 1
 }
@@ -635,7 +640,7 @@ func indexRegions(regions []region) map[string]resolve.Extent {
 // file's true total" true by construction. It clamps at zero: isolated
 // per-symbol diffs and git's whole-file diff can align ambiguous content
 // (duplicate lines, say) differently.
-func attributeSymbolsOpen(lang resolve.Language, oldSrc, newSrc []byte, oldFile, newFile declResolver, totalAdded, totalDeleted int, ignoreSpace string) ([]Row, []string, error) {
+func attributeSymbolsOpen(lang resolve.Language, oldSrc, newSrc []byte, oldFile, newFile declResolver, totalAdded, totalDeleted int, ignoreSpace string, wantNotices bool) ([]Row, []string, error) {
 	oldRegions, err := resolveRegions(lang, oldSrc, oldFile)
 	if err != nil {
 		return nil, nil, err
@@ -711,7 +716,10 @@ func attributeSymbolsOpen(lang resolve.Language, oldSrc, newSrc []byte, oldFile,
 			added += insertedSeparator(name, newSrc, newExt)
 			accAdded += added
 			rows = append(rows, Row{Symbol: name, Status: StatusMod, Added: strconv.Itoa(added), Deleted: "0", pos: newExt.Start})
-			if container, isNew := newlyEscalatedContainer(lang, oldFile, newFile, name); isNew {
+			if !wantNotices {
+				return
+			}
+			if container, isNew := newlyEscalatedContainer(lang, oldByName, newFile, name); isNew {
 				notices = append(notices, fmt.Sprintf("%s: %s is new; rgit commit would stage the whole container, not just %s", name, container, name))
 			}
 		}
@@ -760,7 +768,7 @@ func attributeSymbolsOpen(lang resolve.Language, oldSrc, newSrc []byte, oldFile,
 // receiver method's Container names a sibling type, not an enclosing one
 // (tested by extent containment, not by the mere presence of a container
 // name).
-func newlyEscalatedContainer(lang resolve.Language, oldFile, newFile declResolver, name string) (container string, isNew bool) {
+func newlyEscalatedContainer(lang resolve.Language, oldByName map[string]resolve.Extent, newFile declResolver, name string) (container string, isNew bool) {
 	if lang.FlatContainer() {
 		return "", false
 	}
@@ -772,7 +780,10 @@ func newlyEscalatedContainer(lang resolve.Language, oldFile, newFile declResolve
 	if err != nil || outer.Extent.Start > member.Extent.Start || member.Extent.End > outer.Extent.End {
 		return "", false // sibling, not parent (Go receiver)
 	}
-	if _, err := oldFile.Resolve(member.EnclosingName()); err == nil {
+	// A map lookup, not oldFile.Resolve: a miss there builds did-you-mean
+	// suggestions against every symbol, quadratic when a new container holds
+	// many new members.
+	if _, ok := oldByName[member.EnclosingName()]; ok {
 		return "", false // container already exists on the old side
 	}
 	return member.EnclosingName(), true

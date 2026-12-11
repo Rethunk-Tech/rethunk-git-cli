@@ -54,6 +54,7 @@ Notable changes to `rgit`. The format follows
 
 ### Fixed
 
+- `rgit diff` gives the blank line between a new file's `@header` and `@imports` to `@imports`, as `commit --dry-run` does, instead of leaving it `(unanchorable)`.
 - `rgit find --limit 0` no longer reports "no symbols matching" for a query that matches; it prints nothing and exits 0.
 - `rgit diff` with an unknown revision in a range prints `not a valid revision range: X` instead of git's command line; `diff --help` no longer shows `-U` default `-1`, and `-U` with `--porcelain`/`--json` names `-U`.
 - `rgit commit --dry-run` on part of a new file gives the blank line after `@header` to the next symbol, as `rgit diff` does.

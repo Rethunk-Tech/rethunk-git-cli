@@ -328,7 +328,7 @@ func buildFileReport(ctx context.Context, repo *gitx.Repo, root string, scope Sc
 	}
 	defer newFile.Close()
 
-	rows, notices, err := attributeSymbolsOpen(lang, oldSrc, newSrc, oldFile, newFile, added, deleted, ignoreSpace)
+	rows, notices, err := attributeSymbolsOpen(lang, oldSrc, newSrc, oldFile, newFile, added, deleted, ignoreSpace, symFiltered)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -414,7 +414,7 @@ func buildUntrackedReport(ctx context.Context, repo *gitx.Repo, root, path strin
 	}
 	defer oldFile.Close()
 
-	rows, notices, err := attributeSymbolsOpen(lang, nil, content, oldFile, newFile, countLines(content), 0, "")
+	rows, notices, err := attributeSymbolsOpen(lang, nil, content, oldFile, newFile, countLines(content), 0, "", symFiltered)
 	if err != nil {
 		return nil, nil, err
 	}
