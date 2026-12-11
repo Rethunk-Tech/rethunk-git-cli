@@ -194,6 +194,24 @@ func TestLandShaAndReleaseFirstPush(t *testing.T) {
 		t.Errorf("remote trunk at %s; want %s", got, tip)
 	}
 
+	// A GitHub rule against creating the branch is named before the gate; the push is never tried.
+	dir, bare = unpublishedTrunk(t)
+	gitOut(t, dir, "remote", "set-url", "origin", "git@github.com:acme/demo.git")
+	gitOut(t, dir, "config", "url."+bare+".insteadOf", "git@github.com:acme/demo.git")
+	d, stdout, _ := landDepsOut(t)
+	d.gh = &fakeGH{rules: []string{"creation"}}
+	d.gate = func(string, bool) (string, error) {
+		t.Error("the gate ran for a branch that cannot be created")
+		return "", nil
+	}
+	want := dir + ": skipped (no upstream; a ruleset on acme/demo blocks creating trunk)\n"
+	if code := runLandWith(t.Context(), "", []string{"--repos", dir}, d); code != exitcode.Code(14) || stdout.String() != want {
+		t.Errorf("blocked creation: code = %v stdout = %q; want 14 and %q", code, stdout.String(), want)
+	}
+	if out, _ := d.git.run(bare, "for-each-ref"); out != "" {
+		t.Errorf("remote refs = %q; want none", out)
+	}
+
 	dir, bare = unpublishedTrunk(t)
 	d, stdout, stderr := landDepsOut(t)
 	if code := runReleaseWith(t.Context(), dir, []string{"v0.1.0"}, d); code != exitcode.Success {

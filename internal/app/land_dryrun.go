@@ -97,7 +97,7 @@ func dryRunRepo(r string, d landDeps) landDryRunRepo {
 	p.Ahead = strings.Split(log, "\n")
 	remote := pushRemote(repo, def, d)
 	var rules []string
-	// A first push creates the branch, so no rule on it is consulted.
+	// A first push creates the branch, and landPreconditions has already refused a rule against that.
 	if slug := slugFromOrigin(gitLine(repo, d, "config", "--get", "remote."+remote+".url")); slug != "" && first == "" {
 		rules = lookupRules(slug, def, d)
 	}

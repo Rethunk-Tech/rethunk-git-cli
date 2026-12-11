@@ -437,8 +437,9 @@ merge or merge-queue request.
   branch's remote, else `origin`, else the only remote.
 - **First push:** a default branch with no upstream is gated and published (`DIR: pushed SHA (first push,
   upstream set)`) when the remote (the branch's, else `origin`, else the only one) does not have that
-  branch yet; no branch rule is consulted. If the remote already has it, the repo is skipped (exit 14)
-  with the `git branch --set-upstream-to` command to run. `--sha` and `release` take the same route.
+  branch yet. If the remote already has it, the repo is skipped (exit 14) with the
+  `git branch --set-upstream-to` command to run; a GitHub ruleset that blocks creating the branch skips
+  it too, named, before the gate. `--sha` and `release` take the same route.
 - **Push remote:** where a bare `git push` of the default branch goes: `branch.<default>.pushRemote`, then
   `remote.pushDefault`, then the branch's upstream remote, then `origin`. Rules, PRs and the push use it
   (a remote under another name replaces `origin` in the `origin moved` line); ahead and behind are counted

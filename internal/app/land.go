@@ -1136,6 +1136,14 @@ func firstPushRemote(repo, def string, d landDeps) (remote, why string) {
 	if strings.TrimSpace(out) != "" {
 		return "", fmt.Sprintf("no upstream; %s has %s: run git branch --set-upstream-to=%s/%s", remote, def, remote, def)
 	}
+	// A rule against creating the branch would otherwise surface as a raw rejected push, after the gate.
+	slug := slugFromOrigin(gitLine(repo, d, "remote", "get-url", "--push", remote))
+	if slug == "" {
+		slug = slugFromOrigin(gitLine(repo, d, "config", "--get", "remote."+remote+".url"))
+	}
+	if slug != "" && slices.Contains(lookupRules(slug, def, d), "creation") {
+		return "", fmt.Sprintf("no upstream; a ruleset on %s blocks creating %s", slug, def)
+	}
 	return remote, ""
 }
 

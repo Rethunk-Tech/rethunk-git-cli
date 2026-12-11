@@ -47,6 +47,7 @@ Notable changes to `rgit`. The format follows
 - `rgit commit` no longer panics when a file's last symbol is deleted beside a change to a symbol whose extent ends in the blank lines before it.
 - `rgit commit SUB` on a submodule with uncommitted changes inside warns `commit inside SUB` and exits 11 instead of previewing `+0/-0`; a path or anchor below a submodule exits 10 naming `rgit -C SUB commit` instead of 128 with git's text.
 - `rgit land --sha` and `rgit release` publish a default branch that has no upstream through the same first push as a bare `rgit land`, instead of stopping at `no upstream`.
+- A first push that a GitHub ruleset forbids (branch creation restricted) is skipped before the gate with `no upstream; a ruleset on OWNER/REPO blocks creating BRANCH`, instead of gating and relaying the rejected push.
 - Two `rgit land` processes saving the cached GitHub settings at once no longer drop each other's entries: the load, change and save run under a file lock (`github-settings.json.lock`).
 - `rgit find` walks every grammar file, so a name past the 4096th file is found instead of reported missing, and it finds staged but uncommitted shebang scripts.
 - `rgit log FILE:SYMBOL` on an anchor missing from `HEAD` says whether the worktree has it or points at `--source REV`, instead of a bare "unresolved".
