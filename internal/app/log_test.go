@@ -450,6 +450,34 @@ func TestRun_LogPathWithoutDate(t *testing.T) {
 	gittest.Commit(t.Context(), t, dir, "chore: bump lock")
 	writeAppFile(t, dir, "src/notes:draft.md", "draft\n")
 	gittest.Commit(t.Context(), t, dir, "docs: colon-named draft")
+	qt.Assert(t, qt.IsNil(os.Remove(filepath.Join(dir, "other.txt"))))
+	gittest.Commit(t.Context(), t, dir, "chore: drop other")
+
+	t.Run("a revision or range is not a path, and a typo is refused", func(t *testing.T) {
+		t.Parallel()
+		stdout, stderr, code := runApp(t, "-C", dir, "log", "HEAD~2..HEAD")
+		qt.Assert(t, qt.Equals(code, exitcode.Success))
+		qt.Assert(t, qt.Equals(stderr, ""))
+		qt.Assert(t, qt.StringContains(stdout, "colon-named draft"))
+		qt.Assert(t, qt.StringContains(stdout, "drop other"))
+		qt.Assert(t, qt.Not(qt.StringContains(stdout, "bump lock")))
+
+		stdout, _, code = runApp(t, "-C", dir, "log", "HEAD~2..HEAD", "--", "bun.lock")
+		qt.Assert(t, qt.Equals(code, exitcode.Success))
+		qt.Assert(t, qt.Equals(stdout, ""))
+
+		// A deleted file exists nowhere and still has history.
+		stdout, stderr, code = runApp(t, "-C", dir, "log", "other.txt")
+		qt.Assert(t, qt.Equals(code, exitcode.Success))
+		qt.Assert(t, qt.Equals(stderr, ""))
+		qt.Assert(t, qt.StringContains(stdout, "drop other"))
+		qt.Assert(t, qt.StringContains(stdout, "add lock and other"))
+
+		stdout, stderr, code = runApp(t, "-C", dir, "log", "--json", "nonexist.go")
+		qt.Assert(t, qt.Equals(code, exitcode.InvalidUsage))
+		qt.Assert(t, qt.Equals(stdout, ""))
+		qt.Assert(t, qt.StringContains(stderr, `cannot classify "nonexist.go"`))
+	})
 
 	t.Run("bun.lock matches the dated path form and stays patch-free", func(t *testing.T) {
 		t.Parallel()

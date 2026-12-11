@@ -36,6 +36,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/cli"
+	diffpkg "github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/diff"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/exitcode"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve"
@@ -67,7 +68,9 @@ boundary and continues under the pre-rename path (docs/LIMITATIONS.md).
 PATH... with no FILE:SYMBOL positional is ordinary, non-anchored git
 history, with or without a date. Every positional is classified with the
 same six-rule table as commit and diff, so an existing path that contains
-a colon stays a pathspec. With neither a path, a date, nor --follow, log
+a colon stays a pathspec. A positional that is no existing path but is
+a revision or an A..B / A...B range selects the history walked, as in git
+log; a deleted file is still a path; anything else is exit 129. With neither a path, a date, nor --follow, log
 requires a FILE:SYMBOL anchor.
 
 --follow continues one path's history past renames, forwarded to git's
@@ -431,14 +434,13 @@ func runLogPathScoped(ctx context.Context, dir string, args []string, stdout, st
 		return code
 	}
 
-	paths := make([]string, 0, len(fs.Args()))
-	for _, p := range fs.Args() {
-		resolved, err := repoPath(root, prefix, p)
-		if err != nil {
-			fmt.Fprintf(stderr, "rgit: %v\n", err)
-			return exitcode.InvalidUsage
-		}
-		paths = append(paths, resolved)
+	_, born, err := repo.RevParseVerify(ctx, "HEAD")
+	if err != nil {
+		born = true
+	}
+	revs, paths, code := classifyLogPositionals(ctx, restoreDoubleDash(fs), root, prefix, repo, born, stderr)
+	if code != exitcode.Success {
+		return code
 	}
 
 	// git log --follow walks rename history for one pathspec. A usage error
@@ -457,7 +459,9 @@ func runLogPathScoped(ctx context.Context, dir string, args []string, stdout, st
 		extra = append([]string{"--follow"}, extra...)
 	}
 
-	if _, born, err := repo.RevParseVerify(ctx, "HEAD"); err == nil && !born {
+	extra = append(extra, revs...)
+
+	if !born {
 		_, finish := logSink(stdout, stderr, asJSON)
 		return finish()
 	}
@@ -467,6 +471,86 @@ func runLogPathScoped(ctx context.Context, dir string, args []string, stdout, st
 		return exitcode.GitFailure
 	}
 	return finish()
+}
+
+// classifyLogPositionals sorts the path form's positionals as git log does:
+// an existing path, pathspec magic or anything after "--" is a path, and a
+// token that is none of those but resolves as a revision or range goes to
+// git ahead of "--". A deleted file exists nowhere and still has history, so
+// what is left counts as a path only when some commit touched it; otherwise
+// it is rule 6's refusal, not an empty success.
+func classifyLogPositionals(ctx context.Context, positionals []string, root, prefix string, repo *gitx.Repo, born bool, stderr io.Writer) (revs, paths []string, code exitcode.Code) {
+	checker := &cli.GitPathChecker{Root: root, Prefix: prefix, Repo: repo}
+	type unknownPath struct {
+		path string
+		err  *cli.UnresolvedArgError
+	}
+	var unknown []unknownPath
+	afterSeparator := false
+	for _, p := range positionals {
+		if p == "--" && !afterSeparator {
+			afterSeparator = true
+			continue
+		}
+		resolved, err := repoPath(root, prefix, p)
+		if err != nil {
+			fmt.Fprintf(stderr, "rgit: %v\n", err)
+			return nil, nil, exitcode.InvalidUsage
+		}
+		if !afterSeparator {
+			_, err := cli.ClassifyArgs(ctx, []string{p}, false, checker, cli.GitRevisionResolver{Repo: repo})
+			if uerr, ok := errors.AsType[*cli.UnresolvedArgError](err); ok {
+				isRev, err := logResolvesAsRevision(ctx, repo, p)
+				if err != nil {
+					return nil, nil, printClassifyError(stderr, err)
+				}
+				if isRev {
+					revs = append(revs, p)
+					continue
+				}
+				unknown = append(unknown, unknownPath{path: resolved, err: uerr})
+			} else if err != nil {
+				return nil, nil, printClassifyError(stderr, err)
+			}
+		}
+		paths = append(paths, resolved)
+	}
+	for _, u := range unknown {
+		var touched bytes.Buffer
+		if born {
+			args := append([]string{"-1", "--format=%H"}, revs...)
+			if err := repo.LogTo(ctx, &touched, "", "", []string{u.path}, args...); err != nil {
+				fmt.Fprintf(stderr, "rgit: %v\n", err)
+				return nil, nil, exitcode.GitFailure
+			}
+		}
+		if touched.Len() == 0 {
+			u.err.Tried = append(u.err.Tried, "revision or range (git rev-parse --verify)", "path with committed history (git log)")
+			return nil, nil, printClassifyError(stderr, u.err)
+		}
+	}
+	return revs, paths, exitcode.Success
+}
+
+// logResolvesAsRevision reports whether token is a revision, or an A..B or
+// A...B range whose named ends both are. An omitted end is HEAD, as in git.
+func logResolvesAsRevision(ctx context.Context, repo *gitx.Repo, token string) (bool, error) {
+	ends := []string{token}
+	if strings.Contains(token, "..") {
+		ends = diffpkg.RangeEnds(token)
+		if ends[0] == "" && ends[1] == "" {
+			return false, nil
+		}
+	}
+	for _, end := range ends {
+		if end == "" {
+			continue
+		}
+		if _, ok, err := repo.RevParseVerify(ctx, end); err != nil || !ok {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 func refuseLogFormatConflict(porcelain, asJSON, patch bool, stderr io.Writer) exitcode.Code {

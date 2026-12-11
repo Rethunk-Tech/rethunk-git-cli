@@ -233,6 +233,10 @@ Path positionals (with or without `--since`/`--until`) and no
 `src/notes:draft.md` stays a pathspec. Dates are forwarded unparsed.
 Neither path, date, nor `--follow`: 129.
 
+A positional that is not an existing path but resolves as a revision or
+an `A..B`/`A...B` range selects the history walked, as in `git log`. A
+deleted file is still a path. Anything else is 129.
+
 `--follow` is git's `--follow` on exactly one path (else 129). A
 `FILE:SYMBOL` does not accept `--follow`; that form uses `--follow-rename`.
 `-n`/`--max-count` limits either form.
