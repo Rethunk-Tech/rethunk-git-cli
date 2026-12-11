@@ -534,6 +534,20 @@ func TestCommitDryRun_RefusesMissingCommitAndWordsStageOnly(t *testing.T) {
 	}
 }
 
+// TestCommit_FailedGitCommitPrintsFatalOnce pins that git's stderr is not relayed beside the error that carries it.
+func TestCommit_FailedGitCommitPrintsFatalOnce(t *testing.T) {
+	t.Parallel()
+	dir, _ := gittest.New(t.Context(), t)
+	gittest.Write(t, dir, "new.txt", "hello\n")
+	var stdout, stderr strings.Builder
+	if code := runCommit(t.Context(), dir, []string{"-F", "nosuchfile", "new.txt"}, &stdout, &stderr); code != exitcode.GitFailure {
+		t.Fatalf("-F nosuchfile = %v; stderr: %s", code, stderr.String())
+	}
+	if n := strings.Count(stderr.String(), "could not read log file"); n != 1 {
+		t.Fatalf("fatal line printed %d times; stderr: %s", n, stderr.String())
+	}
+}
+
 // TestCommit_DirectoryTargetStagesUntrackedFiles pins that a directory (dotdir included) stages its
 // untracked files as git add would, beside its tracked edits, and leaves ignored files out.
 func TestCommit_DirectoryTargetStagesUntrackedFiles(t *testing.T) {

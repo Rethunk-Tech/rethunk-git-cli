@@ -236,7 +236,7 @@ func runCommit(ctx context.Context, dir string, args []string, stdout, stderr io
 	root, prefix, repo, code := openRepo(ctx, dir, stderr)
 	if code != exitcode.Success {
 		if targetless {
-			return r.usage("commit requires at least one target")
+			return r.usage("commit requires at least one target: name a path, FILE:SYMBOL or . (rgit diff lists them)")
 		}
 		hintRepoForTargets(ctx, stderr, "commit", dir, slices.Concat(positionalsGiven, f.syms, f.files))
 		return code
@@ -296,7 +296,7 @@ func runCommit(ctx context.Context, dir string, args []string, stdout, stderr io
 	// restoring it destroys nothing either way. Exit code is unchanged.
 	res, err := repo.Commit(ctx, opts)
 	summary, stdoutHooks := splitCommitStdout(res.Stdout)
-	r.writeHookOutput(res.Stderr, stdoutHooks, err != nil)
+	r.writeHookOutput(stderrNotInError(res.Stderr, err), stdoutHooks, err != nil)
 	if err != nil {
 		fmt.Fprintf(stderr, "rgit: %v\n", err)
 		rollbackIndex(ctx, stderr, indexSnap, targetResults)
@@ -408,6 +408,16 @@ func (r *commitRun) verifyCommitRefs(ctx context.Context, repo *gitx.Repo) exitc
 		}
 	}
 	return exitcode.Success
+}
+
+// stderrNotInError drops git's stderr when the error about to be printed
+// already carries it, so a failure's fatal line shows once.
+func stderrNotInError(stderr []byte, err error) []byte {
+	trimmed := bytes.TrimSpace(stderr)
+	if err != nil && len(trimmed) > 0 && strings.Contains(err.Error(), string(trimmed)) {
+		return nil
+	}
+	return stderr
 }
 
 func (r *commitRun) usage(format string, a ...any) exitcode.Code {
