@@ -130,7 +130,7 @@ const (
 	rgitContextFlags    = "--json --brief -h --help"
 	rgitSymbolsFlags    = "--for-commit --with-lines --with-filename --limit --match --porcelain --json -h --help"
 	rgitFindFlags       = "--bodies --limit --names --json -h --help"
-	rgitReleaseFlags    = "--repo -h --help"
+	rgitReleaseFlags    = "--repo --dry-run -h --help"
 	rgitLandFlags       = "--repos --branch --sha --no-gate --dry-run --push --keep-worktree --json --stream --jobs --install -h --help"
 )
 

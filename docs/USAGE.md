@@ -568,7 +568,7 @@ Sites bumped when present:
 A higher major on a Go module path ending `/vN` rewrites
 it to `/vM` in `go.mod` and tracked `.go` files. Every site changed is printed;
 with none, `no version site found; tagging only`. Go CLIs versioned from
-`git describe` need no file. `--repo PATH` defaults to the current directory.
+`git describe` need no file. `--repo PATH` defaults to the current directory. `--dry-run` runs the refusal checks, prints each site with its old and new lines, the land route and the tag, and writes nothing.
 
 ## Shell completion
 

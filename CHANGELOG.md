@@ -13,6 +13,9 @@ Notable changes to `rgit`. The format follows
 - `rgit blame` forwards `-w`, `-M`, `-C`, `-e`, `-s` and `--date=` to `git blame`.
 - `rgit find` also searches untracked, non-ignored files and takes a file path as scope; `rgit symbols DIR` lists the tracked and untracked-not-ignored grammar files beneath it with the `FILE<TAB>` prefix.
 - TypeScript and JavaScript call statements with a string-literal first argument are anchors, `callee:literal`: `a.test.ts:describe:parser`, nested `'a.test.ts:describe:parser.it:adds two numbers'`. Test blocks and route registrations commit by symbol.
+- `rgit commit` accepts git's `--no-edit` (no-op), `-n`, `-C COMMIT`, `--cleanup=MODE`, `--no-signoff` and `--allow-empty-message`.
+- `rgit commit .` lists the untracked files the root target skipped instead of only saying there is nothing to commit.
+- `rgit release --dry-run` prints each bump site, the land route and the tag, and writes nothing.
 - `rgit release vX.Y.Z [--repo PATH]` bumps every known version site, commits, lands, tags the pushed commit, pushes the tag and installs.
 - `rgit land --branch BR --branch BR2 ...` lands several branches locally behind one gate: each is rebased onto the one before, the gate runs once on the last, and a conflict or red gate merges nothing. Not with `--push`.
 - `rgit land --branch` removes a pre-existing worktree that holds only ignored files (and deletes the branch) when it has no changes, no stash for the branch and no process with its cwd in it, instead of keeping it; otherwise it keeps it and names why. `--keep-worktree` opts out.

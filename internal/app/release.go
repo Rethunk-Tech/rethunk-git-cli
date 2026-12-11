@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -15,7 +16,7 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/util"
 )
 
-const releaseUsageLine = "usage: rgit release vX.Y.Z [--repo PATH]"
+const releaseUsageLine = "usage: rgit release vX.Y.Z [--repo PATH] [--dry-run]"
 
 const releaseHelp = releaseUsageLine + `
 
@@ -42,6 +43,7 @@ Version sites bumped when present (each printed; "no version site found" if none
 
 Flags:
   --repo PATH  repository to release (default: the current directory)
+  --dry-run    run the refusal checks and print each bump site, the land route and the tag; write nothing
   -h, --help   show this help and exit
 
 Full reference: docs/USAGE.md
@@ -59,7 +61,7 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 		fmt.Fprintln(d.stderr, releaseUsageLine)
 		return exitcode.InvalidUsage
 	}
-	tag, repo := "", dir
+	tag, repo, dry := "", dir, false
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; {
 		case a == "--help" || a == "-h":
@@ -75,6 +77,8 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 			if dir != "" {
 				repo = underDir(dir, repo)
 			}
+		case a == "--dry-run":
+			dry = true
 		case strings.HasPrefix(a, "-"):
 			return usage(fmt.Sprintf("unrecognized argument %q", a))
 		case tag != "":
@@ -108,6 +112,9 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 		fmt.Fprintln(d.stderr, "rgit release: refused: "+why)
 		return exitcode.LandSkipped
 	}
+	if dry {
+		return releaseDryRun(ctx, top, def, tag, m[1], ver, d)
+	}
 
 	if code := commitReleaseBump(ctx, top, tag, m[1], ver, d); code != exitcode.Success {
 		return code
@@ -137,6 +144,83 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 		return exitcode.LandInstallFailed
 	}
 	return exitcode.Success
+}
+
+// releaseDryRun prints what releasing tag would do, using a scratch copy of
+// the tracked files so the real worktree is never written. Lock files are left
+// out of the copy so the uv and cargo refreshes find nothing to run.
+func releaseDryRun(ctx context.Context, top, def, tag, major, ver string, d landDeps) exitcode.Code {
+	if pendingReleaseCommit(top, tag, d) {
+		fmt.Fprintln(d.stdout, top+": chore(release): "+tag+" is already committed and unpushed; would land it")
+	} else {
+		scratch, err := os.MkdirTemp("", "rgit-release-dry-")
+		if err != nil {
+			fmt.Fprintln(d.stderr, "rgit release: "+err.Error())
+			return exitcode.GitFailure
+		}
+		defer func() { _ = os.RemoveAll(scratch) }()
+		if err := copyTrackedForDryRun(top, scratch, d); err != nil {
+			fmt.Fprintln(d.stderr, "rgit release: "+err.Error())
+			return exitcode.GitFailure
+		}
+		changed, err := bumpVersionSites(ctx, scratch, d, major, ver)
+		if err != nil {
+			fmt.Fprintln(d.stderr, "rgit release: "+err.Error())
+			return exitcode.GitFailure
+		}
+		if len(changed) == 0 {
+			if _, err := util.ReadFileInRoot(top, "CHANGELOG.md"); err != nil {
+				fmt.Fprintln(d.stderr, "rgit release: refused: no version site bumped and no CHANGELOG.md")
+				return exitcode.LandSkipped
+			}
+			fmt.Fprintln(d.stdout, top+": no version site found; would tag only")
+		}
+		for _, c := range changed {
+			fmt.Fprintln(d.stdout, top+": would bump "+c)
+		}
+		diff, _ := d.git.run(scratch, "diff", "-U0", "--no-color", "--no-prefix")
+		fmt.Fprint(d.stdout, diff)
+	}
+	fmt.Fprintf(d.stdout, "%s: would land chore(release): %s on %s (gate, then push or PR by branch rules)\n", top, tag, def)
+	fmt.Fprintln(d.stdout, top+": would tag "+tag)
+	return exitcode.Success
+}
+
+// copyTrackedForDryRun copies repo's tracked files, minus lock files, into a
+// fresh git repo at dst whose index holds them, so `git diff` shows a bump.
+func copyTrackedForDryRun(repo, dst string, d landDeps) error {
+	out, err := d.git.run(repo, "ls-files", "-z")
+	if err != nil {
+		return fmt.Errorf("ls-files: %s", strings.TrimSpace(out))
+	}
+	for _, f := range gitx.SplitNUL([]byte(out)) {
+		if strings.HasSuffix(f, ".lock") {
+			continue
+		}
+		b, err := util.ReadFileInRoot(repo, f)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if err := util.InRoot(dst, func(root *os.Root) error {
+			if dir := filepath.Dir(f); dir != "." {
+				if err := root.MkdirAll(dir, 0o755); err != nil {
+					return err
+				}
+			}
+			return root.WriteFile(f, b, 0o644)
+		}); err != nil {
+			return err
+		}
+	}
+	for _, args := range [][]string{{"init", "-q"}, {"add", "-A"}} {
+		if o, err := d.git.run(dst, args...); err != nil {
+			return fmt.Errorf("git %s: %s", args[0], strings.TrimSpace(o))
+		}
+	}
+	return nil
 }
 
 // releaseRefusal names why tag cannot be cut from repo, or "".
