@@ -45,26 +45,26 @@ CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');
 	// the core resolver's docStart, not adapter-specific code.
 	users := mustResolveExt(t, ".sql", src, "users")
 	qt.Assert(t, qt.Equals(users,
-		"-- Doc for users.\nCREATE TABLE users (\n\tid INT PRIMARY KEY,\n\tname TEXT NOT NULL\n)"))
+		"-- Doc for users.\nCREATE TABLE users (\n\tid INT PRIMARY KEY,\n\tname TEXT NOT NULL\n);"))
 
 	qt.Assert(t, qt.Equals(mustResolveExt(t, ".sql", src, "active_users"),
-		"CREATE VIEW active_users AS SELECT id FROM users WHERE name = 'active'"))
+		"CREATE VIEW active_users AS SELECT id FROM users WHERE name = 'active';"))
 
 	qt.Assert(t, qt.Equals(mustResolveExt(t, ".sql", src, "touch_updated_at"),
-		"CREATE FUNCTION touch_updated_at() RETURNS INT AS $$\nBEGIN\n\tRETURN 1;\nEND;\n$$ LANGUAGE plpgsql"))
+		"CREATE FUNCTION touch_updated_at() RETURNS INT AS $$\nBEGIN\n\tRETURN 1;\nEND;\n$$ LANGUAGE plpgsql;"))
 
 	// A CREATE INDEX statement is named by create_index's own "column"
 	// field, which -- despite the name -- holds the index's own identifier,
 	// not one of the columns it indexes (lang_sql.go documents the same
 	// field shape).
 	qt.Assert(t, qt.Equals(mustResolveExt(t, ".sql", src, "idx_users_name"),
-		"CREATE INDEX idx_users_name ON users (name)"))
+		"CREATE INDEX idx_users_name ON users (name);"))
 
 	qt.Assert(t, qt.Equals(mustResolveExt(t, ".sql", src, "trg_users_updated"),
-		"CREATE TRIGGER trg_users_updated BEFORE UPDATE ON users FOR EACH ROW EXECUTE FUNCTION touch_updated_at()"))
+		"CREATE TRIGGER trg_users_updated BEFORE UPDATE ON users FOR EACH ROW EXECUTE FUNCTION touch_updated_at();"))
 
 	qt.Assert(t, qt.Equals(mustResolveExt(t, ".sql", src, "mood"),
-		"CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy')"))
+		"CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');"))
 
 	// @toplevel spans every declaration, first through last; @header and
 	// @imports both degrade to nothing here -- no shebang/package-doc
@@ -117,8 +117,8 @@ CREATE TABLE s2.t (id INT);
 	lang, ok := resolve.ForExtension(".sql")
 	qt.Assert(t, qt.IsTrue(ok))
 
-	qt.Assert(t, qt.Equals(mustResolveExt(t, ".sql", src, "s1.t"), "CREATE TABLE s1.t (id INT)"))
-	qt.Assert(t, qt.Equals(mustResolveExt(t, ".sql", src, "s2.t"), "CREATE TABLE s2.t (id INT)"))
+	qt.Assert(t, qt.Equals(mustResolveExt(t, ".sql", src, "s1.t"), "CREATE TABLE s1.t (id INT);"))
+	qt.Assert(t, qt.Equals(mustResolveExt(t, ".sql", src, "s2.t"), "CREATE TABLE s2.t (id INT);"))
 
 	// The bare name is ambiguous, not absent -- the same remediation every
 	// other container-qualified grammar in this resolver gives.
