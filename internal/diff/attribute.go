@@ -28,22 +28,11 @@ type region struct {
 }
 
 // declResolver is the subset of *resolve.File that resolveRegions needs --
-// deliberately an interface rather than a concrete *resolve.File parameter,
-// so attributeSymbolsOpen (below) can be handed a file buildFileReport
+// an interface so attributeSymbolsOpen can be handed a file buildFileReport
 // (run.go) already parsed for its own LSP cross-check instead of forcing a
-// second parse of the same bytes. The real implementation, *resolve.File,
-// can never actually take the error path resolveRegions guards against:
-// DeclOrder and Resolve are both built from the same index in the same
-// call, so a name DeclOrder emits always hits Resolve's first lookup. That
-// is exactly why this seam exists -- it lets a test double violate the
-// invariant deliberately, something no real resolve.Language can do, to
-// prove the guard fires and propagates rather than silently dropping a
-// region. The assertion below is what would catch this interface drifting
-// from *resolve.File's real signatures: a future rename or signature
-// change on either method fails this file to compile rather than leaving
-// the seam quietly stale.
+// second parse of the same bytes.
 type declResolver interface {
-	DeclOrder() []string
+	DeclExtents() []resolve.Declared
 	Resolve(anchor string) (*resolve.Resolution, error)
 	ParseErrorLine() int
 }
@@ -52,29 +41,13 @@ var _ declResolver = (*resolve.File)(nil)
 
 // resolveRegions is attributeSymbolsOpen's own logic, factored out so a
 // test can drive it against a declResolver double instead of a real parsed
-// file.
-//
-// A resolve.Resolve failure on a name resolve.DeclOrder itself just
-// produced is not something a legitimate source file can trigger, so it is
-// propagated rather than swallowed. Both come from the same *resolve.File:
-// DeclOrder returns exactly the Symbol.Qualified strings the index's own
-// byQualified map was populated with, in the same buildIndex call, from the
-// same underlying slice — Resolve's first lookup is a direct hit against
-// that map for any anchor equal to one of its own keys, before byBare or
-// any fallback is ever consulted (internal/resolve/index.go). A failure
-// here means that invariant itself broke — a real bug in the resolver, not
-// an edge case a caller's input can reach — and a silently shrunk region
-// set would mis-report a file's rows with nothing to say why, which is
-// worse than `rgit diff` failing loudly on the file that exposed it.
-func resolveRegions(lang resolve.Language, src []byte, f declResolver) ([]region, error) {
-	names := f.DeclOrder()
-	regions := make([]region, 0, len(names)+2)
-	for _, name := range names {
-		res, rerr := f.Resolve(name)
-		if rerr != nil {
-			return nil, fmt.Errorf("resolve: internal inconsistency: %s DeclOrder emitted %q, which Resolve then rejected: %w", lang.Name(), name, rerr)
-		}
-		regions = append(regions, region{name: name, ext: res.Extent})
+// file. DeclExtents reads each name's extent straight from the index, so no
+// Resolution is allocated per declaration.
+func resolveRegions(lang resolve.Language, src []byte, f declResolver) []region {
+	decls := f.DeclExtents()
+	regions := make([]region, 0, len(decls)+2)
+	for _, d := range decls {
+		regions = append(regions, region{name: d.Anchor, ext: d.Extent})
 	}
 	// Aliases and grouped selectors address the same declaration; report it
 	// once, under its first name. Multi-declarator statements remain distinct.
@@ -111,7 +84,7 @@ func resolveRegions(lang resolve.Language, src []byte, f declResolver) ([]region
 			regions = append(regions, region{name: pseudo, ext: res.Extent})
 		}
 	}
-	return regions, nil
+	return regions
 }
 
 // regionTree is one side's region set with its nesting resolved once.
@@ -456,14 +429,8 @@ type Move struct {
 // extent plus an insertion at its new position, and `rgit diff` gives it both
 // hunks; they share this so the two agree on which symbol moved.
 func Moves(lang resolve.Language, oldSrc, newSrc []byte, oldFile, newFile declResolver) (map[string]Move, error) {
-	oldRegions, err := resolveRegions(lang, oldSrc, oldFile)
-	if err != nil {
-		return nil, err
-	}
-	newRegions, err := resolveRegions(lang, newSrc, newFile)
-	if err != nil {
-		return nil, err
-	}
+	oldRegions := resolveRegions(lang, oldSrc, oldFile)
+	newRegions := resolveRegions(lang, newSrc, newFile)
 	return movedRegions(oldFile, newFile, oldRegions, newRegions, newSrc), nil
 }
 
@@ -641,14 +608,8 @@ func indexRegions(regions []region) map[string]resolve.Extent {
 // per-symbol diffs and git's whole-file diff can align ambiguous content
 // (duplicate lines, say) differently.
 func attributeSymbolsOpen(lang resolve.Language, oldSrc, newSrc []byte, oldFile, newFile declResolver, totalAdded, totalDeleted int, ignoreSpace string, wantNotices bool) ([]Row, []string, error) {
-	oldRegions, err := resolveRegions(lang, oldSrc, oldFile)
-	if err != nil {
-		return nil, nil, err
-	}
-	newRegions, err := resolveRegions(lang, newSrc, newFile)
-	if err != nil {
-		return nil, nil, err
-	}
+	oldRegions := resolveRegions(lang, oldSrc, oldFile)
+	newRegions := resolveRegions(lang, newSrc, newFile)
 	oldByName := indexRegions(oldRegions)
 	newByName := indexRegions(newRegions)
 	oldTree := buildRegionTree(oldRegions)

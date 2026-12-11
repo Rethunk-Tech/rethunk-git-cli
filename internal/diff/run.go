@@ -672,10 +672,7 @@ func (o *symSource) resolve(s SymRef) (*resolve.Resolution, error) {
 		return nil, err
 	}
 	if !res.Pseudo && (lang.Name() == "css" || lang.Name() == "scss" || lang.Name() == "typescript" || lang.Name() == "tsx") {
-		regions, err := resolveRegions(lang, src, f)
-		if err != nil {
-			return nil, err
-		}
+		regions := resolveRegions(lang, src, f)
 		for _, r := range regions {
 			if r.ext == res.Extent {
 				res.Anchor = r.name
