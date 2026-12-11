@@ -1052,7 +1052,7 @@ func landOne(r string, d landDeps) landResult {
 		return res
 	}
 	if first != "" {
-		return landFirstPush(repo, def, first, d)
+		return landFirstPush(repo, def, first, "", d)
 	}
 	if behind > 0 {
 		if !pullRebase(repo, d) {
@@ -1139,14 +1139,30 @@ func firstPushRemote(repo, def string, d landDeps) (remote, why string) {
 	return remote, ""
 }
 
+// shaNotHead is why --sha cannot be gated: the gate runs on the checkout, which is HEAD.
+const shaNotHead = "--sha can be gated only as HEAD; nothing pushed (--no-gate if already gated)"
+
 // landFirstPush gates HEAD and publishes it as the remote's new default branch, then sets the upstream.
-func landFirstPush(repo, def, remote string, d landDeps) landResult {
+// With --sha it publishes sha instead: ungated under --no-gate, else only when sha is the gated HEAD.
+func landFirstPush(repo, def, remote, sha string, d landDeps) landResult {
 	res := landResult{Repo: repo, Default: def, Kind: landRed}
-	gated, line, log, ok := gateHeadSHA(repo, d)
-	if !ok {
-		res.Lines = []string{line}
-		res.Log = log
+	if sha != "" && !d.noGate && headSHA(repo, d) != sha {
+		res.Lines = []string{summaryRed(repo, shaNotHead)}
 		return res
+	}
+	gated := sha
+	if sha == "" || !d.noGate {
+		var line, log string
+		var ok bool
+		if gated, line, log, ok = gateHeadSHA(repo, d); !ok {
+			res.Lines = []string{line}
+			res.Log = log
+			return res
+		}
+		if sha != "" && gated != sha {
+			res.Lines = []string{summaryRed(repo, shaNotHead)}
+			return res
+		}
 	}
 	// Every pin is new to a remote with no branch, so the range starts at the empty tree.
 	flag, refusal := pushSubmodulePin(repo, gitLine(repo, d, "hash-object", "-t", "tree", os.DevNull)+".."+gated, d)
@@ -1256,8 +1272,12 @@ func landSha(repo, def string, d landDeps) landResult {
 		return res
 	}
 	if _, err := d.git.run(repo, "rev-parse", "--verify", "-q", "@{u}"); err != nil {
-		res.Lines = []string{repo + ": skipped (no upstream)"}
-		return res
+		first, why := firstPushRemote(repo, def, d)
+		if first == "" {
+			res.Lines = []string{repo + ": skipped (" + why + ")"}
+			return res
+		}
+		return landFirstPush(repo, def, first, sha, d)
 	}
 	if _, err := d.git.run(repo, "merge-base", "--is-ancestor", sha, "@{u}"); err == nil {
 		res.Lines = []string{summarySkippedAlreadyUpstream(repo)}
@@ -1270,7 +1290,7 @@ func landSha(repo, def string, d landDeps) landResult {
 		}
 		if head := headSHA(repo, d); head != sha {
 			res.Kind = landRed
-			res.Lines = []string{summaryRed(repo, "--sha can be gated only as HEAD; nothing pushed (--no-gate if already gated)")}
+			res.Lines = []string{summaryRed(repo, shaNotHead)}
 			return res
 		}
 		if line, log, ok := gateHead(repo, d); !ok {

@@ -2776,7 +2776,7 @@ func TestLandBranchGateEditRefused(t *testing.T) {
 func TestLandShaSkips(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ name, line string }{
-		{"no upstream", ": skipped (no upstream)"},
+		{"no upstream", ": skipped (no upstream; origin has main: run git branch --set-upstream-to=origin/main)"},
 		{"dirty tree", ": skipped (dirty tracked files: base.txt)"},
 		{"wrong branch", ", not main)"},
 		{"not on default", " is not on main)"},

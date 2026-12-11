@@ -169,3 +169,41 @@ func TestLandDefaultBranchDiscovery(t *testing.T) {
 		t.Errorf("unreachable remote: default = %q; want none", def)
 	}
 }
+
+// unpublishedTrunk is a repo on trunk with a changelog, whose origin is an empty bare repository.
+func unpublishedTrunk(t *testing.T) (dir, bare string) {
+	t.Helper()
+	dir, _ = gittest.RepoWithFile(t.Context(), t, "CHANGELOG.md", "# Changelog\n\n## [Unreleased]\n\n- thing\n", "base")
+	gitOut(t, dir, "branch", "-m", "trunk")
+	bare = t.TempDir()
+	gitOut(t, bare, "init", "--bare", "-b", "trunk")
+	gitOut(t, dir, "remote", "add", "origin", bare)
+	return dir, bare
+}
+
+// --sha and release publish a default branch that has no upstream, as a bare land does.
+func TestLandShaAndReleaseFirstPush(t *testing.T) {
+	t.Parallel()
+	dir, bare := unpublishedTrunk(t)
+	tip := gittest.Head(t.Context(), t, dir)
+	d, _, _ := landDepsOut(t)
+	if out := runLandOK(t, d, dir, "--sha", tip); out != dir+": pushed "+tip+" (first push, upstream set)\n" {
+		t.Errorf("--sha stdout = %q", out)
+	}
+	if got := gittest.Head(t.Context(), t, bare); got != tip {
+		t.Errorf("remote trunk at %s; want %s", got, tip)
+	}
+
+	dir, bare = unpublishedTrunk(t)
+	d, stdout, stderr := landDepsOut(t)
+	if code := runReleaseWith(t.Context(), dir, []string{"v0.1.0"}, d); code != exitcode.Success {
+		t.Fatalf("release: code = %v stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	tip = gittest.Head(t.Context(), t, dir)
+	if got := gittest.Head(t.Context(), t, bare); got != tip {
+		t.Errorf("released trunk at %s; want %s", got, tip)
+	}
+	if got := strings.TrimSpace(gitOut(t, bare, "rev-parse", "v0.1.0^{commit}")); got != tip {
+		t.Errorf("remote tag v0.1.0 at %s; want %s", got, tip)
+	}
+}

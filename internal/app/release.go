@@ -235,12 +235,24 @@ func releaseRefusal(repo, def, tag string, d landDeps) string {
 		return fmt.Sprintf("on %s, not %s", cur, def)
 	}
 	remote := upstreamRemote(repo, def, d)
+	// A default branch with no upstream is released through land's first push, to the remote that names.
+	first := false
+	if _, err := d.git.run(repo, "rev-parse", "--verify", "-q", "@{u}"); err != nil {
+		to, why := firstPushRemote(repo, def, d)
+		if to == "" {
+			return why
+		}
+		remote, first = to, true
+	}
 	out, err := d.git.run(repo, "ls-remote", "--tags", remote, "refs/tags/"+tag)
 	if err != nil {
 		return "cannot read tags on " + remote + ": " + strings.TrimSpace(out)
 	}
 	if strings.TrimSpace(out) != "" {
 		return "tag " + tag + " exists on " + remote
+	}
+	if first {
+		return ""
 	}
 	_, _ = d.git.run(repo, "fetch", "-q")
 	if _, behind, err := aheadBehind(repo, d); err != nil {
@@ -289,8 +301,9 @@ func pendingReleaseCommit(repo, tag string, d landDeps) bool {
 	if err != nil || strings.TrimSpace(subj) != "chore(release): "+tag {
 		return false
 	}
+	// No upstream here means a first push is pending (releaseRefusal passed), so the commit is unpushed.
 	ahead, _, err := aheadBehind(repo, d)
-	return err == nil && ahead > 0
+	return err != nil || ahead > 0
 }
 
 var (
