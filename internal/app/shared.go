@@ -1003,9 +1003,9 @@ type anchorCommandFlag struct {
 //   - Anything else becomes a positional.
 //
 // maxPositionals caps how many anchors the command accepts; 0 means
-// unlimited. blame and log pass 1 -- neither has any meaning for a second
-// anchor, since each bounds one git invocation to one line range -- while
-// show passes 0 and reads every anchor named.
+// unlimited. log passes 2, one anchor and an optional revision or range,
+// since -L bounds its git invocation to one line range; show and blame pass 0
+// and read every anchor named.
 //
 // done is true whenever the caller must return code immediately (help
 // printed, or a refusal already written to stderr); positionals is only

@@ -80,8 +80,8 @@ func (s *Session) Dial(ctx context.Context, lang, repoRoot string) (*Client, boo
 }
 
 // Close shuts every cached client down. Callers own the session for one
-// invocation and must call this; the stdio servers are killed on close
-// rather than left running.
+// invocation and must call this. A one-shot stdio server is killed on close;
+// a brokered one stays up for the next invocation.
 //
 // Not itself guarded by mu: every production caller closes a session only
 // after every goroutine that might call Dial on it has already finished
