@@ -1,6 +1,10 @@
 package lsp
 
 import (
+	"context"
+	"sync"
+	"sync/atomic"
+	"time"
 	"net"
 	"testing"
 )
@@ -119,5 +123,55 @@ func TestSession_ReusesCachedClientAndClosesIt(t *testing.T) {
 
 	if srvErr := <-errCh; srvErr != nil {
 		t.Fatalf("mock server: %v", srvErr)
+	}
+}
+
+// TestSession_DialsLanguagesConcurrentlyOncePerLanguage blocks every fake
+// dial until all three languages are inside their dial at once, so a Session
+// that serialized dials hangs until the guard fails it; two goroutines per
+// language must still share one dial.
+func TestSession_DialsLanguagesConcurrentlyOncePerLanguage(t *testing.T) {
+	t.Parallel()
+	langs := []string{"go", "python", "shell"}
+	var entered sync.WaitGroup
+	entered.Add(len(langs))
+	allIn := make(chan struct{})
+	go func() { entered.Wait(); close(allIn) }()
+
+	var mu sync.Mutex
+	calls := map[string]*atomic.Int32{}
+	for _, l := range langs {
+		calls[l] = new(atomic.Int32)
+	}
+	sess := NewSession()
+	sess.dial = func(_ context.Context, lang, _ string) (*Client, bool) {
+		if calls[lang].Add(1) == 1 {
+			entered.Done()
+		}
+		select {
+		case <-allIn:
+		case <-time.After(time.Minute):
+			mu.Lock()
+			t.Errorf("dial of %s never overlapped the other languages", lang)
+			mu.Unlock()
+		}
+		return nil, true
+	}
+
+	var wg sync.WaitGroup
+	for _, l := range langs {
+		for range 2 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				sess.Dial(t.Context(), l, "")
+			}()
+		}
+	}
+	wg.Wait()
+	for _, l := range langs {
+		if n := calls[l].Load(); n != 1 {
+			t.Errorf("%s dialled %d times; want 1", l, n)
+		}
 	}
 }
