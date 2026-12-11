@@ -3854,6 +3854,7 @@ func TestGateResultReused(t *testing.T) {
 // An interrupt during a later repo must still print the repos already pushed:
 // the pushed line is what the caller records and watches CI from.
 func TestLandRepos_InterruptKeepsPushedLines(t *testing.T) {
+	t.Parallel()
 	a, _ := repoWithOrigin(t)
 	b, _ := repoWithOrigin(t)
 	for _, r := range []string{a, b} {
