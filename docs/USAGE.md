@@ -184,7 +184,8 @@ whole-file blame.
 
 `-p` is `--porcelain` (git blame's meaning, not patch). `--porcelain`
 passes through to `git blame --porcelain`. `-w`, `-M`, `-C`, `-e`, `-s`
-and `--date=FORMAT` are forwarded to `git blame` as typed.
+and `--date=FORMAT` are forwarded to `git blame` as typed. Several anchors
+are blamed one after another, stopping at the first that fails.
 
 ## Log
 

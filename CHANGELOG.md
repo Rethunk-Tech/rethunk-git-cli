@@ -11,6 +11,7 @@ Notable changes to `rgit`. The format follows
 - `rgit log` takes `--author=`, `--grep=`, `--first-parent` and `-NUM`, one `A..B`/`A...B` range beside `FILE:SYMBOL`, and lists whole-repo history for a bare count or filter; `--json` commits carry `author` and `date`.
 - `rgit diff --name-only` and `--name-status` list the changed files from the report's rows, and `rgit diff REV^!` is `REV^..REV`.
 - `rgit blame` forwards `-w`, `-M`, `-C`, `-e`, `-s` and `--date=` to `git blame`.
+- `rgit blame` takes several anchors and blames them one after another.
 - `rgit find` also searches untracked, non-ignored files and takes a file path as scope; `rgit symbols DIR` lists the tracked and untracked-not-ignored grammar files beneath it with the `FILE<TAB>` prefix.
 - TypeScript and JavaScript call statements with a string-literal first argument are anchors, `callee:literal`: `a.test.ts:describe:parser`, nested `'a.test.ts:describe:parser.it:adds two numbers'`. Test blocks and route registrations commit by symbol.
 - `rgit commit` accepts git's `--no-edit` (no-op), `-n`, `-C COMMIT`, `--cleanup=MODE`, `--no-signoff` and `--allow-empty-message`.

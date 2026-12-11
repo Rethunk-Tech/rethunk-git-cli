@@ -171,7 +171,7 @@ func renameReorderFixture(t *testing.T) string {
 }
 
 func TestRun_BlameHelpAndUsage(t *testing.T) {
-	assertAnchorUsageRefusals(t, "blame", true, true)
+	assertAnchorUsageRefusals(t, "blame", false, true)
 }
 
 func TestRun_BlameAnchorResolutionRefusals(t *testing.T) {
@@ -206,6 +206,15 @@ func TestRun_BlameBoundsToTheSymbolExtent(t *testing.T) {
 	qt.Assert(t, qt.Equals(stderr, ""))
 	qt.Assert(t, qt.StringContains(stdout, "return 1"))
 	qt.Assert(t, qt.Not(qt.StringContains(stdout, "return 2")))
+
+	// Several anchors: each extent in the order named, and nothing after
+	// the first that does not resolve.
+	stdout, _, code = runApp(t, "-C", cwd, "blame", "a.go:B", "a.go:A")
+	qt.Assert(t, qt.Equals(code, exitcode.Success))
+	qt.Assert(t, qt.Equals(stdout, gitOut(t, cwd, "blame", "-L8,10", "--", "a.go")+gitOut(t, cwd, "blame", "-L3,6", "--", "a.go")))
+	stdout, _, code = runApp(t, "-C", cwd, "blame", "a.go:B", "a.go:Nope", "a.go:A")
+	qt.Assert(t, qt.Equals(code, exitcode.AnchorUnresolvable))
+	qt.Assert(t, qt.Not(qt.StringContains(stdout, "return 1")))
 }
 
 // TestRun_BlameSourceRevisionBlamesThatExtent pins --source to the revision's

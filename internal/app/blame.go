@@ -16,10 +16,11 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve"
 )
 
-const blameHelp = `usage: rgit blame FILE:SYMBOL [--source <rev>] [--follow-rename] [-p|--porcelain] [-w] [-M] [-C] [-e] [-s] [--date=FORMAT]
+const blameHelp = `usage: rgit blame FILE:SYMBOL... [--source <rev>] [--follow-rename] [-p|--porcelain] [-w] [-M] [-C] [-e] [-s] [--date=FORMAT]
 
 Blame bounded to one symbol's own extent: git blame -L over just the lines
-the anchor resolves to, never the whole file. By default that extent is the
+the anchor resolves to, never the whole file. Several anchors are blamed
+one after another, stopping at the first that fails. By default that extent is the
 current worktree file. If the worktree file is gone, the default resolves
 against its HEAD blob.
 An anchor that does not resolve is exit 3 (or 4 if ambiguous, 9 if the
@@ -75,7 +76,7 @@ func blameSource(followRename bool, headOnly *bool) anchorSourceFunc {
 	}
 }
 
-// runBlame's flag surface is one FILE:SYMBOL anchor plus --source,
+// runBlame's flag surface is FILE:SYMBOL anchors plus --source,
 // -p/--porcelain, --follow-rename and git blame's own pass-through flags,
 // hand-parsed via parseAnchorCommandArgs.
 func runBlame(ctx context.Context, dir string, args []string, stdout, stderr io.Writer) exitcode.Code {
@@ -98,24 +99,10 @@ func runBlame(ctx context.Context, dir string, args []string, stdout, stderr io.
 			{tokens: []string{"-s"}, set: &passBool[4]},
 			{tokens: []string{"--date"}, val: &date},
 		},
-		1, blameHelp, stdout, stderr, false)
+		0, blameHelp, stdout, stderr, false)
 	if done {
 		return code
 	}
-	positional := positionals[0]
-
-	headOnly := false
-	fetch := blameSource(followRename, &headOnly)
-	if source != "" {
-		fetch = showSource(source)
-	}
-	repo, file, src, res, anchorName, code := resolveAnchorExtent(ctx, dir, stderr, nil, positional, source, "blame", blameHelp, fetch)
-	if code != exitcode.Success {
-		return code
-	}
-	warnIfOrdinalAnchor(stderr, file, anchorName, res)
-
-	start, end := lineRange(src, res.Extent)
 
 	var extra []string
 	if porcelain {
@@ -129,6 +116,29 @@ func runBlame(ctx context.Context, dir string, args []string, stdout, stderr io.
 	if date != "" {
 		extra = append(extra, "--date="+date)
 	}
+	for _, positional := range positionals {
+		if code := blameAnchor(ctx, dir, positional, source, followRename, extra, stdout, stderr); code != exitcode.Success {
+			return code
+		}
+	}
+	return exitcode.Success
+}
+
+// blameAnchor blames one anchor's extent with extra passed to git blame.
+func blameAnchor(ctx context.Context, dir, positional, source string, followRename bool, extra []string, stdout, stderr io.Writer) exitcode.Code {
+	headOnly := false
+	fetch := blameSource(followRename, &headOnly)
+	if source != "" {
+		fetch = showSource(source)
+	}
+	repo, file, src, res, anchorName, code := resolveAnchorExtent(ctx, dir, stderr, nil, positional, source, "blame", blameHelp, fetch)
+	if code != exitcode.Success {
+		return code
+	}
+	warnIfOrdinalAnchor(stderr, file, anchorName, res)
+
+	start, end := lineRange(src, res.Extent)
+
 	if followRename {
 		startRev := "HEAD"
 		if source != "" {
