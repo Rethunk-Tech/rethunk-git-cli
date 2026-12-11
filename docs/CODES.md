@@ -10,7 +10,7 @@ Authoritative exit codes and machine-readable output. Flags:
 | 0 | Success (stderr warnings for unchanged targets allowed). `land --dry-run` always exits 0 once its arguments parse; skips show in the plan, not the exit code |
 | 1 | `diff` only, under `--exit-code`/`--quiet`: something is committable. `land` (plain and `--sha`): a repo is red, including a red gate or push; `--branch`: the push is red or origin moved (a red gate is 3). `find`: no match. `release`: a red gate or push (no tag is made), or the tag push failed (the local tag stays) |
 | 2 | `land --branch`: the rebase conflicted |
-| 3 | Anchor unresolvable — missing in worktree and HEAD; candidates listed. `land --branch`: the gate was red |
+| 3 | Anchor unresolvable — missing in worktree and HEAD; candidates listed; or in HEAD but hidden by a worktree syntax error (`commit`). `land --branch`: the gate was red |
 | 4 | Ambiguous anchor — candidates listed. `land` (plain, `--sha`, `--branch --push`): a PR is neither queued nor set to auto-merge, or its state is unknown |
 | 5 | One path named both as a path and as a symbol anchor. `land`: `--install` (or a catch-up install) failed; also `land --branch --install`. `release`: the install after the tag failed |
 | 6 | Normalized LSP ↔ tree-sitter extent mismatch (`commit` only) |
@@ -116,6 +116,7 @@ logo.png<TAB><TAB>BINARY<TAB>-<TAB>-
 | --- | --- |
 | `MOD` | Changed symbol, or a changed file with no grammar answer |
 | `DELETED` | In `HEAD`, gone from the worktree |
+| `UNPARSED` | In `HEAD`, not found on a new side with a syntax error; counts `0`/`0` |
 | `UNANCHORABLE` | Hunks no symbol owns |
 | `UNTRACKED` | Untracked and unattributable (binary, or no grammar answer) |
 | `UNMERGED` | Conflicted in the index; one row per path, counts `0`/`0`, no symbols (the worktree copy is conflict markers) |
@@ -286,7 +287,7 @@ server<TAB>vtsls (typescript, tsx)<TAB>MISSING<TAB>not on PATH -- see docs/INSTA
 | `KIND` | `env` or `server` |
 | `NAME` | Check name; a server includes its languages |
 | `STATUS` | `ok` or `MISSING` — `--deep` never changes this column |
-| `DETAIL` | Path when `ok`, note when `MISSING`. `gh` appends ` (authenticated)` or ` (not authenticated -- rgit land cannot read branch rules; run gh auth login)`. `--deep` appends `(reachable)` or `(degraded -- handshake timed out or unanswered)` |
+| `DETAIL` | Path when `ok`, note when `MISSING`. `gh` appends `(authenticated)` or `(not authenticated -- rgit land cannot read branch rules; run gh auth login)`. `--deep` appends `(reachable)` or `(degraded -- handshake timed out or unanswered)` |
 
 Grammars stay in `rgit languages --porcelain`. Missing git is still 128;
 a missing server or CLI is still 0.

@@ -177,3 +177,8 @@ grammar at all.
 
 Resolve against `HEAD` when the symbol is gone from the worktree.
 `rgit diff` marks them `DELETED`.
+
+A syntax error can hide the declarations after it. A symbol in `HEAD` that
+is missing from a worktree file with a syntax error is not a deletion:
+`commit` exits 3 naming the first error line, and `rgit diff` marks it
+`UNPARSED`. A symbol that still resolves commits as usual.

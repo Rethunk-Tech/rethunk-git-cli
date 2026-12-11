@@ -52,8 +52,9 @@ type ResolveError struct {
 	LSPRange        string
 
 	// Detail is the reason and remedy for an AnchorAmbiguous that qualifying cannot fix
-	// (one declaration under several names, or an ordinal that shifted); it replaces the
-	// candidate list in Error.
+	// (one declaration under several names, or an ordinal that shifted), or for an
+	// AnchorUnresolvable in a file that does not parse; it replaces the candidate list
+	// in Error.
 	Detail string
 }
 
@@ -100,7 +101,7 @@ func (e *ResolveError) Error() string {
 		// Keep the default unresolved label for codes that do not have
 		// a more specific resolution error message.
 	}
-	if e.Code == exitcode.AnchorAmbiguous && e.Detail != "" {
+	if e.Detail != "" && (e.Code == exitcode.AnchorAmbiguous || e.Code == exitcode.AnchorUnresolvable) {
 		return fmt.Sprintf("resolve: %q: %s -- %s", target, label, e.Detail)
 	}
 	if len(e.Candidates) == 0 {

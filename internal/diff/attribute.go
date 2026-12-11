@@ -42,6 +42,7 @@ type region struct {
 type declResolver interface {
 	DeclOrder() []string
 	Resolve(anchor string) (*resolve.Resolution, error)
+	ParseErrorLine() int
 }
 
 var _ declResolver = (*resolve.File)(nil)
@@ -455,6 +456,9 @@ func attributeSymbolsOpen(lang resolve.Language, oldSrc, newSrc []byte, oldFile,
 	var notices []string
 	accAdded, accDeleted := 0, 0
 	seen := map[string]bool{}
+	// Error recovery can swallow the declarations after a syntax error, so a
+	// name missing from a new side that does not parse is not a deletion.
+	newUnparsed := newFile.ParseErrorLine() > 0
 
 	handle := func(name string) {
 		if seen[name] {
@@ -475,6 +479,10 @@ func attributeSymbolsOpen(lang resolve.Language, oldSrc, newSrc []byte, oldFile,
 			accAdded += added
 			accDeleted += deleted
 			rows = append(rows, Row{Symbol: name, Status: StatusMod, Added: strconv.Itoa(added), Deleted: strconv.Itoa(deleted), pos: newExt.Start})
+		case inOld && !inNew && newUnparsed:
+			// No counts: the broken parse hands its lines to a neighbour or
+			// to the (unanchorable) remainder.
+			rows = append(rows, Row{Symbol: name, Status: StatusUnparsed, Added: "0", Deleted: "0", pos: oldExt.Start})
 		case inOld && !inNew:
 			deleted := countLines(oldTree.exclusiveText(oldSrc, name, oldExt))
 			if deleted == 0 {

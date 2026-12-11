@@ -123,6 +123,21 @@ func TestRun_WrappedCSSNames(t *testing.T) {
 	}
 }
 
+// A syntax error above a symbol hides it from the new side's parse; that is
+// not evidence the symbol was deleted.
+func TestRun_SymbolHiddenBySyntaxErrorIsUnparsedNotDeleted(t *testing.T) {
+	dir, repo := gittest.RepoWithFile(t.Context(), t, "g.go", "package g\n\nfunc First() int {\n\treturn 1\n}\n\nfunc Second() int {\n\treturn 2\n}\n", "chore: fixture")
+	gittest.Write(t, dir, "g.go", "package g\n\nfunc First() int {\n\tif x {\n\treturn 1\n}\n\nfunc Second() int {\n\treturn 22\n}\n")
+	report, err := Run(t.Context(), repo, dir, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := RenderPorcelain(report)
+	if !strings.Contains(got, "g.go\tSecond\tUNPARSED\t0\t0\n") || strings.Contains(got, "DELETED") {
+		t.Errorf("porcelain = %q; want Second UNPARSED and nothing DELETED", got)
+	}
+}
+
 func TestRun_SharedExtentNames(t *testing.T) {
 	for _, tt := range []struct {
 		path, before, after, primary, alias string

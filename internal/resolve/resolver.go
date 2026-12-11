@@ -135,6 +135,31 @@ func (f *File) Resolve(anchor string) (*Resolution, error) {
 	return &Resolution{Extent: sym.Full, DeclOnly: sym.DeclOnly, Anchor: sym.Qualified, Container: sym.Decl.Container, Enclosing: sym.Decl.Enclosing, Sep: sym.Decl.Sep, Flat: flat, SameName: sym.SameName, SlugAnchors: f.lang.AllowsRawHeadingFallback()}, nil
 }
 
+// ParseErrorLine is the 1-based line of the first syntax error in the source,
+// or 0 when it parses cleanly. Error recovery can swallow the declarations
+// after an error, so a name missing from a file that reports one is unknown,
+// not absent.
+func (f *File) ParseErrorLine() int {
+	if f == nil || f.tree == nil {
+		return 0
+	}
+	n := f.tree.RootNode()
+	if !n.HasError() {
+		return 0
+	}
+descend:
+	for !n.IsError() && !n.IsMissing() {
+		for i := range n.ChildCount() {
+			if c := n.Child(i); c.HasError() {
+				n = c
+				continue descend
+			}
+		}
+		break
+	}
+	return int(n.StartPosition().Row) + 1
+}
+
 // DeclOrder returns the anchor rgit emits for each declaration, in source
 // order — the same strings Resolve accepts back.
 func (f *File) DeclOrder() []string {

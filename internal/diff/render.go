@@ -57,18 +57,18 @@ func rowLabel(row Row) string {
 		return "(unmerged)"
 	case StatusNoSymbols:
 		return "(no symbols)"
-	case StatusMod, StatusDeleted:
+	case StatusMod, StatusDeleted, StatusUnparsed:
 		return ""
 	}
 	return ""
 }
 
 // rowStatusWord is the third column, used only to mark a named symbol row
-// DELETED — every other status already says what it is via rowLabel's
-// placeholder, so this column is blank for them.
+// DELETED or UNPARSED — every other status already says what it is via
+// rowLabel's placeholder, so this column is blank for them.
 func rowStatusWord(row Row) string {
-	if row.Symbol != "" && row.Status == StatusDeleted {
-		return "DELETED"
+	if row.Symbol != "" && (row.Status == StatusDeleted || row.Status == StatusUnparsed) {
+		return row.Status.Porcelain()
 	}
 	return ""
 }
@@ -99,6 +99,8 @@ func rowHint(path, lang string, row Row) string {
 		return "-> use --file " + path
 	case StatusMode:
 		return "-> use rgit commit " + path
+	case StatusUnparsed:
+		return "-> fix the syntax or use --file " + path
 	case StatusMod, StatusDeleted, StatusBinary, StatusNoSymbols, StatusUnmerged:
 		return ""
 	}

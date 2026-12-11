@@ -3,6 +3,7 @@ package synth
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -121,6 +122,16 @@ func (fp *filePlan) classify(anchor string) (op editOp, unchanged bool, err erro
 		return op, false, nil
 
 	case workRes == nil && headRes != nil:
+		// Error recovery can swallow every declaration after a syntax error,
+		// so absence from a worktree that does not parse is not a deletion.
+		if line := fp.workFile.ParseErrorLine(); line > 0 {
+			return editOp{}, false, &resolve.ResolveError{
+				Code:   exitcode.AnchorUnresolvable,
+				Anchor: anchor,
+				Path:   fp.path,
+				Detail: fmt.Sprintf("%s does not parse near line %d; fix the syntax or name the path", fp.path, line),
+			}
+		}
 		// Deletion: never cross-checked. The symbol exists only in HEAD,
 		// outside a language server's worktree view -- both
 		// docs/ANCHORS.md's cross-check exemptions and

@@ -25,6 +25,8 @@ type fakeDeclResolver struct {
 
 func (f *fakeDeclResolver) DeclOrder() []string { return f.names }
 
+func (f *fakeDeclResolver) ParseErrorLine() int { return 0 }
+
 func (f *fakeDeclResolver) Resolve(anchor string) (*resolve.Resolution, error) {
 	return nil, f.err
 }
