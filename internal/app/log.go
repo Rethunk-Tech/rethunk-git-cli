@@ -722,7 +722,7 @@ func logSink(stdout, stderr io.Writer, asJSON bool) (io.Writer, func() exitcode.
 	}
 }
 
-// logJSONWriter turns HASH<TAB>SUBJECT lines into the --json envelope as
+// logJSONWriter turns HASH, DATE, AUTHOR, SUBJECT records into the --json envelope as
 // they arrive, so the commits array is never held as one slice and git's
 // stdout is never copied into a []byte first.
 type logJSONCommit struct {
@@ -802,8 +802,8 @@ func (e *logJSONWriter) line(line []byte) error {
 	if len(line) == 0 {
 		return nil
 	}
-	// The subject is last because it is the one field that can hold a tab.
-	fields := strings.SplitN(string(line), "\t", 4)
+	// A unit separator, since an author name may hold a tab; the subject is last so it may hold one too.
+	fields := strings.SplitN(string(line), "\x1f", 4)
 	if len(fields) != 4 {
 		return fmt.Errorf("malformed log record %q", line)
 	}
@@ -829,7 +829,7 @@ func (e *logJSONWriter) line(line []byte) error {
 
 // logFormatArgs is the extra git-log arguments both of rgit log's forms
 // derive identically from patch versus record output: real patch when opted
-// in, or the HASH<TAB>SUBJECT shape --porcelain and --json both consume.
+// in, or the record shape --porcelain and --json consume.
 func logFormatArgs(patch, porcelain, asJSON bool) []string {
 	switch {
 	case patch:
@@ -842,7 +842,7 @@ func logFormatArgs(patch, porcelain, asJSON bool) []string {
 		// relying on the anchor form's own implicit behavior.
 		return []string{"-p"}
 	case asJSON:
-		return []string{"--no-patch", "--format=%H%x09%aI%x09%an%x09%s"}
+		return []string{"--no-patch", "--format=%H%x1f%aI%x1f%an%x1f%s"}
 	case porcelain:
 		return []string{"--no-patch", "--format=%H%x09%s"}
 	default:
