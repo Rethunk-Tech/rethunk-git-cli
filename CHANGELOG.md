@@ -20,6 +20,7 @@ Notable changes to `rgit`. The format follows
 - `rgit land --branch BR --branch BR2 ...` lands several branches locally behind one gate: each is rebased onto the one before, the gate runs once on the last, and a conflict or red gate merges nothing. Not with `--push`.
 - `rgit land --branch` removes a pre-existing worktree that holds only ignored files (and deletes the branch) when it has no changes, no stash for the branch and no process with its cwd in it, instead of keeping it; otherwise it keeps it and names why. `--keep-worktree` opts out.
 - `rgit land --branch` unlocks and removes a clean worktree locked by a Claude Code agent (and deletes the branch); a dirty one, or one with another lock reason, is kept with the reason named.
+- `rgit commit FILE:SYM` warns when the symbol uses an import only the worktree's `@imports` has (Go, TypeScript, Python), naming the binding and `FILE:@imports`; staging is unchanged.
 - `rgit land --jobs N` is listed in `--help`, the shell completions and docs; land's SIGUSR1 drain registration now ends with the run.
 - The cached GitHub settings file drops repos not read for a week when another repo is saved.
 - `rgit land` bounds each gate (30 min), `gh` and `make` (5 min) child with a timeout, so a hung one cannot hold the land lock.

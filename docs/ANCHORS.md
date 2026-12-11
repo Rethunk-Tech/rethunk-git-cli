@@ -26,6 +26,10 @@ A symbol whose new text names top-level declarations the same file adds
 stages those too, and any new declarations they name — same file, only
 declarations `HEAD` lacks. A sibling already in `HEAD` stays excluded.
 
+Imports are not staged for it. In Go, TypeScript and Python, a staged
+symbol that uses a name only the worktree's `@imports` brings in gets a
+warning naming it; add `FILE:@imports` to the targets.
+
 ## Qualification
 
 Same-named symbols are legal. A container qualifies its members one level:

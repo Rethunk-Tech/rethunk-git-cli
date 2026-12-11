@@ -167,7 +167,8 @@ type Plan struct {
 	// depend on them -- Apply stages a pathspec via plain `git add`
 	// regardless -- so a counting failure never fails the plan; it would
 	// only make a preview understate its own totals with nothing to say
-	// so, which is what this exists to prevent.
+	// so, which is what this exists to prevent. It also carries importNotices'
+	// messages, which the caller prints the same way.
 	CountingWarnings []string
 }
 
@@ -500,6 +501,7 @@ func (p *Plan) finishFiles(ctx context.Context, named map[string]map[string]bool
 			return err
 		}
 		p.addAutoResults(fp, siblings)
+		p.CountingWarnings = append(p.CountingWarnings, fp.importNotices(named[fp.path])...)
 	}
 
 	tsOnly := make([]bool, len(p.files))
