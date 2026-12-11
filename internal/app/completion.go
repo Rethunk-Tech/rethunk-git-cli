@@ -68,7 +68,7 @@ func runCompletion(args []string, stdout, stderr io.Writer) exitcode.Code {
 		// not io.WriteString).
 		_, _ = io.WriteString(stdout, fishCompletionScript)
 		return exitcode.Success
-	case "pwsh":
+	case "pwsh", "powershell":
 		_, _ = io.WriteString(stdout, pwshCompletionScript)
 		return exitcode.Success
 	default:

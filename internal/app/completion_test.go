@@ -86,6 +86,11 @@ func TestGeneratedAssets_MentionEveryTopLevelCommand(t *testing.T) {
 			code := runCompletion([]string{"pwsh"}, &stdout, &stderr)
 			return stdout.String(), code
 		}},
+		{"powershell", func() (string, exitcode.Code) {
+			var stdout, stderr strings.Builder
+			code := runCompletion([]string{"powershell"}, &stdout, &stderr)
+			return stdout.String(), code
+		}},
 		{"man", func() (string, exitcode.Code) {
 			var stdout, stderr strings.Builder
 			code := runMan(t.Context(), "test", nil, &stdout, &stderr)
