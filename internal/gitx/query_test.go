@@ -55,6 +55,25 @@ func TestCommittableBase(t *testing.T) {
 // the content before it is written as a blob. Without --path git would store
 // the raw bytes and the staged blob would disagree with what `git add` of the
 // same file produces.
+func TestBatchCheckSizes_MissingObjectIsZero(t *testing.T) {
+	t.Parallel()
+	_, repo := gittest.RepoWithFile(t.Context(), t, "a.txt", "hello\n", "chore: fixture")
+	got, err := repo.BatchCheckSizes(t.Context(), []gitx.BatchCatFileRequest{
+		{Rev: "HEAD", Path: "a.txt"},
+		{Rev: "HEAD", Path: "missing.txt"},
+		{Rev: "HEAD", Path: "a.txt"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []int64{6, 0, 6}; !slices.Equal(got, want) {
+		t.Errorf("sizes = %v; want %v", got, want)
+	}
+	if got, err := repo.BatchCheckSizes(t.Context(), nil); err != nil || got != nil {
+		t.Errorf("empty request = %v, %v; want nil, nil", got, err)
+	}
+}
+
 func TestHashObject_AppliesCleanFilter(t *testing.T) {
 	t.Parallel()
 	dir, repo := gittest.New(t.Context(), t)
