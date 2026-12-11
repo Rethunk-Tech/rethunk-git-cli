@@ -2872,8 +2872,8 @@ func TestLandBranchPushHookReusesGatePass(t *testing.T) {
 	if _, err := exec.LookPath("gate"); err != nil {
 		t.Skip("gate not installed")
 	}
-	if help, _ := exec.CommandContext(t.Context(), "gate", "--help").CombinedOutput(); !strings.Contains(string(help), "--fuzz") {
-		t.Skip("installed gate has no --fuzz")
+	if help, _ := exec.CommandContext(t.Context(), "gate", "--help").CombinedOutput(); !strings.Contains(string(help), "--fuzz") || !strings.Contains(string(help), "--result") {
+		t.Skip("installed gate has no --fuzz or --result")
 	}
 	dir, _ := repoWithOrigin(t)
 	gittest.Write(t, dir, ".gate.toml", "[gates.ok]\nrun = \"true\"\n")
