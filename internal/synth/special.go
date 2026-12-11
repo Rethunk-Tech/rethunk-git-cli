@@ -69,13 +69,10 @@ type PathClassifier struct {
 	reads *planReads
 }
 
-// NewPathClassifier reads the unmerged set and the `ls-files -v` tags once.
+// NewPathClassifier reads the `ls-files -v` tags once (unmerged entries are tagged M).
 // A failed read leaves that part to the per-path fallback.
 func NewPathClassifier(ctx context.Context, repo *gitx.Repo, root string) *PathClassifier {
 	reads := &planReads{}
-	if unmerged, err := repo.UnmergedPaths(ctx); err == nil {
-		reads.unmerged = unmerged
-	}
 	if tags, err := repo.AllIndexWorktreeTags(ctx); err == nil {
 		reads.tags, reads.hasTags = tags, true
 	}
@@ -162,16 +159,12 @@ func classifyPath(ctx context.Context, repo *gitx.Repo, root, path string) (path
 }
 
 func classifyPathWith(ctx context.Context, repo *gitx.Repo, root, path string, reads *planReads) (pathKind, error) {
-	unmerged, err := reads.isUnmerged(ctx, repo, path)
+	skip, assume, unmerged, found, err := reads.state(ctx, repo, path)
 	if err != nil {
 		return pathRegular, err
 	}
 	if unmerged {
 		return pathUnmerged, nil
-	}
-	skip, assume, found, err := reads.worktreeBits(ctx, repo, path)
-	if err != nil {
-		return pathRegular, err
 	}
 	if found {
 		switch {

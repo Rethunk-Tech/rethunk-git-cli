@@ -663,7 +663,7 @@ func TestRunSymbolsClassifiesManyFilesFromOneListing(t *testing.T) {
 	qt.Assert(t, qt.StringContains(stdout, "c.go\tc"))
 	info, err := os.Stat(countFile)
 	qt.Assert(t, qt.IsNil(err))
-	qt.Assert(t, qt.Equals(info.Size(), int64(2)))
+	qt.Assert(t, qt.Equals(info.Size(), int64(1)))
 
 	gittest.Git(t.Context(), t, dir, "update-index", "--skip-worktree", "s.go")
 	_, stderr, code = runApp(t, "-C", dir, "symbols", "a.go", "s.go")

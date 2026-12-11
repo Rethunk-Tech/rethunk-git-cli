@@ -465,8 +465,8 @@ func TestPlanAndStageSpawnsDoNotGrowWithFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	planned := spawns() - pathPlanned
-	if planned != 4 {
-		t.Errorf("PlanStage ran %d git calls for %d files; want 4 (check-ignore, ls-files -u, ls-files -v, cat-file --batch)", planned, files)
+	if planned != 3 {
+		t.Errorf("PlanStage ran %d git calls for %d files; want 3 (check-ignore, ls-files -v, cat-file --batch)", planned, files)
 	}
 	if err := plan.StageInto(ctx, repo, dir, repo); err != nil {
 		t.Fatal(err)

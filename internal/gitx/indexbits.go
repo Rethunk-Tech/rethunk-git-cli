@@ -7,26 +7,44 @@ import (
 
 // IndexWorktreeBits reports the stage-0 worktree bits for path.
 func (r *Repo) IndexWorktreeBits(ctx context.Context, path string) (skip, assume, found bool, err error) {
-	out, err := r.checked(ctx, "ls-files", "-v", "--", ":(literal)"+path)
+	skip, assume, _, found, err = r.IndexState(ctx, path)
+	return skip, assume, found, err
+}
+
+// IndexState is IndexWorktreeBits plus whether path has unmerged entries,
+// from the one `ls-files -v` read: git tags every unmerged entry M.
+func (r *Repo) IndexState(ctx context.Context, path string) (skip, assume, unmerged, found bool, err error) {
+	out, err := r.checked(ctx, "ls-files", "-v", "-z", "--", ":(literal)"+path)
 	if err != nil {
-		return false, false, false, err
+		return false, false, false, false, err
 	}
-	for line := range bytes.SplitSeq(out, []byte{'\n'}) {
-		if len(line) == 0 {
-			continue
-		}
-		switch line[0] {
-		case 'S':
-			return true, false, true, nil
-		case 's':
-			return true, true, true, nil
-		case 'h':
-			return false, true, true, nil
-		case 'H':
-			return false, false, true, nil
+	var tags []IndexTag
+	for rec := range bytes.SplitSeq(out, []byte{0}) {
+		if len(rec) > 2 {
+			tags = append(tags, IndexTag{Tag: rec[0], Path: string(rec[2:])})
 		}
 	}
-	return false, false, false, nil
+	skip, assume, unmerged, found = FoldIndexTags(tags)
+	return skip, assume, unmerged, found, nil
+}
+
+// FoldIndexTags reduces the `ls-files -v` rows for one path (or the paths
+// under a directory) to its worktree bits, taken from the first stage-0 row,
+// and whether any row is unmerged (M).
+func FoldIndexTags(tags []IndexTag) (skip, assume, unmerged, found bool) {
+	for _, t := range tags {
+		switch t.Tag {
+		case 'M', 'm':
+			unmerged = true
+		case 'S', 's', 'h', 'H':
+			if !found {
+				found = true
+				skip = t.Tag == 'S' || t.Tag == 's'
+				assume = t.Tag == 's' || t.Tag == 'h'
+			}
+		}
+	}
+	return skip, assume, unmerged, found
 }
 
 // IndexWorktreeTags returns the `git ls-files -v` rows for paths in one call,

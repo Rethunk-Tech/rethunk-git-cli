@@ -133,7 +133,7 @@ func TestShow_MultipleAnchorsAreLengthFramed(t *testing.T) {
 // anchor in the same file neither opens the repository again nor repeats the
 // file's special-path check.
 func TestShow_SeveralAnchorsInOneFileShareTheRepoAndTheRead(t *testing.T) {
-	for _, call := range []string{"--show-toplevel", "ls-files -u"} {
+	for _, call := range []string{"--show-toplevel", "ls-files -v"} {
 		t.Run(call, func(t *testing.T) {
 			dir := tempRepo(t)
 			bin, countFile := gittest.CountingGit(t, call)

@@ -340,6 +340,25 @@ func TestStage_RefusesUnmergedSymbol(t *testing.T) {
 	}
 }
 
+// TestStage_UnmergedReadsTheIndexOnce pins that the unmerged answer comes
+// from the ls-files -v read, not a second ls-files -u. Before: one -u call.
+func TestStage_UnmergedReadsTheIndexOnce(t *testing.T) {
+	dir, repo := gittest.RepoWithFile(t.Context(), t, "conflict.go", "package p\n\nfunc Keep() {}\n", "chore: add conflict fixture")
+	blob := strings.TrimSpace(gittest.Git(t.Context(), t, dir, "rev-parse", "HEAD:conflict.go"))
+	gittest.Unmerged(t.Context(), t, dir, blob, "conflict.go")
+
+	bin, countFile := gittest.CountingGit(t, "-u")
+	t.Setenv("PATH", bin)
+	err := stageTargets(t.Context(), repo, dir, []Target{AnchorTarget("conflict.go", "Keep")})
+	var pathErr *PathError
+	if !errors.As(err, &pathErr) || pathErr.Reason != "unmerged; name the path instead of a symbol" {
+		t.Fatalf("Stage error = %v; want the unmerged refusal", err)
+	}
+	if _, serr := os.Stat(countFile); !os.IsNotExist(serr) {
+		t.Errorf("ls-files -u ran (stat err %v); want the -v read to answer", serr)
+	}
+}
+
 func TestStage_RefusesIndexWorktreeBits(t *testing.T) {
 	t.Parallel()
 

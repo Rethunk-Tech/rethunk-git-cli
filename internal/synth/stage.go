@@ -366,16 +366,12 @@ func (p *Plan) planPathspec(ctx context.Context, repo *gitx.Repo, root string, t
 		}
 	default:
 		// Skip-worktree and assume-unchanged entries hide edits from the counts; git add answers for them.
-		skip, assume, _, berr := repo.IndexWorktreeBits(ctx, t.Pathspec)
+		skip, assume, unmerged, _, berr := repo.IndexState(ctx, t.Pathspec)
 		if berr != nil {
 			return berr
 		}
 		// An unmerged path has nothing to count against HEAD once resolved
 		// to it, yet git add still collapses it to stage 0.
-		unmerged, uerr := repo.IsUnmerged(ctx, t.Pathspec)
-		if uerr != nil {
-			return uerr
-		}
 		if unmerged {
 			p.Results = append(p.Results, TargetResult{Target: t, Outcome: Staged, Path: t.Pathspec})
 			return nil
@@ -770,12 +766,11 @@ func openFilePlanFrom(ctx context.Context, repo *gitx.Repo, root, path, base str
 // was not batched, or git refused the batch, and the per-path call answers:
 // one bad path then fails on its own target, as it does unbatched.
 type planReads struct {
-	ignored  map[string]bool
-	unmerged map[string]bool
-	tags     []gitx.IndexTag
-	hasTags  bool
-	rev      string
-	blobs    map[string]gitx.BatchCatFileResult
+	ignored map[string]bool
+	tags    []gitx.IndexTag
+	hasTags bool
+	rev     string
+	blobs   map[string]gitx.BatchCatFileResult
 
 	// The committable base cannot change during one plan, so the first
 	// pathspec target's answer, error included, serves the rest.
@@ -825,9 +820,6 @@ func prefetchPlanReads(ctx context.Context, repo *gitx.Repo, targets []Target, b
 	if len(paths) == 0 {
 		return reads
 	}
-	if unmerged, err := repo.UnmergedPaths(ctx); err == nil {
-		reads.unmerged = unmerged
-	}
 	if size <= maxBatchedPathArgs {
 		if tags, err := repo.IndexWorktreeTags(ctx, paths); err == nil {
 			reads.tags, reads.hasTags = tags, true
@@ -859,38 +851,26 @@ func (r *planReads) checkIgnore(ctx context.Context, repo *gitx.Repo, path strin
 	return r.ignored[path], nil
 }
 
-func (r *planReads) isUnmerged(ctx context.Context, repo *gitx.Repo, path string) (bool, error) {
-	if r == nil || r.unmerged == nil {
-		return repo.IsUnmerged(ctx, path)
+// indexState folds the prefetched tags under path; ok is false without them.
+func (r *planReads) indexState(path string) (skip, assume, unmerged, found, ok bool) {
+	if r == nil || !r.hasTags {
+		return false, false, false, false, false
 	}
-	for entry := range r.unmerged {
-		if covers(path, entry) {
-			return true, nil
+	var under []gitx.IndexTag
+	for _, t := range r.tags {
+		if covers(path, t.Path) {
+			under = append(under, t)
 		}
 	}
-	return false, nil
+	skip, assume, unmerged, found = gitx.FoldIndexTags(under)
+	return skip, assume, unmerged, found, true
 }
 
-func (r *planReads) worktreeBits(ctx context.Context, repo *gitx.Repo, path string) (skip, assume, found bool, err error) {
-	if r == nil || !r.hasTags {
-		return repo.IndexWorktreeBits(ctx, path)
+func (r *planReads) state(ctx context.Context, repo *gitx.Repo, path string) (skip, assume, unmerged, found bool, err error) {
+	if skip, assume, unmerged, found, ok := r.indexState(path); ok {
+		return skip, assume, unmerged, found, nil
 	}
-	for _, t := range r.tags {
-		if !covers(path, t.Path) {
-			continue
-		}
-		switch t.Tag {
-		case 'S':
-			return true, false, true, nil
-		case 's':
-			return true, true, true, nil
-		case 'h':
-			return false, true, true, nil
-		case 'H':
-			return false, false, true, nil
-		}
-	}
-	return false, false, false, nil
+	return repo.IndexState(ctx, path)
 }
 
 func (r *planReads) catFile(ctx context.Context, repo *gitx.Repo, rev, path string) ([]byte, bool, error) {
