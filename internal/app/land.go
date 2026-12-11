@@ -1587,6 +1587,20 @@ func landBranch(ctx context.Context, repoArg, branch string, install, noPush boo
 	return finishLandBranch(ctx, prep, logPath, install, noPush, d)
 }
 
+// landBranchRepo is where a --branch land happens: the main checkout, also when run from a linked worktree,
+// as the worker that made the branch does. It is "" with the refusal printed when the main one is bare.
+func landBranchRepo(repo string, d landDeps) string {
+	if !isLinkedWorktree(repo, d) {
+		return repo
+	}
+	main, _, bare := mainCheckout(repo, d)
+	if bare || main == "" {
+		fmt.Fprintf(d.stderr, "error: %s is a worktree of a bare repository; land --branch needs a main checkout to fast-forward\n", repo)
+		return ""
+	}
+	return main
+}
+
 // prepareLandBranch rebases branch onto base, or onto the default branch when base is empty and the land is local.
 func prepareLandBranch(repoArg, branch, chainBase string, noPush bool, d landDeps) (landBranchPrep, exitcode.Code) {
 	repo, err := toplevel(repoArg, d)
@@ -1594,14 +1608,8 @@ func prepareLandBranch(repoArg, branch, chainBase string, noPush bool, d landDep
 		fmt.Fprintf(d.stderr, "error: %s is not a git repo\n", repoArg)
 		return landBranchPrep{}, exitcode.GitFailure
 	}
-	if isLinkedWorktree(repo, d) {
-		// The worker that made the branch runs land from its worktree; the land itself happens in the main checkout.
-		main, _, bare := mainCheckout(repo, d)
-		if bare || main == "" {
-			fmt.Fprintf(d.stderr, "error: %s is a worktree of a bare repository; land --branch needs a main checkout to fast-forward\n", repo)
-			return landBranchPrep{}, exitcode.InvalidUsage
-		}
-		repo = main
+	if repo = landBranchRepo(repo, d); repo == "" {
+		return landBranchPrep{}, exitcode.InvalidUsage
 	}
 	if d.branchJSON != nil {
 		d.branchJSON.Repo = repo

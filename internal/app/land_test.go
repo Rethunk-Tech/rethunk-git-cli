@@ -1664,8 +1664,9 @@ func TestDefaultBranchFallbacks(t *testing.T) {
 		t.Errorf("defaultBranchChecked on master = %q,%v", got, ok)
 	}
 	gitOut(t, dir, "branch", "-M", "trunk")
+	gitOut(t, dir, "checkout", "-q", "--detach")
 	if got, ok := defaultBranchChecked(dir, d); ok || got != "" {
-		t.Errorf("defaultBranchChecked without main or master = %q,%v", got, ok)
+		t.Errorf("defaultBranchChecked detached without main or master = %q,%v", got, ok)
 	}
 }
 
@@ -1673,6 +1674,8 @@ func TestLandUnknownDefaultBranchSkips(t *testing.T) {
 	t.Parallel()
 	dir, _ := gittest.RepoWithFile(t.Context(), t, "base.txt", "base\n", "base")
 	gitOut(t, dir, "branch", "-M", "trunk")
+	// Detached, so the main checkout names no branch either.
+	gitOut(t, dir, "checkout", "-q", "--detach")
 	d, stdout, _ := landDepsOut(t)
 	code := runLandWith(t.Context(), dir, []string{"--no-gate"}, d)
 	if code != exitcode.LandSkipped || !strings.Contains(stdout.String(), "skipped (cannot determine default branch)") {
