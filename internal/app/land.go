@@ -396,6 +396,9 @@ type landDeps struct {
 	// keepWorktree is --keep-worktree: a successful --branch land removes neither BR's worktree nor BR.
 	keepWorktree bool
 	asJSON       bool
+	// lockNotice and lockAfter are where the land-lock waiting notice goes and how long the wait runs before it; zero means stderr and 2 s.
+	lockNotice io.Writer
+	lockAfter  time.Duration
 	// stream is --stream: landRepos also writes each repo's result as a {"repo":...} line as it is decided.
 	stream bool
 	// jobs is --jobs: how many independent repos land at once; 0 lands one at a time.
@@ -1044,13 +1047,24 @@ func orderRepos(repos []string) []string {
 	return append(ordered, umbrellas...)
 }
 
+func (d landDeps) lockLand(ctx context.Context, repo string) (func(), error) {
+	notice, after := d.lockNotice, d.lockAfter
+	if notice == nil {
+		notice = os.Stderr
+	}
+	if after == 0 {
+		after = 2 * time.Second
+	}
+	return gitx.New(repo).LockLandWithNotice(ctx, notice, after)
+}
+
 func landOne(r string, d landDeps) landResult {
 	repo, err := toplevel(r, d)
 	if err != nil {
 		return landResult{Repo: r, Kind: landSkipped, Lines: []string{r + ": skipped (not a git repo)"}}
 	}
 	// Another land of this repo would gate and push the same commits; wait for it, then see what it left.
-	unlock, err := gitx.New(repo).LockLand(d.ctx)
+	unlock, err := d.lockLand(d.ctx, repo)
 	if err != nil {
 		return landResult{Repo: repo, Kind: landSkipped, Lines: []string{repo + ": skipped (cannot take the land lock: " + err.Error() + ")"}}
 	}
@@ -1676,7 +1690,7 @@ type landBranchPrep struct {
 }
 
 func landBranch(ctx context.Context, repoArg, branch string, install, noPush bool, d landDeps) exitcode.Code {
-	unlock, err := gitx.New(repoArg).LockLand(ctx)
+	unlock, err := d.lockLand(ctx, repoArg)
 	if err != nil {
 		fmt.Fprintf(d.stderr, "error: cannot take the land lock for %s: %v\n", repoArg, err)
 		return exitcode.GitFailure

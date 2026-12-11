@@ -3578,12 +3578,14 @@ func TestLandSerializesPerRepo(t *testing.T) {
 	gitOut(t, dir, "add", "new.txt")
 	gitOut(t, dir, "commit", "-q", "-m", "new")
 	var gates, inFlight, maxInFlight atomic.Int32
+	waiting := &firstWrite{ch: make(chan struct{})}
 	gate := func(string, bool) (string, error) {
 		gates.Add(1)
 		n := inFlight.Add(1)
 		for m := maxInFlight.Load(); n > m && !maxInFlight.CompareAndSwap(m, n); m = maxInFlight.Load() {
 		}
-		time.Sleep(400 * time.Millisecond)
+		// Hold the gate until the other lander reports it is waiting on the land lock.
+		<-waiting.ch
 		inFlight.Add(-1)
 		return "", nil
 	}
@@ -3592,12 +3594,24 @@ func TestLandSerializesPerRepo(t *testing.T) {
 	for i := range results {
 		d := testLandDeps(t)
 		d.gate = gate
+		d.lockNotice, d.lockAfter = waiting, time.Millisecond
 		wg.Go(func() { results[i] = landOne(dir, d) })
 	}
 	wg.Wait()
 	if gates.Load() != 1 || maxInFlight.Load() != 1 {
 		t.Errorf("gates = %d, max in flight = %d; want 1, 1 (%+v)", gates.Load(), maxInFlight.Load(), results)
 	}
+}
+
+// firstWrite closes ch on its first Write, so a test can key on a notice instead of a sleep.
+type firstWrite struct {
+	once sync.Once
+	ch   chan struct{}
+}
+
+func (w *firstWrite) Write(p []byte) (int, error) {
+	w.once.Do(func() { close(w.ch) })
+	return len(p), nil
 }
 
 // lockProbe records the watched git verbs that ran while no rgit commit held the checkout's commit
@@ -3611,11 +3625,17 @@ type lockProbe struct {
 
 func (p *lockProbe) run(dir string, args ...string) (string, error) {
 	if p.watch[args[0]] {
-		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
-		unlock, err := gitx.New(dir).LockCommits(ctx)
-		cancel()
-		if err == nil {
-			unlock()
+		gitDir, err := gitx.New(dir).AbsoluteGitDir(context.Background())
+		if err != nil {
+			return "", err
+		}
+		f, err := os.OpenFile(filepath.Join(gitDir, "rgit-commit.lock"), os.O_CREATE|os.O_RDWR, 0o600) //nolint:gosec // test probe, path built from the repo's own git dir
+		if err != nil {
+			return "", err
+		}
+		err = gitx.LockFile(f)
+		_ = f.Close()
+		if !gitx.LockBusy(err) {
 			p.mu.Lock()
 			p.free = append(p.free, strings.Join(args, " "))
 			p.mu.Unlock()

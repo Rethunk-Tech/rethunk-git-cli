@@ -1472,11 +1472,16 @@ func (r *Repo) lockCommits(ctx context.Context, notice io.Writer, after time.Dur
 // LockLand serializes `rgit land` per repository: the lock lives in the common git dir, so
 // every worktree of one repo shares it, and waits like LockCommits.
 func (r *Repo) LockLand(ctx context.Context) (unlock func(), err error) {
+	return r.LockLandWithNotice(ctx, os.Stderr, 2*time.Second)
+}
+
+// LockLandWithNotice is LockLand with the waiting notice's writer and delay chosen by the caller.
+func (r *Repo) LockLandWithNotice(ctx context.Context, notice io.Writer, after time.Duration) (unlock func(), err error) {
 	common, err := r.checkedLine(ctx, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
 		return nil, err
 	}
-	return lockNamed(ctx, common, "rgit-land.lock", "land", os.Stderr, 2*time.Second)
+	return lockNamed(ctx, common, "rgit-land.lock", "land", notice, after)
 }
 
 func lockNamed(ctx context.Context, gitDir, name, what string, notice io.Writer, after time.Duration) (unlock func(), err error) {
