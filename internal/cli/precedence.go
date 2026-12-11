@@ -266,26 +266,39 @@ func (c *GitPathChecker) ExistsInWorktreeOrHEAD(ctx context.Context, path string
 	if ignoreCase {
 		magic = ":(literal,icase)"
 	}
-	tracked, err := c.Repo.LsFilesTracked(ctx, "--", magic+rel)
-	if err != nil {
-		return false, err
+	// One listing answers for the index and HEAD together. It fails on an
+	// unborn HEAD, and under core.ignorecase it would fold HEAD's names too,
+	// which the separate tree lookup never did: both keep the pair.
+	var tracked []string
+	withTree := !ignoreCase
+	if withTree {
+		tracked, err = c.Repo.LsFilesTracked(ctx, "--with-tree=HEAD", "--", magic+rel)
+		withTree = err == nil
+	}
+	if !withTree {
+		tracked, err = c.Repo.LsFilesTracked(ctx, "--", magic+rel)
+		if err != nil {
+			return false, err
+		}
 	}
 	if len(tracked) > 0 {
 		return true, nil
 	}
 
-	_, found, err := c.Repo.LsTreeTolerant(ctx, "HEAD", rel)
-	if err != nil {
-		return false, err
-	}
-	if found {
-		return true, nil
+	if !withTree {
+		_, found, err := c.Repo.LsTreeTolerant(ctx, "HEAD", rel)
+		if err != nil {
+			return false, err
+		}
+		if found {
+			return true, nil
+		}
 	}
 	for _, rev := range c.ExtraRevs {
 		if rev == "" || rev == "HEAD" {
 			continue
 		}
-		_, found, err = c.Repo.LsTreeTolerant(ctx, rev, rel)
+		_, found, err := c.Repo.LsTreeTolerant(ctx, rev, rel)
 		if err != nil || found {
 			return found, err
 		}

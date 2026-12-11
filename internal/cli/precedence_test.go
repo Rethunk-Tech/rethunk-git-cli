@@ -336,3 +336,24 @@ func TestGitPathChecker_AsksTheIndexAboutOnlyTheCandidatePath(t *testing.T) {
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.StringContains(string(got), "-- :(literal)a.go:Sym"))
 }
+
+// TestGitPathChecker_OneSpawnCoversIndexAndHEAD pins that a path the worktree
+// lacks is looked up in the index and at HEAD by one git call, not two.
+func TestGitPathChecker_OneSpawnCoversIndexAndHEAD(t *testing.T) {
+	checker, _, ctx := newClassifyRepo(t)
+	gittest.Git(ctx, t, checker.Root, "rm", "--cached", "-q", "gone.go")
+	bin, countFile := gittest.CountingGit(t, "")
+	t.Setenv("PATH", bin)
+
+	exists, err := checker.ExistsInWorktreeOrHEAD(ctx, "gone.go")
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.IsTrue(exists), qt.Commentf("a path only HEAD holds"))
+	exists, err = checker.ExistsInWorktreeOrHEAD(ctx, "a.go:Nope")
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.IsFalse(exists))
+
+	info, err := os.Stat(countFile)
+	qt.Assert(t, qt.IsNil(err))
+	// core.ignorecase once, then one listing per path.
+	qt.Assert(t, qt.Equals(info.Size(), int64(3)))
+}
