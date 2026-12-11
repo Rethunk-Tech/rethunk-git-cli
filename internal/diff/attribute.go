@@ -395,8 +395,12 @@ func SeparatorLines(src []byte, start, end uint) int {
 	for s > 0 && (src[s-1] == ' ' || src[s-1] == '\t') {
 		s-- // an indented member's own indentation is not a break
 	}
-	for ; s > 0 && src[s-1] == '\n'; s-- {
+	for s > 0 && src[s-1] == '\n' {
 		leading++
+		s--
+		if s > 0 && src[s-1] == '\r' {
+			s--
+		}
 	}
 	return max(leading-1, 0)
 }
