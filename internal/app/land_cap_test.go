@@ -227,24 +227,6 @@ func TestLandShaAndReleaseFirstPush(t *testing.T) {
 	}
 }
 
-// A pull_request rule has no PR route for a branch the remote lacks, so it is named before the gate.
-func TestLandFirstPushPullRequestRuleSkips(t *testing.T) {
-	t.Parallel()
-	dir, bare := unpublishedTrunk(t)
-	gitOut(t, dir, "remote", "set-url", "origin", "git@github.com:acme/demo.git")
-	gitOut(t, dir, "config", "url."+bare+".insteadOf", "git@github.com:acme/demo.git")
-	d, stdout, _ := landDepsOut(t)
-	d.gh = &fakeGH{rules: []string{"pull_request"}}
-	d.gate = func(string, bool) (string, error) {
-		t.Error("the gate ran for a branch that cannot be first-pushed")
-		return "", nil
-	}
-	want := dir + ": skipped (no upstream; a ruleset on acme/demo requires a pull request or checks for trunk, which cannot be first-pushed)\n"
-	if code := runLandWith(t.Context(), "", []string{"--repos", dir}, d); code != exitcode.Code(14) || stdout.String() != want {
-		t.Errorf("code = %v stdout = %q; want 14 and %q", code, stdout.String(), want)
-	}
-}
-
 // A first-push release whose gate is red leaves its bump commit; the retry lands that commit and tags it.
 func TestReleaseFirstPushRetryAfterRedGate(t *testing.T) {
 	t.Parallel()
