@@ -31,12 +31,13 @@ env = { GOFLAGS = "-race" }
 timeout = "5m"
 needs = ["build"]
 run = "go vet -tags rgit_xcheck ./cmd/xcheck/... && go test -tags rgit_xcheck ./cmd/xcheck/..."
+env = { GOFLAGS = "-race" }
 
 # CI cross-compiles in its own job with zig installed; the unit lane has no zig.
 [gates.cross]
 timeout = "5m"
 needs = ["build"]
-run = "[ \"${GITHUB_ACTIONS:-}\" = true ] && exit 0; { [ -f internal/resolve/sqlgrammar/csrc/parser.c ] || make sql-parser; } && make -o sql-parser cross"
+run = "[ \"${GITHUB_ACTIONS:-}\" = true ] && exit 0; { [ -f internal/resolve/sqlgrammar/csrc/parser.c ] || make sql-parser; } && make -j3 -o sql-parser VERSION=gate cross"
 
 # CI's `full` job: the whole tree without -short, so the e2e cases and the live
 # gopls / rust-analyzer / marksman / zsh cases run. e2e: it needs those servers
