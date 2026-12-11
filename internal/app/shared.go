@@ -482,6 +482,37 @@ type openedRepo struct {
 	root, prefix string
 	repo         *gitx.Repo
 	checker      *cli.GitPathChecker
+
+	// files, when set, keeps each file's vetted source and its parse across
+	// the anchors of one command; whoever set it calls closeFiles.
+	files map[string]*anchorFile
+}
+
+// anchorFile is one file resolveAnchorExtent already cleared as readable,
+// fetched and parsed.
+type anchorFile struct {
+	src    []byte
+	parsed *resolve.File
+}
+
+func (o *openedRepo) closeFiles() {
+	if o == nil {
+		return
+	}
+	for _, f := range o.files {
+		f.parsed.Close()
+	}
+}
+
+// openAnchorRepo opens the repository an anchor command resolves against,
+// hinting the -C spelling for positional when there is none.
+func openAnchorRepo(ctx context.Context, dir string, stderr io.Writer, cmdName, positional string) (*openedRepo, exitcode.Code) {
+	root, prefix, repo, code := openRepo(ctx, dir, stderr)
+	if code != exitcode.Success {
+		hintRepoForTargets(ctx, stderr, cmdName, dir, []string{positional})
+		return nil, code
+	}
+	return &openedRepo{root: root, prefix: prefix, repo: repo, checker: &cli.GitPathChecker{Root: root, Prefix: prefix, Repo: repo}}, exitcode.Success
 }
 
 // hintRepoForTargets follows a failed openRepo when rgit ran outside any
@@ -565,12 +596,10 @@ type anchorSourceFunc func(ctx context.Context, repo *gitx.Repo, root, file stri
 // and the caller must return code immediately.
 func resolveAnchorExtent(ctx context.Context, dir string, stderr io.Writer, opened *openedRepo, positional, sourceRev, cmdName, help string, fetchSource anchorSourceFunc) (repo *gitx.Repo, file string, src []byte, res *resolve.Resolution, anchorName string, code exitcode.Code) {
 	if opened == nil {
-		root, prefix, repo, code := openRepo(ctx, dir, stderr)
+		opened, code = openAnchorRepo(ctx, dir, stderr, cmdName, positional)
 		if code != exitcode.Success {
-			hintRepoForTargets(ctx, stderr, cmdName, dir, []string{positional})
 			return nil, "", nil, nil, "", code
 		}
-		opened = &openedRepo{root: root, prefix: prefix, repo: repo, checker: &cli.GitPathChecker{Root: root, Prefix: prefix, Repo: repo}}
 	}
 	root, prefix, repo := opened.root, opened.prefix, opened.repo
 
@@ -620,27 +649,64 @@ func resolveAnchorExtent(ctx context.Context, dir string, stderr io.Writer, open
 		return nil, "", nil, nil, "", exitcode.InvalidUsage
 	}
 
+	known := opened.files[file]
+	if known == nil {
+		known, code = loadAnchorFile(ctx, repo, root, file, c.Anchor.Name, sourceRev, fetchSource, stderr)
+		if code != exitcode.Success {
+			return nil, "", nil, nil, "", code
+		}
+		if opened.files != nil {
+			opened.files[file] = known
+		} else {
+			defer known.parsed.Close()
+		}
+	}
+
+	res, err = known.parsed.Resolve(c.Anchor.Name)
+	if err != nil {
+		return nil, "", nil, nil, "", printResolveError(stderr, file, err)
+	}
+
+	return repo, file, known.src, res, c.Anchor.Name, exitcode.Success
+}
+
+func printResolveError(stderr io.Writer, file string, err error) exitcode.Code {
+	if rerr, ok := resolve.AsResolveError(err); ok {
+		if rerr.Path == "" {
+			rerr.Path = file
+		}
+		fmt.Fprintf(stderr, "rgit: %s\n", rerr.Error())
+		return rerr.Code
+	}
+	fmt.Fprintf(stderr, "rgit: %v\n", err)
+	return exitcode.GitFailure
+}
+
+// loadAnchorFile is resolveAnchorExtent's per-file half: refuse a special
+// path, fetch the selected side's bytes, pick the language from them and
+// parse. anchor only words the refusals.
+func loadAnchorFile(ctx context.Context, repo *gitx.Repo, root, file, anchor, sourceRev string, fetchSource anchorSourceFunc, stderr io.Writer) (*anchorFile, exitcode.Code) {
 	if code := refuseSpecialForRead(ctx, repo, root, file, sourceRev, stderr); code != exitcode.Success {
-		return nil, "", nil, nil, "", code
+		return nil, code
 	}
 
 	ignoreCase, ignoreCaseCode := ignoreCaseOrFail(ctx, repo, stderr)
 	if ignoreCaseCode != exitcode.Success {
-		return nil, "", nil, nil, "", ignoreCaseCode
+		return nil, ignoreCaseCode
 	}
 
 	src, notFoundDetail, ok, err := fetchSource(ctx, repo, root, file)
 	if err != nil {
 		fmt.Fprintf(stderr, "rgit: %v\n", err)
-		return nil, "", nil, nil, "", exitcode.GitFailure
+		return nil, exitcode.GitFailure
 	}
 	if !ok {
-		if code := refuseUnsupportedLanguage(ctx, repo, root, file, c.Anchor.Name, ignoreCase, stderr); code != exitcode.Success {
-			return nil, "", nil, nil, "", code
+		if code := refuseUnsupportedLanguage(ctx, repo, root, file, anchor, ignoreCase, stderr); code != exitcode.Success {
+			return nil, code
 		}
-		rerr := &resolve.ResolveError{Code: exitcode.AnchorUnresolvable, Anchor: c.Anchor.Name, Path: file}
+		rerr := &resolve.ResolveError{Code: exitcode.AnchorUnresolvable, Anchor: anchor, Path: file}
 		fmt.Fprintf(stderr, "rgit: %s (%q %s)\n", rerr.Error(), file, notFoundDetail)
-		return nil, "", nil, nil, "", rerr.Code
+		return nil, rerr.Code
 	}
 
 	lang, ok, _, err := resolve.LanguageForPathFolding(root, file, ignoreCase, func() ([]byte, bool, error) {
@@ -652,28 +718,19 @@ func resolveAnchorExtent(ctx context.Context, dir string, stderr io.Writer, open
 	})
 	if err != nil {
 		fmt.Fprintf(stderr, "rgit: %v\n", err)
-		return nil, "", nil, nil, "", exitcode.GitFailure
+		return nil, exitcode.GitFailure
 	}
 	if !ok {
-		rerr := &resolve.ResolveError{Code: exitcode.UnsupportedLanguage, Anchor: c.Anchor.Name, Path: file}
+		rerr := &resolve.ResolveError{Code: exitcode.UnsupportedLanguage, Anchor: anchor, Path: file}
 		fmt.Fprintf(stderr, "rgit: %s\n", rerr.Error()+unsupportedLanguageHint(filepath.Ext(file), ignoreCase))
-		return nil, "", nil, nil, "", rerr.Code
+		return nil, rerr.Code
 	}
 
-	res, err = resolve.ResolveContext(ctx, lang, src, c.Anchor.Name)
+	parsed, err := resolve.OpenContext(ctx, lang, src)
 	if err != nil {
-		if rerr, ok := resolve.AsResolveError(err); ok {
-			if rerr.Path == "" {
-				rerr.Path = file
-			}
-			fmt.Fprintf(stderr, "rgit: %s\n", rerr.Error())
-			return nil, "", nil, nil, "", rerr.Code
-		}
-		fmt.Fprintf(stderr, "rgit: %v\n", err)
-		return nil, "", nil, nil, "", exitcode.GitFailure
+		return nil, printResolveError(stderr, file, err)
 	}
-
-	return repo, file, src, res, c.Anchor.Name, exitcode.Success
+	return &anchorFile{src: src, parsed: parsed}, exitcode.Success
 }
 
 // refuseUnsupportedLanguage reports exit 9 when the path has no grammar even

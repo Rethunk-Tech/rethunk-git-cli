@@ -129,6 +129,25 @@ func TestShow_MultipleAnchorsAreLengthFramed(t *testing.T) {
 	qt.Assert(t, qt.Equals(stdout, want))
 }
 
+// TestShow_SeveralAnchorsInOneFileShareTheRepoAndTheRead pins that a second
+// anchor in the same file neither opens the repository again nor repeats the
+// file's special-path check.
+func TestShow_SeveralAnchorsInOneFileShareTheRepoAndTheRead(t *testing.T) {
+	for _, call := range []string{"--show-toplevel", "ls-files -u"} {
+		t.Run(call, func(t *testing.T) {
+			dir := tempRepo(t)
+			bin, countFile := gittest.CountingGit(t, call)
+			t.Setenv("PATH", bin)
+
+			_, stderr, code := runApp(t, "-C", dir, "show", "a.go:A", "a.go:B")
+			qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr = %q", stderr))
+			info, err := os.Stat(countFile)
+			qt.Assert(t, qt.IsNil(err))
+			qt.Assert(t, qt.Equals(info.Size(), int64(1)))
+		})
+	}
+}
+
 // TestShow_ResolvesEveryAnchorBeforeWriting pins the all-or-nothing rule: a
 // failure anywhere in the list leaves stdout empty rather than emitting the
 // anchors that happened to come first.

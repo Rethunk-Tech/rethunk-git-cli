@@ -83,8 +83,18 @@ func runShow(ctx context.Context, dir string, args []string, stdout, stderr io.W
 	extents := make([][]byte, 0, len(positionals))
 	files := make([]string, 0, len(positionals))
 	names := make([]string, 0, len(positionals))
+	var opened *openedRepo
+	defer func() { opened.closeFiles() }()
 	for _, positional := range positionals {
-		repo, file, src, res, anchorName, code := resolveAnchorExtent(ctx, dir, stderr, nil, positional, source, "show", showHelp, fetch)
+		if opened == nil {
+			var code exitcode.Code
+			opened, code = openAnchorRepo(ctx, dir, stderr, "show", positional)
+			if code != exitcode.Success {
+				return code
+			}
+			opened.files = map[string]*anchorFile{}
+		}
+		repo, file, src, res, anchorName, code := resolveAnchorExtent(ctx, dir, stderr, opened, positional, source, "show", showHelp, fetch)
 		if code != exitcode.Success {
 			return code
 		}
