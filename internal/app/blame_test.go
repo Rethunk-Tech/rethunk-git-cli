@@ -284,6 +284,21 @@ func TestRun_BlamePorcelainReachesGit(t *testing.T) {
 	qt.Assert(t, qt.StringContains(stdout, "\nauthor "))
 }
 
+// TestRun_BlameForwardsGitFlags pins that git blame's own read-only flags
+// reach git: the output is what git prints for the same range.
+func TestRun_BlameForwardsGitFlags(t *testing.T) {
+	t.Parallel()
+	cwd := tempRepo(t)
+
+	stdout, stderr, code := runApp(t, "-C", cwd, "blame", "-w", "-M", "-C", "-e", "--date=short", "a.go:A")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	qt.Assert(t, qt.Equals(stdout, gitOut(t, cwd, "blame", "-L3,6", "-w", "-M", "-C", "-e", "--date=short", "--", "a.go")))
+
+	stdout, _, code = runApp(t, "-C", cwd, "blame", "-s", "a.go:A")
+	qt.Assert(t, qt.Equals(code, exitcode.Success))
+	qt.Assert(t, qt.Equals(stdout, gitOut(t, cwd, "blame", "-L3,6", "-s", "--", "a.go")))
+}
+
 // TestRun_BlameOrdinalAnchorWarns pins docs/ANCHORS.md's ordinal-anchor
 // advisory beyond commit: an anchor resolved by position ("init#2") warns
 // on stderr, but only when the anchor is actually ordinal-shaped -- a

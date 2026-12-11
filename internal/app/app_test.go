@@ -768,6 +768,33 @@ func TestRun_DiffStatIsAcceptedNoOp(t *testing.T) {
 	qt.Assert(t, qt.Equals(stderr, plainErr))
 }
 
+// TestRun_DiffNamesAndParentShorthand covers --name-only/--name-status, built
+// from the report's own rows, and git's REV^! spelling of one commit's diff.
+func TestRun_DiffNamesAndParentShorthand(t *testing.T) {
+	t.Parallel()
+	dir := tempRepo(t)
+	writeAppFile(t, dir, "a.go", "package a\n\n// A returns one.\nfunc A() int {\n\treturn 111\n}\n\nfunc B() int {\n\treturn 222\n}\n")
+	writeAppFile(t, dir, "new.txt", "new\n")
+
+	stdout, stderr, code := runApp(t, "-C", dir, "diff", "--name-only")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	qt.Assert(t, qt.Equals(stdout, "a.go\nnew.txt\n"))
+
+	stdout, _, code = runApp(t, "-C", dir, "diff", "--name-status")
+	qt.Assert(t, qt.Equals(code, exitcode.Success))
+	qt.Assert(t, qt.Equals(stdout, "a.go\tMOD\nnew.txt\tUNTRACKED\n"))
+
+	_, _, code = runApp(t, "-C", dir, "diff", "--name-only", "--porcelain")
+	qt.Assert(t, qt.Equals(code, exitcode.InvalidUsage))
+
+	gittest.Commit(t.Context(), t, dir, "fix: bump both")
+	shorthand, stderr, code := runApp(t, "-C", dir, "diff", "--porcelain", "HEAD^!")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	ranged, _, _ := runApp(t, "-C", dir, "diff", "--porcelain", "HEAD^..HEAD")
+	qt.Assert(t, qt.Equals(shorthand, ranged))
+	qt.Assert(t, qt.StringContains(shorthand, "a.go\tA\tMOD"))
+}
+
 // TestRun_DiffPatchFlag covers -p/--patch on rgit diff: it reaches git and
 // carries real content, is mutually exclusive with --porcelain the same way
 // --quiet already is, and -- the requirement the design settled on --

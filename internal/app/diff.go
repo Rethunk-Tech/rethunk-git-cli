@@ -38,6 +38,8 @@ type diffFlags struct {
 	pathspecFile string
 	pathspecNUL  bool
 	stat         bool
+	nameOnly     bool
+	nameStatus   bool
 	syms         []string
 	files        []string
 }
@@ -67,6 +69,10 @@ func runDiff(ctx context.Context, dir string, args []string, stdout, stderr io.W
 	asJSON := jsonFlag(ctx) || f.asJSON
 	if code := refuseDiffFormatConflict(f.porcelain, asJSON, f.patch, f.quiet, stderr); code != exitcode.Success {
 		return code
+	}
+	if (f.nameOnly || f.nameStatus) && (f.nameOnly && f.nameStatus || f.porcelain || asJSON || f.patch) {
+		fmt.Fprintln(stderr, "rgit: --name-only and --name-status are exclusive with each other and with --porcelain, --json and --patch")
+		return exitcode.InvalidUsage
 	}
 	if f.pathspecNUL && f.pathspecFile == "" {
 		fmt.Fprintln(stderr, "rgit: --pathspec-file-nul requires --pathspec-from-file")
@@ -135,6 +141,8 @@ func registerDiffFlags(fs *pflag.FlagSet, f *diffFlags) {
 	fs.BoolVar(&f.quiet, "quiet", false, "implies --exit-code and suppresses output")
 	fs.BoolVarP(&f.patch, "patch", "p", false, "include the real patch body")
 	fs.BoolVar(&f.stat, "stat", false, "accepted; rows already carry +N/-M")
+	fs.BoolVar(&f.nameOnly, "name-only", false, "one line per changed file")
+	fs.BoolVar(&f.nameStatus, "name-status", false, "FILE<TAB>STATUS, one line per status a file's rows carry")
 	fs.StringVar(&f.pathspecFile, "pathspec-from-file", "", "read targets from a file, or - for stdin")
 	fs.BoolVar(&f.pathspecNUL, "pathspec-file-nul", false, "separate pathspec-file targets with NUL")
 }
@@ -150,6 +158,10 @@ func buildDiffOptions(ctx context.Context, f *diffFlags, positionals []string, r
 	// Revisions named as separate positionals are range ends too, and must be
 	// known before a ".."-bearing path is tested against them.
 	revs := cli.GitRevisionResolver{Repo: repo, Memo: map[string]bool{}}
+	positionals, err := expandParentShorthand(ctx, positionals, &checker, revs)
+	if err != nil {
+		return diffpkg.Options{}, printClassifyError(stderr, err)
+	}
 	for _, a := range positionals {
 		if a == "--" {
 			break
@@ -283,6 +295,8 @@ func writeDiffReport(f *diffFlags, asJSON bool, report *diffpkg.Report, stdout, 
 				fmt.Fprintf(stderr, "rgit: diff: %v\n", err)
 				return exitcode.GitFailure
 			}
+		case f.nameOnly, f.nameStatus:
+			writeDiffNames(stdout, diffpkg.RenderPorcelain(report), f.nameStatus)
 		case f.porcelain:
 			fmt.Fprint(stdout, diffpkg.RenderPorcelain(report))
 		default:
@@ -300,6 +314,55 @@ func writeDiffReport(f *diffFlags, asJSON bool, report *diffpkg.Report, stdout, 
 		}
 	}
 	return exitcode.Success
+}
+
+// writeDiffNames prints the porcelain rows' FILE column once per file, or
+// once per distinct FILE and STATUS pair. The status is the rows' own
+// vocabulary: a file has no single git status letter here, since its rows
+// are symbols.
+func writeDiffNames(w io.Writer, porcelain string, withStatus bool) {
+	seen := map[string]bool{}
+	for line := range strings.SplitSeq(strings.TrimRight(porcelain, "\n"), "\n") {
+		fields := strings.Split(line, "\t")
+		if len(fields) != 5 {
+			continue
+		}
+		rec := fields[0]
+		if withStatus {
+			rec += "\t" + fields[2]
+		}
+		if !seen[rec] {
+			seen[rec] = true
+			fmt.Fprintln(w, rec)
+		}
+	}
+}
+
+// expandParentShorthand rewrites git's REV^! (the commit against its first
+// parent) to the range REV^..REV, which the range rules already handle.
+func expandParentShorthand(ctx context.Context, positionals []string, checker *cli.GitPathChecker, revs cli.GitRevisionResolver) ([]string, error) {
+	out := slices.Clone(positionals)
+	for i, a := range out {
+		if a == "--" {
+			break
+		}
+		rev, ok := strings.CutSuffix(a, "^!")
+		if !ok || rev == "" {
+			continue
+		}
+		if exists, err := checker.ExistsInWorktreeOrHEAD(ctx, a); err != nil || exists {
+			if err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if ok, err := revs.ResolvesAsRevision(ctx, rev+"^"); err != nil {
+			return nil, err
+		} else if ok {
+			out[i] = rev + "^.." + rev
+		}
+	}
+	return out, nil
 }
 
 func refuseDiffFormatConflict(porcelain, asJSON, patch, quiet bool, stderr io.Writer) exitcode.Code {

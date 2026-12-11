@@ -16,7 +16,7 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve"
 )
 
-const blameHelp = `usage: rgit blame FILE:SYMBOL [--source <rev>] [--follow-rename] [-p|--porcelain]
+const blameHelp = `usage: rgit blame FILE:SYMBOL [--source <rev>] [--follow-rename] [-p|--porcelain] [-w] [-M] [-C] [-e] [-s] [--date=FORMAT]
 
 Blame bounded to one symbol's own extent: git blame -L over just the lines
 the anchor resolves to, never the whole file. By default that extent is the
@@ -42,6 +42,11 @@ blame's own flag exactly: unlike "git log -p" or "git diff -p", git blame's
 "-p" already means "--porcelain", not "patch" (blame has no patch mode of
 its own to opt into; it annotates lines, it does not diff them). The
 default is git's own human-readable blame output, likewise unmodified.
+
+-w, -M, -C, -e, -s and
+--date=FORMAT are git blame's own, forwarded as typed: ignore whitespace,
+detect lines moved within the file or copied from others, show the author
+email, drop author and time, and pick the date format.
 
 Full reference: docs/USAGE.md
 `
@@ -71,16 +76,27 @@ func blameSource(followRename bool, headOnly *bool) anchorSourceFunc {
 }
 
 // runBlame's flag surface is one FILE:SYMBOL anchor plus --source,
-// -p/--porcelain, and --follow-rename, hand-parsed via parseAnchorCommandArgs.
+// -p/--porcelain, --follow-rename and git blame's own pass-through flags,
+// hand-parsed via parseAnchorCommandArgs.
 func runBlame(ctx context.Context, dir string, args []string, stdout, stderr io.Writer) exitcode.Code {
 	porcelain := false
 	followRename := false
 	source := ""
+	// Forwarded to git blame as typed, in this order.
+	passFlags := [...]string{"-w", "-M", "-C", "-e", "-s"}
+	var passBool [len(passFlags)]bool
+	date := ""
 	positionals, code, done := parseAnchorCommandArgs("blame", args,
 		[]anchorCommandFlag{
 			{tokens: []string{"-p", "--porcelain"}, set: &porcelain},
 			{tokens: []string{"--follow-rename"}, set: &followRename},
 			{tokens: []string{"--source"}, val: &source},
+			{tokens: []string{"-w"}, set: &passBool[0]},
+			{tokens: []string{"-M"}, set: &passBool[1]},
+			{tokens: []string{"-C"}, set: &passBool[2]},
+			{tokens: []string{"-e"}, set: &passBool[3]},
+			{tokens: []string{"-s"}, set: &passBool[4]},
+			{tokens: []string{"--date"}, val: &date},
 		},
 		1, blameHelp, stdout, stderr, false)
 	if done {
@@ -104,6 +120,14 @@ func runBlame(ctx context.Context, dir string, args []string, stdout, stderr io.
 	var extra []string
 	if porcelain {
 		extra = append(extra, "--porcelain")
+	}
+	for i, on := range passBool {
+		if on {
+			extra = append(extra, passFlags[i])
+		}
+	}
+	if date != "" {
+		extra = append(extra, "--date="+date)
 	}
 	if followRename {
 		startRev := "HEAD"

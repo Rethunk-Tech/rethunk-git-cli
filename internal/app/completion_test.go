@@ -142,7 +142,7 @@ func TestCompletionFlags_MatchLiveFlagSets(t *testing.T) {
 		{"diff", runDiffHelp(), rgitDiffFlags, []string{"-h", "--help"}},
 		{"commit", runCommitHelp(), rgitCommitFlags, []string{"-h", "--help", "-S"}},
 		{"show", runShowHelpText(), rgitShowFlags, []string{"-h", "--help"}},
-		{"blame", runBlameHelpText(), rgitBlameFlags, []string{"-h", "--help"}},
+		{"blame", runBlameHelpText(), rgitBlameFlags, []string{"-h", "--help", "-w", "-M", "-C", "-e", "-s"}},
 		{"log", runLogHelpText(), rgitLogFlags, []string{"-h", "--help"}},
 		{"context", runContextHelpText(), rgitContextFlags, []string{"-h", "--help"}},
 		{"languages", runLanguagesHelp(), rgitLanguagesFlags, []string{"-h", "--help"}},

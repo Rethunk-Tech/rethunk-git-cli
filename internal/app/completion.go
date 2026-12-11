@@ -105,7 +105,7 @@ const rgitSubcommands = "diff commit show blame log context languages doctor com
 // output (pflag's own FlagUsages rendering of the live FlagSet, not a
 // second hand copy) and fails the suite the moment either list drifts from
 // what diff.go or commit.go actually registers.
-const rgitDiffFlags = "--unstaged --staged --cached --range --porcelain --json --exit-code --quiet -p --patch --stat --pathspec-from-file --pathspec-file-nul --sym --file -h --help"
+const rgitDiffFlags = "--unstaged --staged --cached --range --porcelain --json --exit-code --quiet -p --patch --stat --name-only --name-status --pathspec-from-file --pathspec-file-nul --sym --file -h --help"
 
 const rgitCommitFlags = "-m --message -F --message-file -s --signoff --trailer --amend --allow-empty " +
 	"--dry-run --no-verify --fixup --squash --reuse-message --reedit-message --author --date --reset-author --porcelain --json -q --quiet --verbose " +
@@ -125,7 +125,7 @@ const (
 	rgitDoctorFlags     = "--porcelain --json --deep -h --help"
 	rgitCompletionFlags = "-h --help"
 	rgitShowFlags       = "--source --follow-rename --porcelain -h --help"
-	rgitBlameFlags      = "-p --porcelain --follow-rename --source -h --help"
+	rgitBlameFlags      = "-p --porcelain --follow-rename --source -w -M -C -e -s --date -h --help"
 	rgitLogFlags        = "--porcelain --json -p --patch --follow --follow-rename --source --since --until -n --max-count --author --grep --first-parent -h --help"
 	rgitContextFlags    = "--json --brief -h --help"
 	rgitSymbolsFlags    = "--for-commit --with-lines --with-filename --limit --match --porcelain --json -h --help"

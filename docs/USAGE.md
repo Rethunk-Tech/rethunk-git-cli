@@ -54,7 +54,7 @@ Git pathspec magic is **leading**-colon. An interior colon is free for
 an existing worktree/index/HEAD path is a range — `../shared/util.go`
 contains `..` and is a path. At most one range; a second is 129. `--range`
 is the explicit form and exclusive with the positional. An omitted range
-endpoint defaults to `HEAD`, as in git.
+endpoint defaults to `HEAD`, as in git. `REV^!` is `REV^..REV`.
 
 First match wins:
 
@@ -180,7 +180,8 @@ the walk starts at that revision. Unresolvable: 3/4/9, never a
 whole-file blame.
 
 `-p` is `--porcelain` (git blame's meaning, not patch). `--porcelain`
-passes through to `git blame --porcelain`.
+passes through to `git blame --porcelain`. `-w`, `-M`, `-C`, `-e`, `-s`
+and `--date=FORMAT` are forwarded to `git blame` as typed.
 
 ## Log
 
@@ -612,6 +613,9 @@ symbols FILE` (or `--for-commit` for `commit`). Failure (no repo, not on
 | `--quiet` | (`diff`) Implies `--exit-code`, suppresses output. |
 | `-p`, `--patch` | (`diff`) Git's patch after the report. Exclusive with `--porcelain` and `--json`. |
 | `--stat` | (`diff`) Accepted as a no-op: every row already carries `+N/-M`. |
+| `--name-only` | (`diff`) One line per changed file. Exclusive with `--name-status`, `--porcelain`, `--json`, `-p`. |
+| `--name-status` | (`diff`) `FILE<TAB>STATUS`, one line per status the file's rows carry. Same exclusions. |
+| `-w`, `-M`, `-C`, `-e`, `-s`, `--date FORMAT` | (`blame`) Forwarded to `git blame`. |
 | `--porcelain` | (`show`) Length-framed extents. |
 | `--with-filename` | (`symbols`) `FILE<TAB>` prefix. |
 | `--limit N` | (`symbols`) At most N records, after `--match`. |
