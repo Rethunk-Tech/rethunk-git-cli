@@ -68,16 +68,23 @@ func Run(ctx context.Context, repo *gitx.Repo, root string, opts Options) (*Repo
 	if err != nil {
 		return nil, err
 	}
-	cache, err := prefetchBlobs(ctx, repo, scope, unmerged, entries)
-	if err != nil {
-		return nil, err
-	}
-
-	trackedFiles, trackedWarnings, err := parallelFileReports(ctx, len(entries), func(i int) (*FileReport, []string, error) {
-		return buildFileReport(ctx, repo, root, scope, entries[i], symFiltered, cache)
-	})
-	if err != nil {
-		return nil, err
+	// Blobs are fetched a window of files at a time and dropped before the
+	// next, so memory follows the window and not the size of the diff.
+	var trackedFiles []FileReport
+	var trackedWarnings []string
+	for window := range slices.Chunk(entries, prefetchWindow) {
+		cache, err := prefetchBlobs(ctx, repo, scope, unmerged, window)
+		if err != nil {
+			return nil, err
+		}
+		files, warnings, err := parallelFileReports(ctx, len(window), func(i int) (*FileReport, []string, error) {
+			return buildFileReport(ctx, repo, root, scope, window[i], symFiltered, cache)
+		})
+		if err != nil {
+			return nil, err
+		}
+		trackedFiles = append(trackedFiles, files...)
+		trackedWarnings = append(trackedWarnings, warnings...)
 	}
 	renamedFrom := map[string]string{}
 	for _, e := range entries {
@@ -125,6 +132,10 @@ func Run(ctx context.Context, repo *gitx.Repo, root string, opts Options) (*Repo
 // calls parallelFileReports runs at once, so a commit touching hundreds of
 // files does not start hundreds of parses at once.
 const maxConcurrentFileReports = 8
+
+// prefetchWindow is how many changed files have their blobs held at once.
+// Each window costs one `git cat-file --batch` process.
+const prefetchWindow = 256
 
 var openForReport = resolve.OpenContext
 

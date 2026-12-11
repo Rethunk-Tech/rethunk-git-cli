@@ -669,6 +669,40 @@ func TestRun_BatchesGitCatFileAcrossManyChangedFiles(t *testing.T) {
 	}
 }
 
+// TestRun_FetchesBlobsAWindowAtATime: a diff one file larger than a window
+// reads its blobs in two batches, so the first window's are released before
+// the second's are held, and still reports every file.
+func TestRun_FetchesBlobsAWindowAtATime(t *testing.T) {
+	// cannot Parallel because t.Setenv below
+	dir, repo := gittest.New(t.Context(), t)
+	const fileCount = prefetchWindow + 1
+	for i := range fileCount {
+		gittest.Write(t, dir, fmt.Sprintf("f%d.go", i), "package p\n\nfunc F() int { return 1 }\n")
+	}
+	gittest.Commit(t.Context(), t, dir, "chore: initial")
+	for i := range fileCount {
+		gittest.Write(t, dir, fmt.Sprintf("f%d.go", i), "package p\n\nfunc F() int { return 2 }\n")
+	}
+	gittest.Commit(t.Context(), t, dir, "chore: edit all")
+
+	bin, countFile := gittest.CountingGit(t, "cat-file")
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	report, err := Run(t.Context(), repo, dir, Options{Revisions: []string{"HEAD~1", "HEAD"}})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if len(report.Files) != fileCount {
+		t.Errorf("len(report.Files) = %d; want %d", len(report.Files), fileCount)
+	}
+	count, err := os.ReadFile(filepath.Clean(countFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(count) != 2 {
+		t.Errorf("cat-file ran %d time(s) for %d files; want 2, one per window", len(count), fileCount)
+	}
+}
+
 // TestValidateSyms_ReadsEachFileOnce: naming more symbols of one file costs
 // no further git call, since the file is read and parsed once for all of them.
 func TestValidateSyms_ReadsEachFileOnce(t *testing.T) {
