@@ -33,5 +33,5 @@ func (idx lineIndex) lineRange(ext resolve.Extent) (start, end int) {
 }
 
 func (idx lineIndex) newlinesBefore(offset uint) int {
-	return sort.SearchInts(idx, int(offset)) //nolint:gosec // an extent offset lies within a source already held in memory
+	return sort.SearchInts(idx, int(offset))
 }
