@@ -921,8 +921,8 @@ func (fp *filePlan) close() {
 }
 
 // Apply is the plan's only side-effecting step: pathspecs delegate to one
-// `git add`, and every file's synthesized blob is written and staged through
-// its own hash-object + update-index pair. PlanStage already resolved every
+// `git add`, and every file's synthesized blob is written by its own
+// hash-object, then all are staged by one update-index. PlanStage already resolved every
 // target, so a resolution failure never reaches here.
 //
 // Staging is atomic at the index level. Every index write goes to a temp
