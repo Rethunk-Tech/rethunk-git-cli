@@ -143,14 +143,14 @@ func runFind(ctx context.Context, dir string, args []string, stdout, stderr io.W
 		if ignoreCaseCode != exitcode.Success {
 			return ignoreCaseCode
 		}
-		files, err := listFindFiles(ctx, s.repo, s.specs)
+		files, plain, err := listFindFiles(ctx, s.repo, s.specs)
 		if err != nil {
 			fmt.Fprintf(stderr, "rgit: cannot list files: %v\n", err)
 			return exitcode.GitFailure
 		}
 		fileCount += len(files)
 		dirLabels = append(dirLabels, s.labels...)
-		hits = append(hits, collectFindHits(ctx, s.root, s.repo, ignoreCase, files, opts.query, opts.limit)...)
+		hits = append(hits, collectFindHits(ctx, s.root, s.repo, ignoreCase, files, plain, opts.query, opts.limit)...)
 	}
 	hits = trimFindHits(hits, opts.limit)
 	if len(hits) == 0 {
@@ -184,12 +184,32 @@ func runFind(ctx context.Context, dir string, args []string, stdout, stderr io.W
 	return exitcode.Success
 }
 
-func listFindFiles(ctx context.Context, repo *gitx.Repo, pathspecs []string) ([]string, error) {
-	if len(pathspecs) == 0 {
-		return repo.LsFilesTracked(ctx)
+// listFindFiles lists the tracked files under pathspecs and, from the same
+// listing's status tags, which of them are plain index entries: not
+// unmerged, skip-worktree or assume-unchanged. Those need no per-file index
+// probe before they are read.
+func listFindFiles(ctx context.Context, repo *gitx.Repo, pathspecs []string) (files []string, plain map[string]bool, err error) {
+	extra := []string{"-v"}
+	if len(pathspecs) > 0 {
+		extra = append(append(extra, "--"), pathspecs...)
 	}
-	extra := append([]string{"--"}, pathspecs...)
-	return repo.LsFilesTracked(ctx, extra...)
+	records, err := repo.LsFilesTracked(ctx, extra...)
+	if err != nil {
+		return nil, nil, err
+	}
+	files = make([]string, 0, len(records))
+	plain = make(map[string]bool, len(records))
+	for _, rec := range records {
+		tag, path, ok := strings.Cut(rec, " ")
+		if !ok {
+			continue
+		}
+		files = append(files, path)
+		if tag == "H" {
+			plain[path] = true
+		}
+	}
+	return files, plain, nil
 }
 
 type findSearch struct {
@@ -291,6 +311,7 @@ type findHit struct {
 	// holding every hit's slice would pin every matched file's source.
 	body               []byte
 	bodyStart, bodyEnd uint
+	plain              bool
 	root               string
 	repo               *gitx.Repo
 	rank               findRank
@@ -330,7 +351,7 @@ func (b *findHitBag) exactFilled(limit int) bool {
 	return b.exactCount >= limit
 }
 
-func collectFindHits(ctx context.Context, root string, repo *gitx.Repo, ignoreCase bool, files []string, query string, limit int) []findHit {
+func collectFindHits(ctx context.Context, root string, repo *gitx.Repo, ignoreCase bool, files []string, plain map[string]bool, query string, limit int) []findHit {
 	n := max(1, runtime.GOMAXPROCS(0))
 	jobs := make(chan string)
 	bag := findHitBag{hits: make([]findHit, 0, 64)}
@@ -339,7 +360,7 @@ func collectFindHits(ctx context.Context, root string, repo *gitx.Repo, ignoreCa
 	for range n {
 		wg.Go(func() {
 			for path := range jobs {
-				bag.add(findHitsInFile(ctx, root, repo, ignoreCase, path, query), limit)
+				bag.add(findHitsInFile(ctx, root, repo, ignoreCase, path, plain[path], query), limit)
 				inFlight.Done()
 			}
 		})
@@ -423,22 +444,38 @@ func findHasGrammar(ctx context.Context, root string, repo *gitx.Repo, path stri
 
 // loadBody re-reads the hit's file and keeps only its declaration's bytes.
 func (h *findHit) loadBody(ctx context.Context) {
-	if src, ok := readFindSource(ctx, h.root, h.repo, h.file); ok && h.bodyEnd <= uint(len(src)) {
+	if src, ok := readFindSource(ctx, h.root, h.repo, h.file, h.plain); ok && h.bodyEnd <= uint(len(src)) {
 		h.body = bytes.Clone(src[h.bodyStart:h.bodyEnd])
 	}
 }
 
-func readFindSource(ctx context.Context, root string, repo *gitx.Repo, path string) ([]byte, bool) {
-	kind, err := synth.ClassifyPath(ctx, repo, root, path)
-	if err != nil || kind.Refusal(path) != nil {
+// readFindSource reads path unless an anchor could not address it. plain
+// says the listing tagged path as an ordinary index entry.
+func readFindSource(ctx context.Context, root string, repo *gitx.Repo, path string, plain bool) ([]byte, bool) {
+	if findPathRefused(ctx, root, repo, path, plain) {
 		return nil, false
 	}
 	src, _, exists, err := readWorktreeOrHEAD(ctx, repo, root, path)
 	return src, err == nil && exists
 }
 
-func findHitsInFile(ctx context.Context, root string, repo *gitx.Repo, ignoreCase bool, path, query string) []findHit {
-	src, ok := readFindSource(ctx, root, repo, path)
+// findPathRefused classifies a plain entry from its worktree file alone:
+// the listing already ruled out the index bits ClassifyPath spawns git to
+// read. Anything else, or a file missing from the worktree, takes the full
+// index and HEAD probes.
+func findPathRefused(ctx context.Context, root string, repo *gitx.Repo, path string, plain bool) bool {
+	if plain {
+		if info, err := os.Lstat(filepath.Join(root, path)); err == nil && !info.IsDir() {
+			kind, err := synth.ClassifyAt(ctx, repo, root, path, synth.OriginWorktree, "")
+			return err != nil || kind.Refusal(path) != nil
+		}
+	}
+	kind, err := synth.ClassifyPath(ctx, repo, root, path)
+	return err != nil || kind.Refusal(path) != nil
+}
+
+func findHitsInFile(ctx context.Context, root string, repo *gitx.Repo, ignoreCase bool, path string, plain bool, query string) []findHit {
+	src, ok := readFindSource(ctx, root, repo, path, plain)
 	if !ok {
 		return nil
 	}
@@ -477,6 +514,7 @@ func findHitsInFile(ctx context.Context, root string, repo *gitx.Repo, ignoreCas
 			name:      name,
 			bodyStart: decl.Extent.Start,
 			bodyEnd:   decl.Extent.End,
+			plain:     plain,
 			root:      root,
 			repo:      repo,
 			rank:      rank,

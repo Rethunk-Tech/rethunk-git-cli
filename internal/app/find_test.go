@@ -326,6 +326,31 @@ func TestRunFindShebangScripts(t *testing.T) {
 	qt.Assert(t, qt.DeepEquals(findHeaderNames(t, stdout), []string{"hello"}))
 }
 
+// TestRunFindListsTheIndexOnce pins that find classifies ordinary tracked
+// files from its one listing, with no ls-files probe per parsed file or per
+// printed body, and still keeps a skip-worktree file out of the results.
+func TestRunFindListsTheIndexOnce(t *testing.T) {
+	dir := findRankRepo(t)
+	gittest.Write(t, dir, "skipped.go", "package demo\n\nfunc abcSkipped() {}\n")
+	gittest.Git(t.Context(), t, dir, "add", "skipped.go")
+	gittest.Commit(t.Context(), t, dir, "chore: skipped")
+	gittest.Git(t.Context(), t, dir, "update-index", "--skip-worktree", "skipped.go")
+	_, _, code := runApp(t, "-C", dir, "find", "--names", "abcSkipped")
+	qt.Assert(t, qt.Equals(code, findNoMatch))
+
+	gittest.Git(t.Context(), t, dir, "update-index", "--no-skip-worktree", "skipped.go")
+	bin, countFile := gittest.CountingGit(t, "ls-files")
+	t.Setenv("PATH", bin)
+
+	stdout, stderr, code := runApp(t, "-C", dir, "find", "abc")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr = %q", stderr))
+	qt.Assert(t, qt.StringContains(stdout, "func abc()"))
+	qt.Assert(t, qt.StringContains(stdout, "abcSkipped"))
+	info, err := os.Stat(countFile)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.Equals(info.Size(), int64(1)))
+}
+
 func TestRunFindStopsAfterExactHitAmongYaml(t *testing.T) {
 	t.Parallel()
 	dir, _ := gittest.New(t.Context(), t)
