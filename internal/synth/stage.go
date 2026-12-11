@@ -309,6 +309,18 @@ func (p *Plan) markNormalizedUnchanged(ctx context.Context, repo *gitx.Repo) err
 	return nil
 }
 
+// warnDirtySubmodule says where the changes of an unchanged submodule target
+// are: uncommitted in its own worktree, which only a commit inside it stages.
+func (p *Plan) warnDirtySubmodule(ctx context.Context, repo *gitx.Repo, root, path, gitSpec string) {
+	if _, err := os.Lstat(filepath.Join(root, path, ".git")); err != nil {
+		return
+	}
+	if dirty, _ := repo.DiffNumstat(ctx, "--", gitSpec); len(dirty) > 0 {
+		p.CountingWarnings = append(p.CountingWarnings,
+			fmt.Sprintf("%s: submodule has uncommitted changes; commit inside %s", path, path))
+	}
+}
+
 func (p *Plan) planPathspec(ctx context.Context, repo *gitx.Repo, root string, t Target, reads *planReads) error {
 	// Pathspec magic (leading ":") is a pattern, not a path --
 	// check-ignore does not accept the same magic forms `git add`
@@ -318,10 +330,7 @@ func (p *Plan) planPathspec(ctx context.Context, repo *gitx.Repo, root string, t
 	// gitignored path. The refusal in docs/ANCHORS.md is about a
 	// caller naming one concrete path, so it only applies there.
 	if !strings.HasPrefix(t.Pathspec, ":") {
-		if err := checkBelowSubmodule(ctx, repo, root, t.Pathspec); err != nil {
-			return err
-		}
-		if err := checkGitignoreRefusal(ctx, repo, t.Pathspec, reads); err != nil {
+		if err := cmp.Or(checkBelowSubmodule(ctx, repo, root, t.Pathspec), checkGitignoreRefusal(ctx, repo, t.Pathspec, reads)); err != nil {
 			return err
 		}
 	}
@@ -375,12 +384,7 @@ func (p *Plan) planPathspec(ctx context.Context, repo *gitx.Repo, root string, t
 				p.trackedSpecs = p.trackedSpecs[:len(p.trackedSpecs)-1]
 			}
 			p.Results = append(p.Results, TargetResult{Target: t, Outcome: Unchanged, Path: t.Pathspec})
-			if _, gerr := os.Lstat(filepath.Join(root, t.Pathspec, ".git")); gerr == nil {
-				if dirty, _ := repo.DiffNumstat(ctx, "--", gitSpec); len(dirty) > 0 {
-					p.CountingWarnings = append(p.CountingWarnings,
-						fmt.Sprintf("%s: submodule has uncommitted changes; commit inside %s", t.Pathspec, t.Pathspec))
-				}
-			}
+			p.warnDirtySubmodule(ctx, repo, root, t.Pathspec, gitSpec)
 			return nil
 		}
 		tracked, err := repo.LsFilesTracked(ctx, "--", gitSpec)
