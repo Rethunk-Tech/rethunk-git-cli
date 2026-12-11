@@ -2,11 +2,11 @@ package lsp
 
 import (
 	"context"
+	"net"
 	"sync"
 	"sync/atomic"
-	"time"
-	"net"
 	"testing"
+	"time"
 )
 
 // TestSession_NilDialDegradesWithoutDialing pins the guarantee: a nil
@@ -161,11 +161,7 @@ func TestSession_DialsLanguagesConcurrentlyOncePerLanguage(t *testing.T) {
 	var wg sync.WaitGroup
 	for _, l := range langs {
 		for range 2 {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				sess.Dial(t.Context(), l, "")
-			}()
+			wg.Go(func() { sess.Dial(t.Context(), l, "") })
 		}
 	}
 	wg.Wait()
