@@ -32,6 +32,12 @@ func writePIDFile(sockPath string, pid int) {
 // trySpawnDaemon launched for this socket, so a recycled PID or a daemon
 // someone else started is never touched.
 func stopStrandedDaemon(spec serverSpec, sockPath string) {
+	stopStranded(sockPath, spec.bin, spec.daemonArgs(sockPath))
+}
+
+// stopStranded is stopStrandedDaemon for any process rgit recorded at
+// sockPath: bin is the base name of its argv[0] and args the rest, exactly.
+func stopStranded(sockPath, bin string, args []string) {
 	defer func() { _ = os.Remove(pidPath(sockPath)) }()
 	data, err := os.ReadFile(pidPath(sockPath))
 	if err != nil {
@@ -43,8 +49,8 @@ func stopStrandedDaemon(spec serverSpec, sockPath string) {
 	}
 	ours := func() bool {
 		argv, ok := processArgv(pid)
-		return ok && len(argv) > 0 && filepath.Base(argv[0]) == spec.bin &&
-			slices.Equal(argv[1:], spec.daemonArgs(sockPath))
+		return ok && len(argv) > 0 && filepath.Base(argv[0]) == bin &&
+			slices.Equal(argv[1:], args)
 	}
 	if !ours() {
 		return

@@ -18,8 +18,8 @@ const (
 	// transportSocket servers accept a unix-domain-socket daemon: probe
 	// first, spawn on demand if nothing answers.
 	transportSocket transportKind = iota
-	// transportStdio servers are spawned fresh per query over stdio; there
-	// is no persistent daemon to probe for.
+	// transportStdio servers speak only stdio and have no daemon of their
+	// own; rgit keeps each one alive behind a broker (broker_unix.go).
 	transportStdio
 )
 

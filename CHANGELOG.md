@@ -35,6 +35,7 @@ Notable changes to `rgit`. The format follows
 ### Changed
 
 - A symbol moved within its file commits by name: `rgit commit FILE:SYM` deletes it at its `HEAD` position and inserts it at its worktree one, and `rgit diff` gives that symbol both hunks instead of an `(unanchorable)` remainder.
+- Stdio language servers (vtsls, pyright, marksman and the rest) stay alive between invocations, one per server and repository root behind a socket in `rgit-<uid>/`, so only the first cross-check in a repo pays the spawn and handshake. At most 8 live at once; each exits after `RGIT_LSP_IDLE_TIMEOUT` (default `30m`) unused. Not on Windows.
 - `find`, `diff`, `show`, `log`, `blame`, `context`, `commit` and `land` spawn far fewer git processes (find: one index listing instead of two probes per file; diff: modes from one `--raw --numstat`), tree-sitter allocates through libc instead of cgo trampolines, and `find` bounds the source it parses at once.
 - Unrecognized-argument refusals on `find`, `symbols`, `land`, and `release` use the same `unrecognized argument` wording as the other commands.
 - `rgit context` text C rows print a 12-character commit hash; `--json` still carries the full 40.

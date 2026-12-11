@@ -93,20 +93,24 @@ No server → `[ts-only]` on stderr. A server enables the extent cross-check.
 | Language | Server | Install | How `rgit` runs it |
 | --- | --- | --- | --- |
 | Go | `gopls` | `go install golang.org/x/tools/gopls@v0.23.0` | Background daemon, reused |
-| TypeScript/JavaScript | `vtsls` | `npm i -g @vtsls/language-server` | One-shot per query |
-| Python | `pyright-langserver` | `npm i -g pyright` | One-shot per query |
-| Rust | `rust-analyzer` | `rustup component add rust-analyzer` | One-shot per query |
-| Shell, Zsh | `bash-language-server` | `npm i -g bash-language-server` | One-shot per query |
-| YAML | `yaml-language-server` | `npm i -g yaml-language-server` | One-shot per query |
-| JSON, JSONC | `vscode-json-language-server` | `npm i -g vscode-langservers-extracted` | One-shot per query |
-| CSS, SCSS | `vscode-css-language-server` | `npm i -g vscode-langservers-extracted` | One-shot per query |
-| Markdown | `marksman` | [GitHub release](https://github.com/artempyanykh/marksman/releases) | One-shot per query |
-| HTML | `vscode-html-language-server` | `npm i -g vscode-langservers-extracted` | One-shot per query |
+| TypeScript/JavaScript | `vtsls` | `npm i -g @vtsls/language-server` | Kept alive per repo, reused |
+| Python | `pyright-langserver` | `npm i -g pyright` | Kept alive per repo, reused |
+| Rust | `rust-analyzer` | `rustup component add rust-analyzer` | Kept alive per repo, reused |
+| Shell, Zsh | `bash-language-server` | `npm i -g bash-language-server` | Kept alive per repo, reused |
+| YAML | `yaml-language-server` | `npm i -g yaml-language-server` | Kept alive per repo, reused |
+| JSON, JSONC | `vscode-json-language-server` | `npm i -g vscode-langservers-extracted` | Kept alive per repo, reused |
+| CSS, SCSS | `vscode-css-language-server` | `npm i -g vscode-langservers-extracted` | Kept alive per repo, reused |
+| Markdown | `marksman` | [GitHub release](https://github.com/artempyanykh/marksman/releases) | Kept alive per repo, reused |
+| HTML | `vscode-html-language-server` | `npm i -g vscode-langservers-extracted` | Kept alive per repo, reused |
 
 JSON, CSS, and HTML share `vscode-langservers-extracted`.
 
 Only `gopls` listens: first invocation is `[ts-only]` rather than blocking
-on a cold index. Other servers are stdio. **TOML, SQL, JSON5 stay
+on a cold index. Other servers are stdio: `rgit` keeps one per server and
+repository root behind a socket in `rgit-<uid>/`, at most 8 at once, each
+exiting after `RGIT_LSP_IDLE_TIMEOUT` with no `rgit` connected. The first
+invocation waits for the handshake; later ones skip it. Windows, or a
+runtime directory `rgit` cannot trust, starts a server per invocation. **TOML, SQL, JSON5 stay
 `[ts-only]`** — [`LIMITATIONS.md`](LIMITATIONS.md#language-server-coverage).
 
 ## Environment variables
@@ -116,7 +120,8 @@ on a cold index. Other servers are stdio. **TOML, SQL, JSON5 stay
 | `RGIT_LSP_SOCKET` | Existing `gopls` socket. Checked first. No effect on stdio servers. |
 | `RGIT_LSP_DIAL_TIMEOUT` | Dial wait before `[ts-only]` (default `150ms`). Go duration; unset/malformed/≤0 keep the default. |
 | `RGIT_LSP_QUERY_TIMEOUT` | Cross-check deadline (default `2s`). Same fail-closed rules. |
-| `XDG_RUNTIME_DIR` | Private `rgit-<uid>/` (socket, spawn lock, pidfile). Else system temp. |
+| `RGIT_LSP_IDLE_TIMEOUT` | Life of an unused stdio server (default `30m`). Same fail-closed rules. |
+| `XDG_RUNTIME_DIR` | Private `rgit-<uid>/` (sockets, spawn locks, pidfiles). Else system temp. |
 | `TMPDIR` | `os.TempDir()` fallback when `XDG_RUNTIME_DIR` is unset (POSIX), then `/tmp`. |
 | `GIT_TERMINAL_PROMPT` | Set to `0` when stdin is not a terminal. Override yourself. |
 
@@ -204,7 +209,8 @@ rm "$(command -v rgit)"
 rm -rf "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/rgit-$(id -u)"
 ```
 
-`command -v` finds the running copy. The subdirectory is `gopls` only. A
+`command -v` finds the running copy. The subdirectory holds the `gopls` socket
+and one socket per kept-alive stdio server. A
 daemon `rgit` started exits on idle timeout; one that fails handshake is
 stopped on Linux (SIGTERM, then SIGKILL) after the command line matches.
 Lookup: `$XDG_RUNTIME_DIR`, then `os.TempDir()` (`$TMPDIR`, then `/tmp`).

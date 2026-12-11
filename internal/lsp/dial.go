@@ -324,15 +324,25 @@ func unlinkDeadSocket(ctx context.Context, sockPath string) {
 	_ = conn.Close()
 }
 
-// dialStdio spawns spec's server fresh: vtsls and pyright have no
-// listen-mode daemon, so every query is a new process. The whole
-// spawn+handshake is bounded by dialBudget+queryDeadline; a server still indexing when that expires is
-// killed and this invocation degrades rather than waits.
+// dialStdio reaches spec's server through its keep-alive broker (broker.go),
+// which holds one server per workspace root across invocations. Where no
+// broker can be had (untrusted runtime directory, cap reached, a lost spawn
+// race) it spawns a server of its own for this invocation.
 func dialStdio(ctx context.Context, spec serverSpec, repoRoot string) (*Client, bool) {
 	if _, err := exec.LookPath(spec.bin); err != nil {
 		return nil, true
 	}
+	if client, final := dialBroker(ctx, spec, repoRoot); final {
+		return client, client == nil
+	}
+	return dialOneShot(ctx, spec, repoRoot)
+}
 
+// dialOneShot spawns spec's server fresh: vtsls and pyright have no
+// listen-mode daemon. The whole spawn+handshake is bounded by
+// dialBudget+queryDeadline; a server still indexing when that expires is
+// killed and the caller degrades rather than waits.
+func dialOneShot(ctx context.Context, spec serverSpec, repoRoot string) (*Client, bool) {
 	// CommandContext, unlike the daemon spawn above: this process is meant
 	// to live only as long as the query, so a cancelled context must take
 	// it down rather than leave it running on a pipe nobody reads.
