@@ -59,6 +59,8 @@ Notable changes to `rgit`. The format follows
 - `rgit find --limit 0` no longer reports "no symbols matching" for a query that matches; it prints nothing and exits 0.
 - `rgit diff` with an unknown revision in a range prints `not a valid revision range: X` instead of git's command line; `diff --help` no longer shows `-U` default `-1`, and `-U` with `--porcelain`/`--json` names `-U`.
 - `rgit commit --dry-run` on part of a new file gives the blank line after `@header` to the next symbol, as `rgit diff` does.
+- A `gopls` workspace that needs more than the 2 s query deadline now finishes loading behind the keep-alive broker instead of being dropped with each invocation, so the next commit is verified (about 10 ms warm) rather than `[ts-only]` every time.
+- At the 8-broker cap, a new language-server broker stops the least recently used one instead of every cross-check spawning a one-shot server.
 - `rgit diff -w` ignores whitespace in per-symbol counts too, so symbol rows sum to the file totals.
 - A symbol moved to the top of a CRLF file no longer leaves a phantom `(unanchorable)` row.
 - A path or anchor below a deinitialised submodule exits 10 like an initialised one; the gitlink is read from the index.
@@ -155,6 +157,7 @@ Notable changes to `rgit`. The format follows
 
 ### Removed
 
+- `$RGIT_LSP_SOCKET`: `gopls` runs behind the same keep-alive broker as the other servers, so there is no daemon socket to point at.
 - `rgit land --wait`: land returns after the push or merge request and bosun watches the PR and its CI.
 
 ## [3.0.7] - 2026-11-21

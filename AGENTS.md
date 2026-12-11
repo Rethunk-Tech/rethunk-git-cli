@@ -68,7 +68,7 @@ No persistent state beyond land's caches under `$XDG_CACHE_HOME` (default `~/.ca
 | `rgit-land.lock` in the common git directory | One `land` per repo at a time; a second waits |
 | `rgit-only-*` in system temp | `commit --only`'s private index; a killed run's is swept after an hour by the next one |
 | `rgit-index-*` beside the index | Short-lived copy while staging, plus git's own `index.lock` |
-| `rgit-<uid>` in `$XDG_RUNTIME_DIR` (or system temp) | The gopls socket and one socket per kept-alive stdio server (`rgit-broker-*`), each with its spawn lock and pidfile; `0700`, owner-verified before dial (`internal/lsp/dial.go`) |
+| `rgit-<uid>` in `$XDG_RUNTIME_DIR` (or system temp) | One socket per kept-alive server, gopls included (`rgit-broker-*`), each with its spawn lock and pidfile; `0700`, owner-verified before dial (`internal/lsp/dial.go`) |
 
 ## Self-hosting
 

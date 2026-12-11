@@ -7,8 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -63,12 +61,6 @@ func TestShortTempDirHonoursTMPDIRAndCleansUp(t *testing.T) {
 	}
 }
 
-// noopDaemonArgs is a serverSpec.daemonArgs for a test spec whose "daemon"
-// never actually needs to listen on sockPath -- trySpawnDaemon never waits
-// on what it spawns, so a process that starts and exits immediately
-// exercises the same code path a real long-lived gopls would.
-func noopDaemonArgs(string) []string { return nil }
-
 // writeStaleLock creates sockPath's lock file already backdated past
 // staleLockAge -- the shape trySpawnDaemon's stale-lock recovery path
 // exists for: a lock left behind by a process that died before its own
@@ -85,27 +77,11 @@ func writeStaleLock(t *testing.T, sockPath string) {
 	}
 }
 
-// TestTrySpawnDaemon_BinaryNotOnPATH covers the "load-bearing" no-op this
-// function exists for: a language server that is not
-// installed must never even attempt to create a spawn lock, since nothing
-// will ever clear one for a binary that can never be spawned.
-func TestTrySpawnDaemon_BinaryNotOnPATH(t *testing.T) {
-	t.Parallel()
-	sockPath := filepath.Join(t.TempDir(), "rgit-test.sock")
-	spec := serverSpec{name: "test", bin: "rgit-lsp-test-binary-does-not-exist", daemonArgs: noopDaemonArgs}
-
-	trySpawnDaemon(t.Context(), spec, sockPath)
-
-	if _, err := os.Stat(sockPath + ".lock"); !os.IsNotExist(err) {
-		t.Errorf("lock file = %v; want no lock created when the binary is absent", err)
-	}
-}
-
-// TestTrySpawnDaemon_FreshLockIsLeftAlone covers the "another invocation is
+// TestAcquireSpawnLock_FreshLockIsLeftAlone covers the "another invocation is
 // already spawning" branch: a lock younger than staleLockAge must survive
 // untouched, or a burst of concurrent rgit invocations would each clear and
 // recreate it instead of the one spawn the lock is meant to serialize.
-func TestTrySpawnDaemon_FreshLockIsLeftAlone(t *testing.T) {
+func TestAcquireSpawnLock_FreshLockIsLeftAlone(t *testing.T) {
 	t.Parallel()
 	sockPath := filepath.Join(t.TempDir(), "rgit-test.sock")
 	lockPath := sockPath + ".lock"
@@ -113,34 +89,37 @@ func TestTrySpawnDaemon_FreshLockIsLeftAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A real binary must be reachable for LookPath to get past its own
 	// early return -- otherwise this would pass for the wrong reason.
-	spec := serverSpec{name: "test", bin: "true", daemonArgs: noopDaemonArgs}
-	trySpawnDaemon(t.Context(), spec, sockPath)
+	if lock, ok := acquireSpawnLock(sockPath); ok {
+		_ = lock.Close()
+	}
 
 	if _, err := os.Stat(lockPath); err != nil {
 		t.Errorf("lock file removed; want a fresh lock left in place: %v", err)
 	}
 }
 
-// TestTrySpawnDaemon_StaleLockIsCleared covers the recovery path: a lock
+// TestAcquireSpawnLock_StaleLockIsCleared covers the recovery path: a lock
 // left behind by a process that died before its own deferred cleanup ran
 // must not pin every later invocation to [ts-only] forever.
-func TestTrySpawnDaemon_StaleLockIsCleared(t *testing.T) {
+func TestAcquireSpawnLock_StaleLockIsCleared(t *testing.T) {
 	t.Parallel()
 	sockPath := filepath.Join(t.TempDir(), "rgit-test.sock")
 	lockPath := sockPath + ".lock"
 	writeStaleLock(t, sockPath)
 
-	spec := serverSpec{name: "test", bin: "true", daemonArgs: noopDaemonArgs}
-	trySpawnDaemon(t.Context(), spec, sockPath)
+	lock, ok := acquireSpawnLock(sockPath)
+	if !ok {
+		t.Fatal("acquireSpawnLock() = false; want the stale lock cleared and claimed")
+	}
+	_ = lock.Close()
 
-	if _, err := os.Stat(lockPath); !os.IsNotExist(err) {
-		t.Errorf("lock file = %v; want the stale lock removed", err)
+	if info, err := os.Stat(lockPath); err != nil || time.Since(info.ModTime()) > staleLockAge {
+		t.Errorf("lock file = %v, %v; want a freshly claimed one", info, err)
 	}
 }
 
-// TestTrySpawnDaemon_SymlinkLockIsNeverAged guards acquireSpawnLock's own
+// TestAcquireSpawnLock_SymlinkLockIsNeverAged guards acquireSpawnLock's own
 // Lstat: a lock path is a symlink, never a plain lock file, when another
 // user in this same world-writable-by-default runtime directory has
 // planted one -- privateSocketDir's own doc comment gives the parallel
@@ -150,7 +129,7 @@ func TestTrySpawnDaemon_StaleLockIsCleared(t *testing.T) {
 // live lock is abandoned and worth clearing, exactly the confusion the
 // fix closes: a lock this function cannot vouch for as a regular file is
 // left in place untouched, the same as any other stat failure.
-func TestTrySpawnDaemon_SymlinkLockIsNeverAged(t *testing.T) {
+func TestAcquireSpawnLock_SymlinkLockIsNeverAged(t *testing.T) {
 	t.Parallel()
 	sockPath := filepath.Join(t.TempDir(), "rgit-test.sock")
 	lockPath := sockPath + ".lock"
@@ -167,70 +146,12 @@ func TestTrySpawnDaemon_SymlinkLockIsNeverAged(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	spec := serverSpec{name: "test", bin: "true", daemonArgs: noopDaemonArgs}
-	trySpawnDaemon(t.Context(), spec, sockPath)
+	if lock, ok := acquireSpawnLock(sockPath); ok {
+		_ = lock.Close()
+	}
 
 	if _, err := os.Lstat(lockPath); err != nil {
 		t.Errorf("symlink lock removed (%v); want it left in place untouched", err)
-	}
-}
-
-// TestTrySpawnDaemon_SuccessfulSpawnCleansUpItsOwnLock covers the ordinary
-// path all the way through: lock acquired, process started and detached,
-// lock cleaned up -- so a later invocation is never left believing a spawn
-// is still in progress when it already finished.
-func TestTrySpawnDaemon_SuccessfulSpawnCleansUpItsOwnLock(t *testing.T) {
-	t.Parallel()
-	sockPath := filepath.Join(t.TempDir(), "rgit-test.sock")
-	spec := serverSpec{name: "test", bin: "true", daemonArgs: noopDaemonArgs}
-
-	trySpawnDaemon(t.Context(), spec, sockPath)
-
-	if _, err := os.Stat(sockPath + ".lock"); !os.IsNotExist(err) {
-		t.Errorf("lock file = %v; want removed once the spawn completed", err)
-	}
-	if _, err := os.Stat(pidPath(sockPath)); err != nil {
-		t.Errorf("pidfile = %v; want written for the spawned daemon", err)
-	}
-}
-
-// TestTrySpawnDaemon_StartFailureIsToleratedSilently covers cmd.Start()
-// itself failing after the lock is already held: an executable-bit file
-// with no valid binary format (no shebang, not an ELF) is found by
-// exec.LookPath -- it is on PATH and marked executable -- but the kernel
-// refuses to exec it, exactly the shape of failure a corrupt or
-// half-installed language server binary would produce. trySpawnDaemon must
-// not propagate this; a caller-visible failure here would surface as
-// rgit's own error for a background optimization it never asked about.
-func TestTrySpawnDaemon_StartFailureIsToleratedSilently(t *testing.T) {
-	// cannot Parallel because t.Setenv("PATH", ...) below
-	binDir := t.TempDir()
-	fakeBin := filepath.Join(binDir, "not-a-real-executable")
-	if err := os.WriteFile(fakeBin, []byte("this is not an executable\n"), 0o755); err != nil { //nolint:gosec // executable mode is the behavior under test
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-
-	sockPath := filepath.Join(t.TempDir(), "rgit-test.sock")
-	spec := serverSpec{name: "test", bin: "not-a-real-executable", daemonArgs: noopDaemonArgs}
-
-	trySpawnDaemon(t.Context(), spec, sockPath)
-
-	// A failed Start must leave no pidfile; if something did spawn, kill
-	// it by its recorded PID so the test never leaks a process.
-	if raw, err := os.ReadFile(pidPath(sockPath)); err == nil {
-		if pid, convErr := strconv.Atoi(strings.TrimSpace(string(raw))); convErr == nil {
-			if p, findErr := os.FindProcess(pid); findErr == nil {
-				_ = p.Kill()
-			}
-		}
-		t.Errorf("pidfile %q exists; want no process spawned when Start() failed", pidPath(sockPath))
-	}
-
-	// The lock is still cleaned up by the same deferred cleanup regardless
-	// of whether the spawn it guarded actually succeeded.
-	if _, err := os.Stat(sockPath + ".lock"); !os.IsNotExist(err) {
-		t.Errorf("lock file = %v; want removed even though Start() failed", err)
 	}
 }
 
@@ -456,77 +377,6 @@ func TestPrivateSocketDir_BaseMissingFailsClosed(t *testing.T) {
 	}
 }
 
-// --- a stale/incompatible managed socket must not pin every future
-// invocation to [ts-only] forever ---
-
-// TestDialSocket_HandshakeFailureUnlinksManagedSocketAndDegrades covers this
-// directly: a listener that accepts but never speaks the handshake (a
-// stale or incompatible daemon's shape) must be unlinked once this
-// invocation gives up on it, so the very next invocation can reclaim the
-// path via spawn-on-demand instead of finding the same dead listener
-// forever.
-func TestDialSocket_HandshakeFailureUnlinksManagedSocketAndDegrades(t *testing.T) {
-	// cannot Parallel because t.Setenv("XDG_RUNTIME_DIR", ...) below
-	// A unix socket path is capped at ~108 bytes (sun_path) on Linux --
-	// t.TempDir() embeds this test's own (long) name in the path, which
-	// combined with privateSocketDir's own "rgit-<uid>" subdirectory
-	// overflows that limit. A short, manually-cleaned temp dir keeps the
-	// path realistic (this is exactly how short $XDG_RUNTIME_DIR normally
-	// is, e.g. /run/user/1000).
-	base := shortTempDir(t)
-	t.Setenv("XDG_RUNTIME_DIR", base)
-
-	spec := serverSpec{name: "test-handshake-fail", bin: "rgit-lsp-test-binary-does-not-exist", daemonArgs: noopDaemonArgs}
-
-	sockPath, ok := defaultSocketPath(spec.name)
-	if !ok {
-		t.Fatal("defaultSocketPath() ok = false; want true for a fresh, owned temp dir")
-	}
-
-	lsptest.Listen(t, sockPath, lsptest.HangUp)
-
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-	defer cancel()
-
-	client, degraded := dialSocket(ctx, spec, t.TempDir())
-	if client != nil {
-		t.Error("dialSocket() client != nil; want nil after a handshake failure")
-	}
-	if !degraded {
-		t.Error("dialSocket() degraded = false; want true after a handshake failure")
-	}
-
-	if _, err := os.Stat(sockPath); !os.IsNotExist(err) {
-		t.Errorf("managed socket file = %v; want removed after its handshake failed", err)
-	}
-}
-
-// TestDialSocket_HandshakeFailureLeavesUserSuppliedSocketAlone covers the
-// other half of dialSocket's own unlink-on-handshake-failure fix:
-// $RGIT_LSP_SOCKET is the caller's own path, not rgit's to manage, so a
-// handshake failure against it must never unlink it -- only the managed
-// default is rgit's to clean up.
-func TestDialSocket_HandshakeFailureLeavesUserSuppliedSocketAlone(t *testing.T) {
-	// cannot Parallel because t.Setenv("XDG_RUNTIME_DIR", ...) below
-	t.Setenv("XDG_RUNTIME_DIR", shortTempDir(t))
-
-	sockPath := filepath.Join(shortTempDir(t), "user-supplied.sock")
-	lsptest.Listen(t, sockPath, lsptest.HangUp)
-	t.Setenv("RGIT_LSP_SOCKET", sockPath)
-
-	spec := serverSpec{name: "test-user-socket", bin: "rgit-lsp-test-binary-does-not-exist", daemonArgs: noopDaemonArgs}
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-	defer cancel()
-
-	if _, degraded := dialSocket(ctx, spec, t.TempDir()); !degraded {
-		t.Error("dialSocket() degraded = false; want true")
-	}
-
-	if _, err := os.Stat(sockPath); err != nil {
-		t.Errorf("user-supplied socket file = %v; want left in place, not rgit's to remove", err)
-	}
-}
-
 // --- daemon recovery gaps ---
 
 // TestUnlinkDeadSocket_RemovesDeadSocketFile covers the recovery case
@@ -575,42 +425,5 @@ func TestUnlinkDeadSocket_LeavesLiveSocketAlone(t *testing.T) {
 
 	if _, err := os.Stat(sockPath); err != nil {
 		t.Errorf("socket file = %v; want left in place -- something is listening", err)
-	}
-}
-
-// TestTrySpawnDaemon_StaleLockRetriesAndSpawns covers the retry-and-spawn
-// path directly: clearing a stale lock must retry the O_EXCL claim once in
-// the same invocation and actually spawn, rather than leaving the spawn to
-// whatever invocation happens to run next. The fake "daemon" is a real,
-// installed shell script so cmd.Start truly execs and runs it -- proven by
-// the marker file it touches -- rather than merely asserting the lock
-// file's own end-state, which looks identical whether or not a spawn
-// actually happened.
-func TestTrySpawnDaemon_StaleLockRetriesAndSpawns(t *testing.T) {
-	// cannot Parallel because t.Setenv("PATH", ...) below
-	binDir := t.TempDir()
-	marker := filepath.Join(t.TempDir(), "spawned")
-	fakeBin := filepath.Join(binDir, "rgit-test-marker-bin")
-	script := "#!/bin/sh\ntouch \"" + marker + "\"\n"
-	if err := os.WriteFile(fakeBin, []byte(script), 0o755); err != nil { //nolint:gosec // executable mode is the behavior under test
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-
-	sockPath := filepath.Join(t.TempDir(), "rgit-test.sock")
-	writeStaleLock(t, sockPath)
-
-	spec := serverSpec{name: "test", bin: "rgit-test-marker-bin", daemonArgs: noopDaemonArgs}
-	trySpawnDaemon(t.Context(), spec, sockPath)
-
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		if _, err := os.Stat(marker); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("marker file never appeared; want the stale-lock retry to have spawned the daemon")
-		}
-		time.Sleep(10 * time.Millisecond)
 	}
 }

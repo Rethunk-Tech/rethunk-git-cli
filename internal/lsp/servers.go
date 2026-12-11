@@ -3,42 +3,23 @@ package lsp
 import (
 	"slices"
 	"strings"
-)
-
-// transportKind is how Dial reaches a language's server. Only "go" has a
-// real listen-mode daemon: gopls's
-// `-listen=unix;<path>` binds a unix socket other processes can dial into.
-// vtsls's and pyright's own `--socket=<port>` flag instead dials OUT, as a
-// TCP client, to a listener the caller must already have bound. Neither
-// offers anything rgit can probe for at a fixed path the way it does for
-// gopls.
-type transportKind int
-
-const (
-	// transportSocket servers accept a unix-domain-socket daemon: probe
-	// first, spawn on demand if nothing answers.
-	transportSocket transportKind = iota
-	// transportStdio servers speak only stdio and have no daemon of their
-	// own; rgit keeps each one alive behind a broker (broker_unix.go).
-	transportStdio
+	"time"
 )
 
 // serverSpec is everything Dial needs to reach one language's server.
 type serverSpec struct {
-	// name identifies the server in the socket filename
-	// (rgit-<uid>/rgit-<name>.sock, built by defaultSocketPath from the
-	// private directory privateSocketDir vouches for — dial.go) and in
-	// [ts-only] diagnostics.
+	// name identifies the server in its broker socket filename
+	// (rgit-<uid>/rgit-broker-<name>-*.sock) and in [ts-only] diagnostics.
 	name string
 	// bin is the binary Dial looks up on PATH.
-	bin       string
-	transport transportKind
-	// daemonArgs builds the argv for spawning bin as a socket daemon
-	// listening at sockPath. Only set for transportSocket servers.
-	daemonArgs func(sockPath string) []string
-	// stdioArgs is the fixed argv for spawning bin as a one-shot stdio
-	// subprocess. Only set for transportStdio servers.
+	bin string
+	// stdioArgs is the fixed argv for spawning bin as a stdio server.
 	stdioArgs []string
+	// warmup is how long a broker lets one query wait on a server still
+	// loading its workspace before treating it as hung; zero means the
+	// query deadline. A caller that gave up earlier leaves the load
+	// running, so the next invocation finds it done.
+	warmup time.Duration
 	// initOptions is sent as LSP InitializeParams.initializationOptions so a
 	// server cannot run code from the repo it opens. rust-analyzer honours
 	// cargo.buildScripts.enable, cargo.runBuildScripts, and procMacro.enable.
@@ -51,7 +32,6 @@ type serverSpec struct {
 var vtslsSpec = serverSpec{
 	name:      "vtsls",
 	bin:       "vtsls",
-	transport: transportStdio,
 	stdioArgs: []string{"--stdio"},
 }
 
@@ -60,7 +40,6 @@ var vtslsSpec = serverSpec{
 var bashLSSpec = serverSpec{
 	name:      "bash-language-server",
 	bin:       "bash-language-server",
-	transport: transportStdio,
 	stdioArgs: []string{"start"},
 }
 
@@ -68,7 +47,6 @@ var bashLSSpec = serverSpec{
 var jsonLSSpec = serverSpec{
 	name:      "vscode-json-language-server",
 	bin:       "vscode-json-language-server",
-	transport: transportStdio,
 	stdioArgs: []string{"--stdio"},
 }
 
@@ -76,29 +54,19 @@ var jsonLSSpec = serverSpec{
 var cssLSSpec = serverSpec{
 	name:      "vscode-css-language-server",
 	bin:       "vscode-css-language-server",
-	transport: transportStdio,
 	stdioArgs: []string{"--stdio"},
 }
 
 // servers maps a resolve.Language's Name() to the server that cross-checks
 // it. "tsx" shares vtsls with "typescript" — one TypeScript server handles
 // both grammars; only the didOpen languageId differs (client.go).
-// goplsIdleTimeout is how long an unused gopls daemon lives.
-const goplsIdleTimeout = "2h"
-
 var servers = map[string]serverSpec{
+	// gopls with no arguments serves stdio. Its workspace load can take a
+	// minute on a large module, so its broker waits that long on one query.
 	"go": {
-		name:      "gopls",
-		bin:       "gopls",
-		transport: transportSocket,
-		daemonArgs: func(sockPath string) []string {
-			// listen.timeout shuts the daemon down after it sits idle with
-			// no connected client, so a spawned-and-forgotten gopls does
-			// not outlive a working session. Loading a large module costs
-			// a minute of CPU, so the window must outlast the gaps between
-			// rgit calls in a session or every call after one pays it again.
-			return []string{"-listen=unix;" + sockPath, "-listen.timeout=" + goplsIdleTimeout}
-		},
+		name:   "gopls",
+		bin:    "gopls",
+		warmup: 5 * time.Minute,
 	},
 	// "typescript" and "tsx" both dial vtsls -- one server, two grammars
 	// (tsFamily's own doc comment in internal/resolve/lang_typescript.go) --
@@ -108,13 +76,11 @@ var servers = map[string]serverSpec{
 	"python": {
 		name:      "pyright",
 		bin:       "pyright-langserver",
-		transport: transportStdio,
 		stdioArgs: []string{"--stdio"},
 	},
 	"rust": {
-		name:      "rust-analyzer",
-		bin:       "rust-analyzer",
-		transport: transportStdio,
+		name: "rust-analyzer",
+		bin:  "rust-analyzer",
 		// rust-analyzer speaks stdio with no flag at all: unlike vtsls and
 		// pyright-langserver it has no --stdio to opt into, and unlike
 		// bash-language-server no subcommand either.
@@ -143,7 +109,6 @@ var servers = map[string]serverSpec{
 	"yaml": {
 		name:      "yaml-language-server",
 		bin:       "yaml-language-server",
-		transport: transportStdio,
 		stdioArgs: []string{"--stdio"},
 	},
 	"json":  jsonLSSpec,
@@ -161,7 +126,6 @@ var servers = map[string]serverSpec{
 	"markdown": {
 		name:      "marksman",
 		bin:       "marksman",
-		transport: transportStdio,
 		stdioArgs: []string{"server"},
 	},
 	// vscode-html-language-server's documentSymbol ranges match this
@@ -172,7 +136,6 @@ var servers = map[string]serverSpec{
 	"html": {
 		name:      "vscode-html-language-server",
 		bin:       "vscode-html-language-server",
-		transport: transportStdio,
 		stdioArgs: []string{"--stdio"},
 	},
 }

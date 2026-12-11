@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -70,10 +71,12 @@ type brokerSpec struct {
 	Bin         string         `json:"bin"`
 	Args        []string       `json:"args,omitempty"`
 	InitOptions map[string]any `json:"initOptions,omitempty"`
+	// Warmup is serverSpec.warmup.
+	Warmup time.Duration `json:"warmup,omitempty"`
 }
 
 func brokerArgs(spec serverSpec, repoRoot, sockPath string) ([]string, error) {
-	raw, err := json.Marshal(brokerSpec{Bin: spec.bin, Args: spec.stdioArgs, InitOptions: spec.initOptions})
+	raw, err := json.Marshal(brokerSpec{Bin: spec.bin, Args: spec.stdioArgs, InitOptions: spec.initOptions, Warmup: spec.warmup})
 	if err != nil {
 		return nil, err
 	}
@@ -201,6 +204,56 @@ func liveBrokers(dir string) int {
 	return n
 }
 
+// evictLRUBroker stops the broker whose pidfile was touched longest ago, so a
+// new root can have one at the cap. Only a process whose argv is a broker for
+// that very socket is signalled, and kill never reaches another user's.
+// SIGTERM ends it the way an idle-out does (runBroker's deferred cleanup).
+func evictLRUBroker(dir string) bool {
+	pidFiles, _ := filepath.Glob(filepath.Join(dir, brokerSockPrefix+"*.sock.pid"))
+	var oldest string
+	var oldestAt time.Time
+	for _, pf := range pidFiles {
+		if info, err := os.Stat(pf); err == nil && (oldest == "" || info.ModTime().Before(oldestAt)) {
+			oldest, oldestAt = pf, info.ModTime()
+		}
+	}
+	if oldest == "" {
+		return false
+	}
+	sockPath := strings.TrimSuffix(oldest, ".pid")
+	data, err := os.ReadFile(oldest) //nolint:gosec // a pidfile inside rgit's own verified private directory
+	pid, convErr := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil || convErr != nil || pid <= 0 {
+		return false
+	}
+	isBroker := func() bool {
+		argv, ok := processArgv(pid)
+		return ok && len(argv) == 5 && argv[1] == brokerArg && argv[2] == sockPath
+	}
+	if !isBroker() {
+		return false
+	}
+	proc, err := os.FindProcess(pid)
+	if err != nil || proc.Signal(syscall.SIGTERM) != nil {
+		return false
+	}
+	for deadline := time.Now().Add(brokerExitGrace); isBroker() && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	}
+	if isBroker() {
+		_ = proc.Kill()
+	}
+	_ = os.Remove(oldest)
+	_ = os.Remove(sockPath)
+	return true
+}
+
+// touchPIDFile stamps sockPath's pidfile with now: its mtime is the broker's
+// last use, which evictLRUBroker orders by.
+func touchPIDFile(sockPath string) {
+	now := time.Now()
+	_ = os.Chtimes(pidPath(sockPath), now, now)
+}
+
 // runBroker is the broker process: it starts the server, then serves the
 // inherited listener until the server dies or hangs, the socket is replaced,
 // or no client has been connected for brokerIdle.
@@ -247,7 +300,13 @@ func runBroker(sockPath, repoRoot, specJSON string) int {
 		_ = child.Close()
 	}()
 
-	b := &broker{child: child.conn, locks: map[string]*sync.Mutex{}, stop: func() { _ = ul.Close() }}
+	b := &broker{child: child.conn, locks: map[string]*sync.Mutex{}, warmup: bs.Warmup, stop: func() { _ = ul.Close() }}
+	term := make(chan os.Signal, 1)
+	signal.Notify(term, syscall.SIGTERM)
+	go func() {
+		<-term
+		b.stop()
+	}()
 	go func() {
 		<-child.conn.Done()
 		b.stop()
@@ -270,6 +329,7 @@ func runBroker(sockPath, repoRoot, specJSON string) int {
 		if err != nil {
 			return 0
 		}
+		touchPIDFile(sockPath)
 		mu.Lock()
 		active++
 		_ = ul.SetDeadline(time.Time{})
@@ -290,6 +350,8 @@ type broker struct {
 	child jsonrpc2.Conn
 	// stop ends the broker; the next invocation starts a fresh one.
 	stop func()
+	// warmup stretches the per-query limit for a server that loads lazily.
+	warmup time.Duration
 
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex
@@ -356,7 +418,7 @@ func (b *broker) query(ctx context.Context, uri string, open json.RawMessage, pa
 	l.Lock()
 	defer l.Unlock()
 
-	ctx, cancel := context.WithTimeout(ctx, queryDeadline())
+	ctx, cancel := context.WithTimeout(ctx, max(queryDeadline(), b.warmup))
 	defer cancel()
 	if err := b.child.Notify(ctx, "textDocument/didOpen", open); err != nil {
 		b.stop()
