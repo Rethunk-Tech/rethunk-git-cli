@@ -115,17 +115,35 @@ func TestBroker_SecondSessionReusesServerAndSeesItsOwnText(t *testing.T) {
 	if got := fx.logLines(t); got != "start\n" {
 		t.Errorf("server log = %q; want one start and no double-open", got)
 	}
+}
 
-	// At the cap, another root gets a server of its own and no broker.
-	maxBrokers = 1
+// At the cap, a new root's dial stops the least recently used broker and
+// gets a resident one of its own.
+func TestBroker_AtCapStopsTheLeastRecentlyUsed(t *testing.T) {
+	fx := newBrokerFixture(t)
+	maxBrokers = 2
 	t.Cleanup(func() { maxBrokers = 8 })
-	other := fx
-	other.root = t.TempDir()
-	client := other.dial(t)
+	dir := filepath.Dir(fx.sockPath)
+
+	second := fx
+	second.root = t.TempDir()
+	second.sockPath = brokerSocketPath(dir, fx.spec.name, second.root)
+	third := fx
+	third.root = t.TempDir()
+	third.sockPath = brokerSocketPath(dir, fx.spec.name, third.root)
+
+	for _, f := range []brokerFixture{fx, second, fx} {
+		client := f.dial(t)
+		_ = client.Close()
+	}
+	// second is now the least recently used.
+	client := third.dial(t)
 	_ = client.Close()
-	socks, _ := filepath.Glob(filepath.Join(filepath.Dir(fx.sockPath), "*.sock"))
-	if len(socks) != 1 {
-		t.Errorf("sockets = %v; want only the first broker's", socks)
+	second.awaitSocketGone(t)
+	for _, f := range []brokerFixture{fx, third} {
+		if _, err := os.Lstat(f.sockPath); err != nil {
+			t.Errorf("broker socket %s = %v; want it kept", f.sockPath, err)
+		}
 	}
 }
 

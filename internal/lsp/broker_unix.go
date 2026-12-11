@@ -48,8 +48,8 @@ const (
 	brokerExitGrace = 5 * time.Second
 )
 
-// maxBrokers caps live brokers per user; past it a dial spawns a one-shot
-// server instead of another resident one.
+// maxBrokers caps live brokers per user; past it a dial stops the least
+// recently used one to make room.
 var maxBrokers = 8
 
 func init() { //nolint:gochecknoinits // the broker is this binary re-executed; it must take over before main parses argv
@@ -145,7 +145,7 @@ func spawnBroker(ctx context.Context, exe string, args []string, repoRoot, sockP
 		_ = os.Remove(sockPath + ".lock")
 	}()
 
-	if liveBrokers(filepath.Dir(sockPath)) >= maxBrokers {
+	if liveBrokers(filepath.Dir(sockPath)) >= maxBrokers && !evictLRUBroker(filepath.Dir(sockPath)) {
 		return false
 	}
 	unlinkDeadSocket(ctx, sockPath)
