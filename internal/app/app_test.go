@@ -70,6 +70,9 @@ func onceFixture(build func(t *testing.T, dir string)) func(t *testing.T) string
 			if dir, err = os.MkdirTemp("", "rgit-app-fixture-"); err != nil { //nolint:usetesting // shared by every test in the binary
 				t.Fatal(err)
 			}
+			fixtureDirsMu.Lock()
+			fixtureDirs = append(fixtureDirs, dir)
+			fixtureDirsMu.Unlock()
 			build(t, dir)
 		})
 		if dir == "" {
@@ -79,9 +82,23 @@ func onceFixture(build func(t *testing.T, dir string)) func(t *testing.T) string
 	}
 }
 
-// sweepStaleFixtures removes template directories earlier test binaries left
-// behind (TestMain has no teardown hook for them); an hour is far longer than
-// any run, so a concurrent binary's templates are never touched.
+var (
+	fixtureDirsMu sync.Mutex
+	fixtureDirs   []string
+)
+
+// removeFixtures deletes this binary's template directories; TestMain calls it after m.Run.
+func removeFixtures() {
+	fixtureDirsMu.Lock()
+	defer fixtureDirsMu.Unlock()
+	for _, d := range fixtureDirs {
+		_ = os.RemoveAll(d)
+	}
+}
+
+// sweepStaleFixtures removes template directories that killed test binaries
+// left behind; an hour is far longer than any run, so a concurrent binary's
+// templates are never touched.
 func sweepStaleFixtures() {
 	old, _ := filepath.Glob(filepath.Join(os.TempDir(), "rgit-app-fixture-*"))
 	for _, p := range old {

@@ -21,5 +21,7 @@ func TestMain(m *testing.M) {
 		settingsCachePeer(settingsCacheRel)
 		os.Exit(0)
 	}
-	os.Exit(lsptest.RunWithoutManagedDaemon(m))
+	code := lsptest.RunWithoutManagedDaemon(m)
+	removeFixtures()
+	os.Exit(code)
 }
