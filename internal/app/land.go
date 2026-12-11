@@ -1599,13 +1599,15 @@ func landByRules(repo, def string, d landDeps, opts landPushOpts) landResult {
 		strategy = mergeStrategy(slug, d)
 	}
 	// Plain merge first: with no required checks GitHub treats the PR as
-	// mergeable now, so --auto only warns and queues nothing.
+	// mergeable now, so --auto only warns and queues nothing. A plain merge
+	// that succeeds has merged, queued or (merge queue, checks pending) enabled
+	// auto-merge already, so --auto is only the fallback for pending checks.
 	if err := d.gh.mergePR(repo, slug, br, false, strategy); err != nil {
 		dropSettingsOnHint(d.gh, slug, err.Error())
-	}
-	// strategy is empty for a merge queue, so the queued request names no merge method.
-	if err := d.gh.mergePR(repo, slug, br, true, strategy); err != nil {
-		dropSettingsOnHint(d.gh, slug, err.Error())
+		// strategy is empty for a merge queue, so the queued request names no merge method.
+		if err := d.gh.mergePR(repo, slug, br, true, strategy); err != nil {
+			dropSettingsOnHint(d.gh, slug, err.Error())
+		}
 	}
 	num, _ := d.gh.prNumber(repo, slug, br)
 	res.PRNumber = num

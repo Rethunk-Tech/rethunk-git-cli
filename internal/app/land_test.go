@@ -400,11 +400,12 @@ func TestLandPRViaRules(t *testing.T) {
 	gittest.Commit(t.Context(), t, dir, "ahead")
 
 	d, gh := prDepsWithGH(t, dir, bare, &fakeGH{
-		rules:  []string{"pull_request"},
-		squash: true,
-		url:    "https://github.com/acme/demo/pull/4",
-		number: 4,
-		prs:    []prInfo{{State: "OPEN", HasAutoMerge: true, URL: "https://github.com/acme/demo/pull/4"}},
+		rules:    []string{"pull_request"},
+		squash:   true,
+		url:      "https://github.com/acme/demo/pull/4",
+		number:   4,
+		plainErr: errors.New("required status checks are expected"),
+		prs:      []prInfo{{State: "OPEN", HasAutoMerge: true, URL: "https://github.com/acme/demo/pull/4"}},
 	})
 	var stdout strings.Builder
 	d.stdout = &stdout
@@ -419,7 +420,7 @@ func TestLandPRViaRules(t *testing.T) {
 	if strings.Contains(out, "watching") {
 		t.Errorf("land still announces a watcher: %q", out)
 	}
-	if len(gh.merges) < 2 || gh.merges[0] != "plain:--squash" || gh.merges[1] != "auto:--squash" {
+	if len(gh.merges) != 2 || gh.merges[0] != "plain:--squash" || gh.merges[1] != "auto:--squash" {
 		t.Errorf("merges = %#v; want plain:--squash then auto:--squash", gh.merges)
 	}
 	assertNoFleetTouch(t, d)
@@ -428,6 +429,29 @@ func TestLandPRViaRules(t *testing.T) {
 	}
 	if refs := gitOut(t, dir, "for-each-ref", "--format=%(refname)", "refs/heads/land", "refs/remotes/*/land"); strings.TrimSpace(refs) != "" {
 		t.Errorf("land refs left behind: %q", refs)
+	}
+}
+
+// A plain merge that succeeds has merged or queued the PR; --auto would be a
+// second gh call that changes nothing.
+func TestLandPRViaRules_PlainMergeSkipsAuto(t *testing.T) {
+	t.Parallel()
+	dir, bare := repoWithOrigin(t)
+	gittest.Write(t, dir, "ahead.txt", "x\n")
+	gittest.Commit(t.Context(), t, dir, "ahead")
+
+	d, gh := prDepsWithGH(t, dir, bare, &fakeGH{
+		rules:  []string{"pull_request"},
+		squash: true,
+		url:    "https://github.com/acme/demo/pull/4",
+		number: 4,
+		prs:    []prInfo{{State: "MERGED", URL: "https://github.com/acme/demo/pull/4"}},
+	})
+	if code := landRepos(t.Context(), []string{dir}, false, false, d); code != exitcode.Success {
+		t.Fatalf("code = %v", code)
+	}
+	if len(gh.merges) != 1 || gh.merges[0] != "plain:--squash" {
+		t.Errorf("merges = %#v; want plain:--squash alone", gh.merges)
 	}
 }
 
@@ -1858,6 +1882,7 @@ type fakeGH struct {
 	prs      []prInfo
 	pi       int
 	merges   []string
+	plainErr error // a plain merge refused, as for pending required checks
 	bodies   []string
 	prErr    error
 	// onRules and onCreate run mid-land, where a concurrent session could commit.
@@ -1893,6 +1918,7 @@ func (f *fakeGH) mergePR(_, slug, _ string, auto bool, strategy string) error {
 		f.merges = append(f.merges, "auto:"+strategy)
 	} else {
 		f.merges = append(f.merges, "plain:"+strategy)
+		return f.plainErr
 	}
 	return nil
 }
