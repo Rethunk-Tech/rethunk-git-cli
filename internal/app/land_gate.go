@@ -64,7 +64,7 @@ func gateHasResultFlag(ctx context.Context) bool {
 	gateFlagProbe.Lock()
 	defer gateFlagProbe.Unlock()
 	if !gateFlagProbe.known {
-		cmd, cancel := boundedCommand(ctx, childTimeout, "gate", "--help")
+		cmd, _, cancel := boundedCommand(ctx, childTimeout, "gate", "--help")
 		defer cancel()
 		out, err := cmd.CombinedOutput()
 		if ctx.Err() != nil {
@@ -97,12 +97,12 @@ func runGateCmd(ctx context.Context, dir string, pushFollows bool) (string, *gat
 	if pushFollows && hasPrePushHook(ctx, dir) {
 		args = append(args, "--isolate")
 	}
-	cmd, cancel := boundedCommand(ctx, gateTimeout, "gate", args...)
+	cmd, limited, cancel := boundedCommand(ctx, gateTimeout, "gate", args...)
 	defer cancel()
 	cmd.Stdin = nil
 	// lets a repo's gate tell a land from a worker's run, e.g. to admit it past a build-tree cap
 	cmd.Env = append(os.Environ(), "RGIT_LAND=1")
-	out, runErr := cmd.CombinedOutput()
+	out, runErr := limited(cmd.CombinedOutput())
 	var res *gateResult
 	if b, rerr := os.ReadFile(resultPath); rerr == nil { //nolint:gosec // path in our own temp dir
 		var r gateResult
@@ -113,12 +113,12 @@ func runGateCmd(ctx context.Context, dir string, pushFollows bool) (string, *gat
 	if runErr != nil && res == nil {
 		runErr = fmt.Errorf("gate wrote no result file: %w", runErr)
 	}
-	return string(out), res, runErr
+	return out, res, runErr
 }
 
 // gateReuseListed reads `gate --json`'s top-level reuse: whether a bare run would reuse a stored pass of head.
 func gateReuseListed(ctx context.Context, dir, head string) bool {
-	cmd, cancel := boundedCommand(ctx, childTimeout, "gate", "-C", dir, "--fuzz", "--json")
+	cmd, _, cancel := boundedCommand(ctx, childTimeout, "gate", "-C", dir, "--fuzz", "--json")
 	defer cancel()
 	out, _ := cmd.Output()
 	var listing struct {

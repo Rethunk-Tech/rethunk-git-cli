@@ -528,8 +528,16 @@ func TestLandChildTimeoutKillsHungChild(t *testing.T) {
 	childTimeout, childWaitDelay = 200*time.Millisecond, 50*time.Millisecond
 	t.Cleanup(func() { childTimeout, childWaitDelay = oldTimeout, oldDelay })
 	start := time.Now()
-	if _, err := runGH(t.Context(), "", "api", "x"); err == nil {
+	out, err := runGH(t.Context(), "", "api", "x")
+	if err == nil {
 		t.Fatal("hung gh returned success")
+	}
+	if want := "gh exceeded the 200ms land limit; killed"; err.Error() != want || !strings.Contains(out, want) {
+		t.Errorf("err = %v out = %q; want both to name the limit", err, out)
+	}
+	wrapped := fmt.Errorf("gate wrote no result file: %w", &landLimitError{name: "gate", limit: 30 * time.Minute})
+	if names, _ := redGateNames("/r", "partial output\n", "/log", wrapped, testLandDeps(t)); names != "gate exceeded the 30m land limit; killed" {
+		t.Errorf("red gate names = %q; want the limit named", names)
 	}
 	if took := time.Since(start); took > 30*time.Second {
 		t.Fatalf("hung gh held the caller for %v", took)

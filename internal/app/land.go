@@ -233,12 +233,35 @@ var (
 	childWaitDelay = 5 * time.Second
 )
 
+// landLimitError says which wall-clock limit ended a child, where exec reports only "signal: killed".
+type landLimitError struct {
+	name  string
+	limit time.Duration
+}
+
+func (e *landLimitError) Error() string {
+	limit := e.limit.String()
+	if strings.HasSuffix(limit, "m0s") {
+		limit = strings.TrimSuffix(limit, "0s")
+	}
+	return e.name + " exceeded the " + limit + " land limit; killed"
+}
+
 // boundedCommand is exec.CommandContext with a wall-clock limit; call cancel when the command is done.
-func boundedCommand(ctx context.Context, limit time.Duration, name string, args ...string) (*exec.Cmd, context.CancelFunc) {
-	ctx, cancel := context.WithTimeout(ctx, limit)
-	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // argv is constructed by rgit, never a shell string
+// limited takes the command's output and error and, when the limit ended it, names the limit in both,
+// since callers report one or the other.
+func boundedCommand(ctx context.Context, limit time.Duration, name string, args ...string) (cmd *exec.Cmd, limited func([]byte, error) (string, error), cancel context.CancelFunc) {
+	bounded, cancel := context.WithTimeout(ctx, limit)
+	cmd = exec.CommandContext(bounded, name, args...) //nolint:gosec // argv is constructed by rgit, never a shell string
 	cmd.WaitDelay = childWaitDelay
-	return cmd, cancel
+	limited = func(out []byte, err error) (string, error) {
+		if err == nil || ctx.Err() != nil || !errors.Is(bounded.Err(), context.DeadlineExceeded) {
+			return string(out), err
+		}
+		hit := &landLimitError{name: name, limit: limit}
+		return string(out) + "\n" + hit.Error() + "\n", hit
+	}
+	return cmd, limited, cancel
 }
 
 type ghCLI struct {
@@ -253,14 +276,13 @@ func newGHCLI(ctx context.Context, step *string) *ghCLI {
 }
 
 func runGH(ctx context.Context, dir string, args ...string) (string, error) {
-	cmd, cancel := boundedCommand(ctx, childTimeout, "gh", args...)
+	cmd, limited, cancel := boundedCommand(ctx, childTimeout, "gh", args...)
 	defer cancel()
 	if dir != "" {
 		cmd.Dir = dir
 	}
 	cmd.Stdin = nil
-	out, err := cmd.CombinedOutput()
-	return string(out), err
+	return limited(cmd.CombinedOutput())
 }
 
 func (g *ghCLI) branchRuleTypes(slug, branch string) ([]string, error) {
@@ -834,7 +856,7 @@ func makefileName(dir string) string {
 }
 
 func makeHasInstall(ctx context.Context, dir string) bool {
-	cmd, cancel := boundedCommand(ctx, childTimeout, "make", "-q", "install")
+	cmd, _, cancel := boundedCommand(ctx, childTimeout, "make", "-q", "install")
 	defer cancel()
 	cmd.Dir = dir
 	cmd.Env = topLevelMakeEnv()
@@ -858,13 +880,12 @@ func topLevelMakeEnv() []string {
 }
 
 func runMakeInstall(ctx context.Context, dir string) (string, error) {
-	cmd, cancel := boundedCommand(ctx, childTimeout, "make", "install")
+	cmd, limited, cancel := boundedCommand(ctx, childTimeout, "make", "install")
 	defer cancel()
 	cmd.Dir = dir
 	cmd.Env = topLevelMakeEnv()
 	cmd.Stdin = nil
-	out, err := cmd.CombinedOutput()
-	return string(out), err
+	return limited(cmd.CombinedOutput())
 }
 
 func installOne(ctx context.Context, repo string, d landDeps) bool {
@@ -1356,6 +1377,10 @@ func gateHead(repo string, d landDeps) (line, logPath string, ok bool) {
 // before any gate ran is named by gate's own error.
 func redGateNames(repo, out, logPath string, gateErr error, d landDeps) (names, log string) {
 	log = logPath
+	var hit *landLimitError
+	if errors.As(gateErr, &hit) {
+		return hit.Error(), log
+	}
 	var res *gateResult
 	if d.gateResult != nil {
 		res = d.gateResult(repo)

@@ -438,6 +438,8 @@ merge or merge-queue request.
   (exit 14).
 - **PRs:** bosun watches each open PR (nomad-hud records the PR line).
 - **`--jobs N`:** lands up to N repos at once (default: a quarter of the CPUs, at least 2); N must be a positive integer.
+- **Time limits:** a gate that runs past 30 minutes, or a `gh` or `make` call past 5 minutes, is
+  killed so it cannot hold the land lock; the failure says so (`gate exceeded the 30m land limit; killed`).
 - **`--install`:** runs `make install`
   from each directly pushed, clean HEAD after every repo in the run has
   been pushed. A merged or queued PR is not installed. No Makefile, or a
