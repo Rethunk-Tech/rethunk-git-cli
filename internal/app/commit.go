@@ -38,6 +38,7 @@ type commitFlags struct {
 	amend         bool
 	allowEmpty    bool
 	push          bool
+	all           bool
 	dryRun        bool
 	noVerify      bool
 	fixup         string
@@ -441,13 +442,15 @@ func registerCommitFlags(fs *pflag.FlagSet, f *commitFlags) {
 	fs.BoolVar(&f.allowEmpty, "allow-empty", false, "permit a commit with no changes")
 	fs.BoolVar(&f.push, "push", false, "removed: run `rgit land` after committing")
 	_ = fs.MarkHidden("push")
+	fs.BoolVarP(&f.all, "all", "a", false, "refused: name . for the tracked whole-repo target")
+	_ = fs.MarkHidden("all")
 	fs.BoolVar(&f.dryRun, "dry-run", false, "preview only; writes and stages nothing")
 	fs.BoolVarP(&f.noVerify, "no-verify", "n", false, "skip git hooks")
 	fs.StringVar(&f.fixup, "fixup", "", "autosquash fixup for <commit> (or amend:<commit>/reword:<commit>)")
 	fs.StringVar(&f.squash, "squash", "", "autosquash squash for <commit>")
 	fs.StringVarP(&f.reuseMessage, "reuse-message", "C", "", "reuse the message and authorship from <commit>")
 	// git's form is --reedit-message=<commit>; any use is refused in runCommit.
-	fs.String("reedit-message", "", "unsupported; use --reuse-message")
+	fs.StringP("reedit-message", "c", "", "unsupported; use --reuse-message")
 	fs.Lookup("reedit-message").NoOptDefVal = "true"
 	fs.StringVar(&f.author, "author", "", "override the commit author")
 	fs.StringVar(&f.date, "date", "", "override the commit date")
@@ -639,6 +642,9 @@ func (r *commitRun) validateFlags() exitcode.Code {
 	f := r.f
 	if len(f.messages) > 0 && f.msgFile != "" {
 		return r.usage("-m and -F are mutually exclusive; %s", stdinMessageHint)
+	}
+	if f.all {
+		return r.usage("-a/--all is not supported: name . for the tracked whole-repo target")
 	}
 	if f.push {
 		return r.usage("--push was removed: run `rgit land` after committing")
