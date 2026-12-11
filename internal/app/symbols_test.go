@@ -614,3 +614,26 @@ func TestSymbols_HelpSteersParsersToPorcelain(t *testing.T) {
 	qt.Assert(t, qt.StringContains(first, "--porcelain"))
 	qt.Assert(t, qt.StringContains(first, "NUL"))
 }
+
+// A multi-file listing classifies every path from two index reads, not two
+// ls-files spawns per file, and a skip-worktree file is still refused.
+func TestRunSymbolsClassifiesManyFilesFromOneListing(t *testing.T) {
+	dir, _ := gittest.New(t.Context(), t)
+	for _, n := range []string{"a", "b", "c", "s"} {
+		writeAppFile(t, dir, n+".go", "package demo\n\nfunc "+n+"() {}\n")
+	}
+	gittest.Commit(t.Context(), t, dir, "chore: files")
+	bin, countFile := gittest.CountingGit(t, "ls-files")
+	t.Setenv("PATH", bin)
+
+	stdout, stderr, code := runApp(t, "-C", dir, "symbols", "a.go", "b.go", "c.go")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr = %q", stderr))
+	qt.Assert(t, qt.StringContains(stdout, "c.go\tc"))
+	info, err := os.Stat(countFile)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.Equals(info.Size(), int64(2)))
+
+	gittest.Git(t.Context(), t, dir, "update-index", "--skip-worktree", "s.go")
+	_, stderr, code = runApp(t, "-C", dir, "symbols", "a.go", "s.go")
+	qt.Assert(t, qt.Equals(code, exitcode.SpecialPathRefused), qt.Commentf("stderr = %q", stderr))
+}

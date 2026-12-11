@@ -62,6 +62,32 @@ func ClassifyPath(ctx context.Context, repo *gitx.Repo, root, path string) (path
 	return classifyPath(ctx, repo, root, path)
 }
 
+// PathClassifier is ClassifyPath over one prefetched index listing, so
+// classifying many paths costs two git spawns rather than two per path.
+type PathClassifier struct {
+	repo  *gitx.Repo
+	root  string
+	reads *planReads
+}
+
+// NewPathClassifier reads the unmerged set and the `ls-files -v` tags once.
+// A failed read leaves that part to the per-path fallback.
+func NewPathClassifier(ctx context.Context, repo *gitx.Repo, root string) *PathClassifier {
+	reads := &planReads{}
+	if unmerged, err := repo.UnmergedPaths(ctx); err == nil {
+		reads.unmerged = unmerged
+	}
+	if tags, err := repo.AllIndexWorktreeTags(ctx); err == nil {
+		reads.tags, reads.hasTags = tags, true
+	}
+	return &PathClassifier{repo: repo, root: root, reads: reads}
+}
+
+// Classify is ClassifyPath for path.
+func (c *PathClassifier) Classify(ctx context.Context, path string) (pathKind, error) {
+	return classifyPathWith(ctx, c.repo, c.root, path, c.reads)
+}
+
 // ClassifyAt reports kind from one origin only, so a worktree symlink is
 // never read as its target and an index or revision 120000 is never
 // mistaken for the worktree file.

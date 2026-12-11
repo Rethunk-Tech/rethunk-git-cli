@@ -39,6 +39,15 @@ func (r *Repo) IndexWorktreeTags(ctx context.Context, paths []string) ([]IndexTa
 	for _, path := range paths {
 		args = append(args, ":(literal)"+path)
 	}
+	return r.indexTags(ctx, args)
+}
+
+// AllIndexWorktreeTags is IndexWorktreeTags for the whole index.
+func (r *Repo) AllIndexWorktreeTags(ctx context.Context) ([]IndexTag, error) {
+	return r.indexTags(ctx, []string{"ls-files", "-v", "-z"})
+}
+
+func (r *Repo) indexTags(ctx context.Context, args []string) ([]IndexTag, error) {
 	out, err := r.checked(ctx, args...)
 	if err != nil {
 		return nil, err

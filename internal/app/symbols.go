@@ -15,6 +15,7 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/exitcode"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/synth"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/util"
 )
 
@@ -286,7 +287,7 @@ func flagValue(args []string, i int, name string) (value string, next, ok bool) 
 // so the multi-file loop resolves every file before the first line is
 // written; every refusal has already been reported to stderr when code is
 // not Success.
-func symbolLines(ctx context.Context, root, prefix string, repo *gitx.Repo, ignoreCase bool, positional string, forCommit, withLines bool, stderr io.Writer) ([]string, exitcode.Code) {
+func symbolLines(ctx context.Context, root, prefix string, repo *gitx.Repo, ignoreCase bool, classifier *synth.PathClassifier, positional string, forCommit, withLines bool, stderr io.Writer) ([]string, exitcode.Code) {
 	path := positional
 	if filepath.IsAbs(path) {
 		var err error
@@ -308,7 +309,7 @@ func symbolLines(ctx context.Context, root, prefix string, repo *gitx.Repo, igno
 		}
 	}
 
-	if code := refuseSpecialForRead(ctx, repo, root, path, "", stderr); code != exitcode.Success {
+	if code := refuseSpecialForReadWith(ctx, repo, root, path, "", classifier, stderr); code != exitcode.Success {
 		return nil, code
 	}
 
@@ -409,6 +410,10 @@ func expandSymbolsDir(ctx context.Context, chdir, root string, repo *gitx.Repo, 
 func collectSymbolListings(ctx context.Context, dir, root, prefix string, repo *gitx.Repo, ignoreCase bool, opts symbolsOpts, stderr io.Writer) (names []string, listings [][]string, expanded bool, code exitcode.Code) {
 	names = make([]string, 0, len(opts.positionals))
 	listings = make([][]string, 0, len(opts.positionals))
+	var classifier *synth.PathClassifier
+	if len(opts.positionals) > 1 {
+		classifier = synth.NewPathClassifier(ctx, repo, root)
+	}
 	for _, positional := range opts.positionals {
 		files, isDir, code := expandSymbolsDir(ctx, dir, root, repo, positional, stderr)
 		if code != exitcode.Success {
@@ -423,7 +428,7 @@ func collectSymbolListings(ctx context.Context, dir, root, prefix string, repo *
 			if isDir {
 				fileErr = io.Discard
 			}
-			lines, code := symbolLines(ctx, root, prefix, repo, ignoreCase, file, opts.forCommit, opts.withLines, fileErr)
+			lines, code := symbolLines(ctx, root, prefix, repo, ignoreCase, classifier, file, opts.forCommit, opts.withLines, fileErr)
 			if isDir && (code == exitcode.UnsupportedLanguage || code == exitcode.SpecialPathRefused) {
 				continue
 			}

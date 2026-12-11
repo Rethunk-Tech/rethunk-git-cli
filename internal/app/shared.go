@@ -181,13 +181,22 @@ func parseCountFlag(args []string, i int, cmd, name, help string, stderr io.Writ
 }
 
 func refuseSpecialForRead(ctx context.Context, repo *gitx.Repo, root, path, sourceRev string, stderr io.Writer) exitcode.Code {
+	return refuseSpecialForReadWith(ctx, repo, root, path, sourceRev, nil, stderr)
+}
+
+// refuseSpecialForReadWith classifies a worktree path through classifier when
+// one is given, sparing its per-path git spawns.
+func refuseSpecialForReadWith(ctx context.Context, repo *gitx.Repo, root, path, sourceRev string, classifier *synth.PathClassifier, stderr io.Writer) exitcode.Code {
 	var (
 		kind interface{ Refusal(string) error }
 		err  error
 	)
-	if sourceRev != "" {
+	switch {
+	case sourceRev == "" && classifier != nil:
+		kind, err = classifier.Classify(ctx, path)
+	case sourceRev != "":
 		kind, err = synth.ClassifyAt(ctx, repo, root, path, synth.OriginRevision, sourceRev)
-	} else {
+	default:
 		kind, err = synth.ClassifyPath(ctx, repo, root, path)
 	}
 	if err != nil {
