@@ -42,6 +42,7 @@ Notable changes to `rgit`. The format follows
 
 ### Fixed
 
+- `rgit find` walks every grammar file, so a name past the 4096th file is found instead of reported missing, and it finds staged but uncommitted shebang scripts.
 - `rgit log FILE:SYMBOL` on an anchor missing from `HEAD` says whether the worktree has it or points at `--source REV`, instead of a bare "unresolved".
 - `rgit log REV` and `rgit log A..B` list that revision's history instead of nothing, and a positional that is no path, revision or deleted file exits 129 instead of an empty success.
 - `rgit commit FILE:SYM` no longer commits a symbol as deleted when a syntax error in the worktree file hides it from the parse; it exits 3 naming the line the parse gave up near, and `rgit diff` marks that row `UNPARSED`.
@@ -50,11 +51,8 @@ Notable changes to `rgit`. The format follows
 - `rgit land` names a pull-request policy on a host other than github.com (`HOST requires a pull request; land opens PRs on github.com only`) instead of relaying the raw push rejection.
 - `rgit land --jobs` keeps every repo's cached GitHub settings when several repos save at once.
 - `rgit land` says which time limit killed a gate, `gh` or `make` child instead of `signal: killed`.
-- `rgit commit FILE:SYM` no longer commits a symbol as deleted when a syntax error in the worktree file hides it from the parse; it exits 3 naming the line the parse gave up near, and `rgit diff` marks that row `UNPARSED`.
 - `rgit land` probes `gate --help` under its own context, so SIGINT or a hung gate no longer stalls it there.
 - `rgit diff` reports a submodule with uncommitted changes inside as one `(submodule has uncommitted changes)` row (`SUBMODULE` in `--porcelain`) pointing into the submodule, instead of a `(mode 000->755)` row advising a parent commit that stages nothing.
-- `rgit commit FILE:SYM` no longer commits a symbol as deleted when a syntax error in the worktree file hides it from the parse; it exits 3 naming the line the parse gave up near, and `rgit diff` marks that row `UNPARSED`.
-- `rgit land` probes `gate --help` under its own context, so SIGINT or a hung gate no longer stalls it there.
 - `rgit commit` with a glob or magic pathspec that matches only unchanged tracked files warns and exits 11, in the dry run and the real run, instead of exiting 128 with git's status output.
 - `rgit diff` and `rgit commit` count every blank line an added or removed symbol takes with it, so a Python top-level def reads `+4/-0` as git's summary does, not `+3/-0` plus an `(unanchorable)` line.
 - Deeply nested Rust `mod` blocks resolve in linear time (10000 levels: 1.3s to 0.08s).
@@ -90,7 +88,7 @@ Notable changes to `rgit`. The format follows
 - Rust generic impl members resolve as `Stack::push` as well as `Stack<T>::push`.
 - An unsupported `.SQL` anchor with `core.ignorecase` names the same `rgit_sql` rebuild hint as `.sql`.
 - Folded JavaScript and JSX extensions (`.JS`, `.JSX`) use the javascript/javascriptreact LSP languageIds instead of typescriptreact.
-- `rgit find` includes extensionless shebang scripts and stops parsing once `--limit` exact hits exist (cap 4096 grammar files).
+- `rgit find` includes extensionless shebang scripts and stops parsing once `--limit` exact hits exist.
 - `rgit release` after a red gate lands the existing unpushed `chore(release)` commit instead of making a second empty one.
 - `rgit release` bumps a Go `var Version` only outside `vendor/`, `testdata/` and `third_party/`, and refuses when more than one such file remains.
 - Extensionless scripts take their grammar from the same revision or diff side as the content being resolved, so a deleted or interpreter-changed historical file is not sniffed from a later worktree or `HEAD`.
