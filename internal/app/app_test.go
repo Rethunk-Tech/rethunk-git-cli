@@ -846,6 +846,20 @@ func TestRun_DiffPatchIsGitPatchByteForByte(t *testing.T) {
 
 // TestRun_DiffFromSubdirectory pins git's own rule: a path is relative to
 // where you stand, while output stays root-relative.
+// TestRun_DiffVerifiesARevisionOnce pins that a positional is asked of
+// rev-parse once, not once to collect range ends and again to classify it.
+func TestRun_DiffVerifiesARevisionOnce(t *testing.T) {
+	dir := tempRepo(t)
+	bin, countFile := gittest.CountingGit(t, "--verify")
+	t.Setenv("PATH", bin)
+
+	_, stderr, code := runApp(t, "-C", dir, "diff", "HEAD")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr = %q", stderr))
+	info, err := os.Stat(countFile)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.Equals(info.Size(), int64(1)))
+}
+
 func TestRun_DiffFromSubdirectory(t *testing.T) {
 	dir := chdirTempRepo(t)
 	writeAppFile(t, dir, "pkg/deep/c.go", "package deep\n\nfunc C() int {\n\treturn 1\n}\n")

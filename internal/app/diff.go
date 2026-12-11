@@ -149,7 +149,7 @@ func buildDiffOptions(ctx context.Context, f *diffFlags, positionals []string, r
 	}
 	// Revisions named as separate positionals are range ends too, and must be
 	// known before a ".."-bearing path is tested against them.
-	revs := cli.GitRevisionResolver{Repo: repo}
+	revs := cli.GitRevisionResolver{Repo: repo, Memo: map[string]bool{}}
 	for _, a := range positionals {
 		if a == "--" {
 			break
@@ -179,7 +179,7 @@ func buildDiffOptions(ctx context.Context, f *diffFlags, positionals []string, r
 		return diffpkg.Options{}, exitcode.InvalidUsage
 	}
 
-	classified, err := cli.ClassifyArgs(ctx, rest, true, &checker, cli.GitRevisionResolver{Repo: repo})
+	classified, err := cli.ClassifyArgs(ctx, rest, true, &checker, revs)
 	if err != nil {
 		return diffpkg.Options{}, printClassifyError(stderr, err)
 	}

@@ -341,9 +341,20 @@ func (c *GitPathChecker) existsInGit(ctx context.Context, rel string) (bool, err
 // accepts that form.
 type GitRevisionResolver struct {
 	Repo *gitx.Repo
+
+	// Memo, when set, remembers each token's answer, for a caller that asks
+	// about the same token before and during classification. It is not safe
+	// for concurrent use.
+	Memo map[string]bool
 }
 
 func (r GitRevisionResolver) ResolvesAsRevision(ctx context.Context, token string) (bool, error) {
+	if ok, seen := r.Memo[token]; seen {
+		return ok, nil
+	}
 	_, ok, err := r.Repo.RevParseVerify(ctx, token)
+	if err == nil && r.Memo != nil {
+		r.Memo[token] = ok
+	}
 	return ok, err
 }
