@@ -95,6 +95,8 @@ jobs:
       # exec.LookPath and skip cleanly when a server or shell (zsh here) is
       # absent from the runner.
       - run: go test -race -coverpkg=./... -coverprofile=coverage.out ./...
+        env:
+          GORACE: atexit_sleep_ms=0
       - run: go tool cover -func=coverage.out | tail -1
       # The SQL lane runs here, beside the tree-sitter CLI this job already
       # installs, rather than ahead of make cross on the slowest job.
@@ -105,7 +107,9 @@ jobs:
           key: sql-csrc-${{ runner.os }}-${{ env.TREE_SITTER_CLI_VERSION }}-${{ hashFiles('cmd/rgit-install/**', '!cmd/rgit-install/*_test.go') }}
       - if: steps.sql-csrc.outputs.cache-hit != 'true'
         run: make sql-parser
-      - run: go test -tags rgit_sql -short ./...
+      - run: go test -race -tags rgit_sql -short ./cmd/rgit ./internal/resolve/... && go test -race -tags rgit_sql -short -run SQL ./internal/app
+        env:
+          GORACE: atexit_sleep_ms=0
 
   # Every other Go job here builds for linux/amd64 only, so without this one
   # the published linux/arm64 and windows binaries would first be compiled

@@ -73,3 +73,5 @@ run = "sh scripts/test-install.sh"
 # The rotating fuzz lane compiles each target first; under load that alone passes the default minute.
 [gates.fuzz]
 timeout = "5m"
+needs = ["build"]
+env = { GOFLAGS = "-race" }
