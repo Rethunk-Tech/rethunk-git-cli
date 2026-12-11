@@ -215,6 +215,7 @@ func planStage(ctx context.Context, repo *gitx.Repo, root string, targets []Targ
 		}
 	}()
 
+	reads := prefetchPlanReads(ctx, repo, targets, base)
 	for _, t := range targets {
 		if t.Pathspec != "" {
 			if err := plan.planPathspec(ctx, repo, root, t); err != nil {
@@ -223,7 +224,7 @@ func planStage(ctx context.Context, repo *gitx.Repo, root string, targets []Targ
 			continue
 		}
 
-		fp, err := plan.symbolFile(ctx, repo, root, t.Symbol.Path, byPath)
+		fp, err := plan.symbolFile(ctx, repo, root, t.Symbol.Path, byPath, reads)
 		if err != nil {
 			return nil, err
 		}
@@ -317,7 +318,7 @@ func (p *Plan) planPathspec(ctx context.Context, repo *gitx.Repo, root string, t
 	// gitignored path. The refusal in docs/ANCHORS.md is about a
 	// caller naming one concrete path, so it only applies there.
 	if !strings.HasPrefix(t.Pathspec, ":") {
-		if err := checkGitignoreRefusal(ctx, repo, t.Pathspec); err != nil {
+		if err := checkGitignoreRefusal(ctx, repo, t.Pathspec, nil); err != nil {
 			return err
 		}
 	}
@@ -428,11 +429,11 @@ func (p *Plan) skipUnchangedPattern(ctx context.Context, repo *gitx.Repo, t Targ
 }
 
 // symbolFile returns the shared filePlan for path, opening it on first use.
-func (p *Plan) symbolFile(ctx context.Context, repo *gitx.Repo, root, path string, byPath map[string]*filePlan) (*filePlan, error) {
+func (p *Plan) symbolFile(ctx context.Context, repo *gitx.Repo, root, path string, byPath map[string]*filePlan, reads *planReads) (*filePlan, error) {
 	if fp, ok := byPath[path]; ok {
 		return fp, nil
 	}
-	fp, err := openFilePlanFrom(ctx, repo, root, path, p.base)
+	fp, err := openFilePlanFrom(ctx, repo, root, path, p.base, reads)
 	if err != nil {
 		return nil, err
 	}
@@ -667,9 +668,10 @@ func (fp *filePlan) resolvesByPosition(anchor string) bool {
 // language lookup, the base blob and worktree content, and (when the worktree
 // has the file) its declaration order for nearest-sibling insertion. The
 // blob symbols are spliced into is read from base: a revision, or "" for the
-// index's stage-0 entry.
-func openFilePlanFrom(ctx context.Context, repo *gitx.Repo, root, path, base string) (*filePlan, error) {
-	if err := checkGitignoreRefusal(ctx, repo, path); err != nil {
+// index's stage-0 entry. reads answers what the plan already read for every
+// file at once; nil asks git per path.
+func openFilePlanFrom(ctx context.Context, repo *gitx.Repo, root, path, base string, reads *planReads) (*filePlan, error) {
+	if err := checkGitignoreRefusal(ctx, repo, path, reads); err != nil {
 		return nil, err
 	}
 	ignoreCase, err := repo.IgnoreCase(ctx)
@@ -677,7 +679,7 @@ func openFilePlanFrom(ctx context.Context, repo *gitx.Repo, root, path, base str
 		return nil, err
 	}
 
-	kind, err := classifyPath(ctx, repo, root, path)
+	kind, err := classifyPathWith(ctx, repo, root, path, reads)
 	if err != nil {
 		return nil, err
 	}
@@ -689,7 +691,7 @@ func openFilePlanFrom(ctx context.Context, repo *gitx.Repo, root, path, base str
 	if err != nil {
 		return nil, err
 	}
-	headSrc, headExists, err := repo.CatFile(ctx, base, path)
+	headSrc, headExists, err := reads.catFile(ctx, repo, base, path)
 	if err != nil {
 		return nil, err
 	}
@@ -760,6 +762,118 @@ func openFilePlanFrom(ctx context.Context, repo *gitx.Repo, root, path, base str
 		fp.workOrder = fp.workFile.DeclOrder()
 	}
 	return fp, nil
+}
+
+// planReads is what one plan reads from git once for all its symbol files
+// instead of once per file. A nil field (or a nil *planReads) means that read
+// was not batched, or git refused the batch, and the per-path call answers:
+// one bad path then fails on its own target, as it does unbatched.
+type planReads struct {
+	ignored  map[string]bool
+	unmerged map[string]bool
+	tags     []gitx.IndexTag
+	hasTags  bool
+	rev      string
+	blobs    map[string]gitx.BatchCatFileResult
+}
+
+// maxBatchedPathArgs keeps the batched `ls-files` argument list under the
+// shortest command-line limit rgit runs on (Windows, 32 KiB).
+const maxBatchedPathArgs = 16 << 10
+
+func prefetchPlanReads(ctx context.Context, repo *gitx.Repo, targets []Target, base string) *planReads {
+	var paths []string
+	seen := map[string]bool{}
+	size := 0
+	for _, t := range targets {
+		if path := t.Symbol.Path; t.Pathspec == "" && !seen[path] {
+			seen[path] = true
+			paths = append(paths, path)
+			size += len(path) + len(":(literal) ")
+		}
+	}
+	reads := &planReads{rev: base}
+	if len(paths) == 0 {
+		return reads
+	}
+	if ignored, err := repo.CheckIgnoreAll(ctx, paths); err == nil {
+		reads.ignored = ignored
+	}
+	if unmerged, err := repo.UnmergedPaths(ctx); err == nil {
+		reads.unmerged = unmerged
+	}
+	if size <= maxBatchedPathArgs {
+		if tags, err := repo.IndexWorktreeTags(ctx, paths); err == nil {
+			reads.tags, reads.hasTags = tags, true
+		}
+	}
+	requests := make([]gitx.BatchCatFileRequest, len(paths))
+	for i, path := range paths {
+		requests[i] = gitx.BatchCatFileRequest{Rev: base, Path: path}
+	}
+	if results, err := repo.BatchCatFile(ctx, requests); err == nil {
+		reads.blobs = make(map[string]gitx.BatchCatFileResult, len(paths))
+		for i, path := range paths {
+			reads.blobs[path] = results[i]
+		}
+	}
+	return reads
+}
+
+// covers reports whether a literal pathspec for path matches entry: the path
+// itself, or anything below it when path names a directory.
+func covers(path, entry string) bool {
+	return entry == path || strings.HasPrefix(entry, strings.TrimSuffix(path, "/")+"/")
+}
+
+func (r *planReads) checkIgnore(ctx context.Context, repo *gitx.Repo, path string) (bool, error) {
+	if r == nil || r.ignored == nil {
+		return repo.CheckIgnore(ctx, path)
+	}
+	return r.ignored[path], nil
+}
+
+func (r *planReads) isUnmerged(ctx context.Context, repo *gitx.Repo, path string) (bool, error) {
+	if r == nil || r.unmerged == nil {
+		return repo.IsUnmerged(ctx, path)
+	}
+	for entry := range r.unmerged {
+		if covers(path, entry) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (r *planReads) worktreeBits(ctx context.Context, repo *gitx.Repo, path string) (skip, assume, found bool, err error) {
+	if r == nil || !r.hasTags {
+		return repo.IndexWorktreeBits(ctx, path)
+	}
+	for _, t := range r.tags {
+		if !covers(path, t.Path) {
+			continue
+		}
+		switch t.Tag {
+		case 'S':
+			return true, false, true, nil
+		case 's':
+			return true, true, true, nil
+		case 'h':
+			return false, true, true, nil
+		case 'H':
+			return false, false, true, nil
+		}
+	}
+	return false, false, false, nil
+}
+
+func (r *planReads) catFile(ctx context.Context, repo *gitx.Repo, rev, path string) ([]byte, bool, error) {
+	if r != nil && r.blobs != nil && rev == r.rev {
+		if blob, ok := r.blobs[path]; ok && !blob.TooLarge {
+			return blob.Content, blob.Exists, nil
+		}
+	}
+	return repo.CatFile(ctx, rev, path)
 }
 
 // unsupportedLanguageReason builds openFilePlan's exit-9 PathError message.
@@ -854,6 +968,7 @@ func (p *Plan) StageInto(ctx context.Context, repo *gitx.Repo, root string, inde
 			}
 		}
 	}
+	var entries []gitx.IndexEntry
 	for _, fp := range p.files {
 		content := inheritEOF(fp, applyEdits(fp.headSrc, fp.ops))
 		if !fp.worktreeExists && len(content) == 0 {
@@ -878,11 +993,9 @@ func (p *Plan) StageInto(ctx context.Context, repo *gitx.Repo, root string, inde
 		if err != nil {
 			return err
 		}
-		if err := index.UpdateIndexCacheinfo(ctx, mode, sha, fp.path); err != nil {
-			return err
-		}
+		entries = append(entries, gitx.IndexEntry{Mode: mode, SHA: sha, Path: fp.path})
 	}
-	return nil
+	return index.UpdateIndexEntries(ctx, entries)
 }
 
 // tempStaging is an Apply in progress: a temp index file seeded from the

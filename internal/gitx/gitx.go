@@ -632,10 +632,20 @@ func (r *Repo) CommittableBase(ctx context.Context) (string, error) {
 	return r.EmptyTree(ctx)
 }
 
-// UpdateIndexCacheinfo stages a single entry directly, as the final step
-// of blob synthesis: `git update-index --add --cacheinfo mode,sha,path`.
-func (r *Repo) UpdateIndexCacheinfo(ctx context.Context, mode, sha, path string) error {
-	_, err := r.checked(ctx, "update-index", "--add", "--cacheinfo", mode+","+sha+","+path)
+// IndexEntry is one stage-0 entry for UpdateIndexEntries.
+type IndexEntry struct{ Mode, SHA, Path string }
+
+// UpdateIndexEntries stages entries directly, as the final step of blob
+// synthesis, in one `git update-index -z --index-info` however many there are.
+func (r *Repo) UpdateIndexEntries(ctx context.Context, entries []IndexEntry) error {
+	if len(entries) == 0 {
+		return nil
+	}
+	var info bytes.Buffer
+	for _, e := range entries {
+		fmt.Fprintf(&info, "%s %s\t%s\x00", e.Mode, e.SHA, e.Path)
+	}
+	_, err := r.checkedStdin(ctx, &info, "update-index", "-z", "--index-info")
 	return err
 }
 
@@ -1094,7 +1104,48 @@ func parseNumstat(out []byte) ([]NumstatEntry, error) {
 // folded into ignored=false.
 func (r *Repo) CheckIgnore(ctx context.Context, path string) (ignored bool, err error) {
 	args := []string{"check-ignore", "--quiet", "--", path}
-	checkIgnoreRepo := &Repo{
+	res, err := r.withoutPathspecEnv().run(ctx, nil, args...)
+	if err != nil {
+		return false, err
+	}
+	switch res.ExitCode {
+	case 0:
+		return true, nil
+	case 1:
+		return false, nil
+	default:
+		return false, gitError(args, res)
+	}
+}
+
+// CheckIgnoreAll is CheckIgnore for many paths in one `git check-ignore -z
+// --stdin`: the set of those that are ignored. One path git cannot answer for
+// fails the whole call, so a caller wanting per-path errors asks again singly.
+func (r *Repo) CheckIgnoreAll(ctx context.Context, paths []string) (map[string]bool, error) {
+	ignored := map[string]bool{}
+	if len(paths) == 0 {
+		return ignored, nil
+	}
+	args := []string{"check-ignore", "-z", "--stdin"}
+	res, err := r.withoutPathspecEnv().run(ctx, strings.NewReader(strings.Join(paths, "\x00")+"\x00"), args...)
+	if err != nil {
+		return nil, err
+	}
+	if res.ExitCode != 0 && res.ExitCode != 1 {
+		return nil, gitError(args, res)
+	}
+	for path := range strings.SplitSeq(string(res.Stdout), "\x00") {
+		if path != "" {
+			ignored[path] = true
+		}
+	}
+	return ignored, nil
+}
+
+// withoutPathspecEnv is r minus the GIT_*_PATHSPECS variables, which
+// check-ignore would apply to the one concrete path it is asked about.
+func (r *Repo) withoutPathspecEnv() *Repo {
+	return &Repo{
 		root: r.root,
 		env: slices.DeleteFunc(slices.Clone(r.env), func(entry string) bool {
 			for _, key := range []string{
@@ -1109,18 +1160,6 @@ func (r *Repo) CheckIgnore(ctx context.Context, path string) (ignored bool, err 
 			}
 			return false
 		}),
-	}
-	res, err := checkIgnoreRepo.run(ctx, nil, args...)
-	if err != nil {
-		return false, err
-	}
-	switch res.ExitCode {
-	case 0:
-		return true, nil
-	case 1:
-		return false, nil
-	default:
-		return false, gitError(args, res)
 	}
 }
 

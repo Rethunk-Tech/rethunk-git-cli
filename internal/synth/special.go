@@ -132,14 +132,18 @@ func classifyIndexEntry(ctx context.Context, repo *gitx.Repo, path string) (path
 // diagnosing "does not exist", which resolve.Resolve already does with
 // the right exit code.
 func classifyPath(ctx context.Context, repo *gitx.Repo, root, path string) (pathKind, error) {
-	unmerged, err := repo.IsUnmerged(ctx, path)
+	return classifyPathWith(ctx, repo, root, path, nil)
+}
+
+func classifyPathWith(ctx context.Context, repo *gitx.Repo, root, path string, reads *planReads) (pathKind, error) {
+	unmerged, err := reads.isUnmerged(ctx, repo, path)
 	if err != nil {
 		return pathRegular, err
 	}
 	if unmerged {
 		return pathUnmerged, nil
 	}
-	skip, assume, found, err := repo.IndexWorktreeBits(ctx, path)
+	skip, assume, found, err := reads.worktreeBits(ctx, repo, path)
 	if err != nil {
 		return pathRegular, err
 	}
@@ -261,8 +265,8 @@ func refusalFor(path string, kind pathKind) error {
 // tracked-but-now-ignored paths, including index-only entries (a common
 // .gitignore edit after the fact), are not refused, exactly as git add itself
 // does not refuse them.
-func checkGitignoreRefusal(ctx context.Context, repo *gitx.Repo, path string) error {
-	ignored, err := repo.CheckIgnore(ctx, path)
+func checkGitignoreRefusal(ctx context.Context, repo *gitx.Repo, path string, reads *planReads) error {
+	ignored, err := reads.checkIgnore(ctx, repo, path)
 	if err != nil {
 		return err
 	}

@@ -3,6 +3,7 @@ package synth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -413,5 +414,58 @@ func TestRestoreKeepsSiblingStagedBeforeIndexLock(t *testing.T) {
 
 // openFilePlan plans a file against HEAD.
 func openFilePlan(ctx context.Context, repo *gitx.Repo, root, path string) (*filePlan, error) {
-	return openFilePlanFrom(ctx, repo, root, path, "HEAD")
+	return openFilePlanFrom(ctx, repo, root, path, "HEAD", nil)
+}
+
+// A plan over many symbol files reads git once for all of them, and stages
+// them with one update-index: only hash-object still runs per file.
+func TestPlanAndStageSpawnsDoNotGrowWithFiles(t *testing.T) {
+	ctx := t.Context()
+	dir, repo := gittest.New(ctx, t)
+	const files = 6
+	var targets []Target
+	for i := range files {
+		name := fmt.Sprintf("f%d.go", i)
+		gittest.Write(t, dir, name, "package p\n\nfunc F() int { return 0 }\n")
+		targets = append(targets, AnchorTarget(name, "F"))
+	}
+	gittest.Git(ctx, t, dir, "add", ".")
+	gittest.Git(ctx, t, dir, "commit", "-q", "-m", "chore: initial")
+	for i := range files {
+		gittest.Write(t, dir, fmt.Sprintf("f%d.go", i), "package p\n\nfunc F() int { return 1 }\n")
+	}
+	// Answered once per Repo; read here so it is not counted below.
+	if _, err := repo.IgnoreCase(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.TrustExecBit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	bin, countFile := gittest.CountingGit(t, "")
+	t.Setenv("PATH", bin)
+	spawns := func() int64 {
+		info, err := os.Stat(countFile)
+		if err != nil {
+			return 0
+		}
+		return info.Size()
+	}
+
+	plan, err := PlanStage(ctx, repo, dir, targets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	planned := spawns()
+	if planned != 4 {
+		t.Errorf("PlanStage ran %d git calls for %d files; want 4 (check-ignore, ls-files -u, ls-files -v, cat-file --batch)", planned, files)
+	}
+	if err := plan.StageInto(ctx, repo, dir, repo); err != nil {
+		t.Fatal(err)
+	}
+	if staged := spawns() - planned; staged != files+1 {
+		t.Errorf("StageInto ran %d git calls for %d files; want %d (one hash-object each, one update-index)", staged, files, files+1)
+	}
+	if got := gittest.Git(ctx, t, dir, "diff", "--cached", "--name-only"); strings.Count(got, "\n") != files {
+		t.Errorf("staged = %q; want all %d files", got, files)
+	}
 }

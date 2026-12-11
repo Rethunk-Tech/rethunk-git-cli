@@ -28,3 +28,33 @@ func (r *Repo) IndexWorktreeBits(ctx context.Context, path string) (skip, assume
 	}
 	return false, false, false, nil
 }
+
+// IndexWorktreeTags returns the `git ls-files -v` rows for paths in one call,
+// in index order: what IndexWorktreeBits reads for each of them.
+func (r *Repo) IndexWorktreeTags(ctx context.Context, paths []string) ([]IndexTag, error) {
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	args := []string{"ls-files", "-v", "-z", "--"}
+	for _, path := range paths {
+		args = append(args, ":(literal)"+path)
+	}
+	out, err := r.checked(ctx, args...)
+	if err != nil {
+		return nil, err
+	}
+	var tags []IndexTag
+	for rec := range bytes.SplitSeq(out, []byte{0}) {
+		if len(rec) > 2 {
+			tags = append(tags, IndexTag{Tag: rec[0], Path: string(rec[2:])})
+		}
+	}
+	return tags, nil
+}
+
+// IndexTag is one `ls-files -v` row: H and S are plain and skip-worktree,
+// lowercase the same with assume-unchanged set.
+type IndexTag struct {
+	Tag  byte
+	Path string
+}

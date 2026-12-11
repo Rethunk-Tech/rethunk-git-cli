@@ -405,7 +405,7 @@ func TestCheckGitignoreRefusal_IndexEntryCountsAsTracked(t *testing.T) {
 		commitSpecial(t.Context(), t, dir, ".gitignore")
 		gittest.Git(t.Context(), t, dir, "add", "-f", "-N", "skip-me.go")
 
-		if err := checkGitignoreRefusal(t.Context(), repo, "skip-me.go"); err != nil {
+		if err := checkGitignoreRefusal(t.Context(), repo, "skip-me.go", nil); err != nil {
 			t.Fatalf("checkGitignoreRefusal: %v; want nil", err)
 		}
 	})
@@ -419,7 +419,7 @@ func TestCheckGitignoreRefusal_IndexEntryCountsAsTracked(t *testing.T) {
 		commitSpecial(t.Context(), t, dir, ".gitignore")
 		gittest.Git(t.Context(), t, dir, "add", "-f", "-N", "Skip-Me.go")
 
-		if err := checkGitignoreRefusal(t.Context(), repo, "skip-me.go"); err != nil {
+		if err := checkGitignoreRefusal(t.Context(), repo, "skip-me.go", nil); err != nil {
 			t.Fatalf("checkGitignoreRefusal: %v; want nil", err)
 		}
 	})
@@ -431,7 +431,7 @@ func TestCheckGitignoreRefusal_IndexEntryCountsAsTracked(t *testing.T) {
 		gittest.Write(t, dir, "skip-me.go", "package p\n")
 		commitSpecial(t.Context(), t, dir, ".gitignore")
 
-		err := checkGitignoreRefusal(t.Context(), repo, "skip-me.go")
+		err := checkGitignoreRefusal(t.Context(), repo, "skip-me.go", nil)
 		var pathErr *PathError
 		if !errors.As(err, &pathErr) {
 			t.Fatalf("checkGitignoreRefusal error = %v (%T); want *PathError", err, err)

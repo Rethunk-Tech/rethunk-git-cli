@@ -533,10 +533,10 @@ func TestRerootRunsGitAgainstTheGivenDirectory(t *testing.T) {
 	}
 }
 
-// TestUpdateIndexCacheinfoStagesAHashedBlob pins the last step of blob
+// TestUpdateIndexEntriesStagesAHashedBlob pins the last step of blob
 // synthesis: a SHA produced by HashObject must be addressable from the index
-// after UpdateIndexCacheinfo, without a worktree add.
-func TestUpdateIndexCacheinfoStagesAHashedBlob(t *testing.T) {
+// after UpdateIndexEntries, without a worktree add.
+func TestUpdateIndexEntriesStagesAHashedBlob(t *testing.T) {
 	t.Parallel()
 	dir, repo := gittest.New(t.Context(), t)
 	ctx := t.Context()
@@ -545,8 +545,8 @@ func TestUpdateIndexCacheinfoStagesAHashedBlob(t *testing.T) {
 	if err != nil {
 		t.Fatalf("HashObject: %v", err)
 	}
-	if err := repo.UpdateIndexCacheinfo(ctx, "100644", sha, rel); err != nil {
-		t.Fatalf("UpdateIndexCacheinfo: %v", err)
+	if err := repo.UpdateIndexEntries(ctx, []gitx.IndexEntry{{Mode: "100644", SHA: sha, Path: rel}}); err != nil {
+		t.Fatalf("UpdateIndexEntries: %v", err)
 	}
 	content, exists, err := repo.CatFile(ctx, "", rel)
 	if err != nil || !exists {
