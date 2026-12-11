@@ -22,7 +22,7 @@ Authoritative exit codes and machine-readable output. Flags:
 | 13 | `land --branch` (without `--push`) could not fast-forward: the checkout's own uncommitted edits touch files the branch changes. Retry later |
 | 14 | `land` skipped a repo that needs action: dirty tracked files (`--branch`: the branch's worktree is dirty or holds untracked, non-ignored files, or the gate edited tracked files), wrong branch, behind origin with a conflicting rebase (under `--no-gate`, behind at all), no upstream, not a git repo, an umbrella held back by a red submodule repo, or a repo not started after SIGUSR1 (drain). `release` refused before any change: tag exists (locally or on the remote), tracked files dirty, HEAD not the default branch, behind or without an upstream, no version site and no CHANGELOG.md; or its land went to a PR. Nothing to land (not ahead, already upstream) stays 0. `--json` still prints status and detail |
 | 128 | Fatal git / system failure (hook rejection, GPG, `-C` unenterable). `land --branch` setup: not a git repo, no default branch, worktree add failed; later: cache or log write failed, fast-forward refused without overlap, HEAD not at the branch tip afterwards |
-| 129 | Invalid usage. `land --branch` setup: not the main checkout, branch missing or the default branch, main checkout on another branch |
+| 129 | Invalid usage. `land --branch` setup: run from a worktree of a bare repository, branch missing or the default branch, main checkout on another branch |
 | 130 | `land` stopped by SIGINT or SIGTERM; the line names the step (gate, git, or gh) |
 | 141 | Broken pipe: stdout or stderr hit EPIPE (128+SIGPIPE) |
 

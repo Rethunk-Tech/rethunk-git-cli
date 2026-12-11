@@ -481,8 +481,9 @@ without catch-up, gate or push; `--json` prints the same as one object. It combi
 run repo's unpushed commit by SHA runs after that repo, and is skipped if that repo is red.
 
 `--branch BR` lands local branch BR onto the default branch in one repo
-(`--repos DIR` or the current directory). The repo must be the main
-checkout.
+(`--repos DIR` or the current directory). Run from a linked
+worktree, BR's own included, it lands in that repo's main checkout; a worktree of a
+bare repository is refused (exit 129), since there is no checkout to fast-forward.
 
 - **Default:** the rebase, gate, and local fast-forward,
   then stop: no push, `land/` branch, or PR;

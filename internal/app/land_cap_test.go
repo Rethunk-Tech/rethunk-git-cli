@@ -63,6 +63,30 @@ func TestLandPushesToPushRemote(t *testing.T) {
 	}
 }
 
+// --branch run from the branch's own worktree lands in the main checkout; only a bare main is refused.
+func TestLandBranchFromLinkedWorktree(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	wt, tip := featWorktree(t, dir)
+	d, _, _ := landDepsOut(t)
+	out := runLandOK(t, d, wt, "--branch", "feat")
+	if got := gittest.Head(t.Context(), t, dir); got != tip {
+		t.Errorf("main checkout at %s; want feat's %s", got, tip)
+	}
+	if f := strings.Fields(lastNonEmptyLine(out)); len(f) != 5 || f[0] != dir || f[4] != "local" {
+		t.Errorf("summary = %q; want the main checkout %s, local", lastNonEmptyLine(out), dir)
+	}
+
+	bare := t.TempDir()
+	gitOut(t, bare, "clone", "-q", "--bare", dir, "b.git")
+	bwt := filepath.Join(t.TempDir(), "bwt")
+	gitOut(t, filepath.Join(bare, "b.git"), "worktree", "add", "-q", "-b", "feat2", bwt)
+	d, _, stderr := landDepsOut(t)
+	if code := runLandWith(t.Context(), bwt, []string{"--branch", "feat2"}, d); code != exitcode.InvalidUsage || !strings.Contains(stderr.String(), "is a worktree of a bare repository") {
+		t.Errorf("bare main: code = %v stderr = %q; want 129 naming the bare repository", code, stderr.String())
+	}
+}
+
 // The default branch is found without origin/HEAD and under any name: from the remote's own HEAD
 // (then stored), from a remote not called origin, and from the main checkout when there is no remote.
 func TestLandDefaultBranchDiscovery(t *testing.T) {

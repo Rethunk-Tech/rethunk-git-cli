@@ -1594,12 +1594,17 @@ func prepareLandBranch(repoArg, branch, chainBase string, noPush bool, d landDep
 		fmt.Fprintf(d.stderr, "error: %s is not a git repo\n", repoArg)
 		return landBranchPrep{}, exitcode.GitFailure
 	}
+	if isLinkedWorktree(repo, d) {
+		// The worker that made the branch runs land from its worktree; the land itself happens in the main checkout.
+		main, _, bare := mainCheckout(repo, d)
+		if bare || main == "" {
+			fmt.Fprintf(d.stderr, "error: %s is a worktree of a bare repository; land --branch needs a main checkout to fast-forward\n", repo)
+			return landBranchPrep{}, exitcode.InvalidUsage
+		}
+		repo = main
+	}
 	if d.branchJSON != nil {
 		d.branchJSON.Repo = repo
-	}
-	if isLinkedWorktree(repo, d) {
-		fmt.Fprintf(d.stderr, "error: %s is not the main checkout\n", repo)
-		return landBranchPrep{}, exitcode.InvalidUsage
 	}
 	def, ok := defaultBranchChecked(repo, d)
 	if !ok {
