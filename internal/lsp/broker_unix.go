@@ -108,7 +108,7 @@ func dialBroker(ctx context.Context, spec serverSpec, repoRoot string) (client *
 		if ctx.Err() != nil {
 			return nil, true
 		}
-		if !verifyPrivateDir(dir) || !spawnBroker(ctx, exe, args, repoRoot, sockPath) {
+		if !verifyPrivateDir(dir) || !spawnBroker(ctx, exe, args, sockPath) {
 			return nil, false
 		}
 		if conn, err = dialer.DialContext(ctx, "unix", sockPath); err != nil {
@@ -135,7 +135,7 @@ func dialBroker(ctx context.Context, spec serverSpec, repoRoot string) (client *
 // broker, so the socket accepts connections before the broker has even
 // started and the caller never polls for it. ok means sockPath now has a
 // listener behind it.
-func spawnBroker(ctx context.Context, exe string, args []string, repoRoot, sockPath string) (ok bool) {
+func spawnBroker(ctx context.Context, exe string, args []string, sockPath string) (ok bool) {
 	lock, locked := acquireSpawnLock(sockPath)
 	if !locked {
 		return false
@@ -316,7 +316,7 @@ func runBroker(sockPath, repoRoot, specJSON string) int {
 	}()
 	go func() {
 		for range time.Tick(durationEnv("RGIT_LSP_SOCKET_CHECK", defaultBrokerSocketCheck)) {
-			if _, statErr := os.Stat(repoRoot); !ownsSocket() || os.IsNotExist(statErr) {
+			if _, statErr := os.Stat(repoRoot); !ownsSocket() || os.IsNotExist(statErr) { //nolint:gosec // argv written by spawnBroker
 				b.stop()
 			}
 		}

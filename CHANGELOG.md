@@ -56,7 +56,6 @@ Notable changes to `rgit`. The format follows
 ### Fixed
 
 - The LSP broker and its server start with cwd `/` instead of the workspace, and the broker exits once its workspace directory is gone, so neither blocks removing a worktree.
-
 - `rgit land --branch` removes a temporary worktree it created when the land does not complete (red gate, rebase conflict, or any error after prep) and keeps the branch; a pre-existing worktree is left in place.
 - Test fixture repositories retain their configured identity during parallel runs.
 - `rgit diff` gives the blank line between a new file's `@header` and `@imports` to `@imports`, as `commit --dry-run` does, instead of leaving it `(unanchorable)`.
