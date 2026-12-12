@@ -161,6 +161,25 @@ func TestBroker_IdleShutdown(t *testing.T) {
 	}
 }
 
+func TestBroker_WorkspaceRemovedEndsBrokerAndCwdIsNeutral(t *testing.T) {
+	fx := newBrokerFixture(t)
+	t.Setenv("RGIT_LSP_SOCKET_CHECK", "20ms")
+	client := fx.dial(t)
+	defer func() { _ = client.Close() }()
+	data, err := os.ReadFile(pidPath(fx.sockPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid := strings.TrimSpace(string(data))
+	if cwd, err := os.Readlink("/proc/" + pid + "/cwd"); err != nil || cwd != "/" {
+		t.Errorf("broker cwd = %q, %v; want /", cwd, err)
+	}
+	if err := os.RemoveAll(fx.root); err != nil {
+		t.Fatal(err)
+	}
+	fx.awaitSocketGone(t)
+}
+
 func TestBroker_CrashedOrHungServerDegradesThenRespawns(t *testing.T) {
 	for _, text := range []string{"crash", "hang"} {
 		t.Run(text, func(t *testing.T) {

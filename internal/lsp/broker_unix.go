@@ -43,7 +43,7 @@ const (
 	brokerFirstAccept = time.Minute
 	// brokerSocketCheck is how often a broker confirms its socket is still
 	// the one at its path; a broker nothing can dial exits.
-	brokerSocketCheck = 5 * time.Second
+	defaultBrokerSocketCheck = 5 * time.Second
 	// brokerExitGrace bounds teardown of a server that will not die cleanly.
 	brokerExitGrace = 5 * time.Second
 )
@@ -172,7 +172,10 @@ func spawnBroker(ctx context.Context, exe string, args []string, repoRoot, sockP
 
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), exe, args...) //nolint:gosec // rgit's own binary; argv is built from the internal server registry
 	cmd.Env = append(os.Environ(), brokerEnv+"=1")
-	cmd.Dir = repoRoot
+	// The workspace reaches the server through workspaceFolders, so neither
+	// the broker nor its server needs the workspace as cwd; holding it there
+	// blocks removing a worktree.
+	cmd.Dir = "/"
 	cmd.ExtraFiles = []*os.File{f}
 	// Its own session, so a Ctrl-C aimed at this invocation does not take the
 	// broker down with it.
@@ -312,8 +315,8 @@ func runBroker(sockPath, repoRoot, specJSON string) int {
 		b.stop()
 	}()
 	go func() {
-		for range time.Tick(brokerSocketCheck) {
-			if !ownsSocket() {
+		for range time.Tick(durationEnv("RGIT_LSP_SOCKET_CHECK", defaultBrokerSocketCheck)) {
+			if _, statErr := os.Stat(repoRoot); !ownsSocket() || os.IsNotExist(statErr) {
 				b.stop()
 			}
 		}
