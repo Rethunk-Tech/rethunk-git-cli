@@ -1739,6 +1739,26 @@ func landBranchRepo(repo string, d landDeps) string {
 }
 
 // prepareLandBranch rebases branch onto base, or onto the default branch when base is empty and the land is local.
+// addLandWorktree checks branch out under the git dir, not TMPDIR: a repo's reflink seeding and a full build
+// need its own filesystem, not tmpfs. git worktree add accepts the empty directory MkdirTemp leaves.
+func addLandWorktree(repo, branch string, d landDeps) (string, exitcode.Code) {
+	common, err := d.git.run(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		fmt.Fprintf(d.stderr, "error: %s\n", strings.TrimSpace(common))
+		return "", exitcode.GitFailure
+	}
+	tmp, err := os.MkdirTemp(strings.TrimSpace(common), "land-branch.")
+	if err != nil {
+		fmt.Fprintf(d.stderr, "error: %v\n", err)
+		return "", exitcode.GitFailure
+	}
+	if out, err := d.git.run(repo, "worktree", "add", tmp, branch); err != nil {
+		fmt.Fprintf(d.stderr, "error: %s\n", strings.TrimSpace(out))
+		return "", exitcode.GitFailure
+	}
+	return tmp, 0
+}
+
 func prepareLandBranch(repoArg, branch, chainBase string, noPush bool, d landDeps) (landBranchPrep, exitcode.Code) {
 	repo, err := toplevel(repoArg, d)
 	if err != nil {
@@ -1778,15 +1798,9 @@ func prepareLandBranch(repoArg, branch, chainBase string, noPush bool, d landDep
 	}
 	wt, found := findBranchWorktree(repo, branch, d)
 	if !found {
-		tmp, err := os.MkdirTemp("", "land-branch.")
-		if err != nil {
-			fmt.Fprintf(d.stderr, "error: %v\n", err)
-			return landBranchPrep{}, exitcode.GitFailure
-		}
-		_ = os.Remove(tmp)
-		if out, err := d.git.run(repo, "worktree", "add", tmp, branch); err != nil {
-			fmt.Fprintf(d.stderr, "error: %s\n", strings.TrimSpace(out))
-			return landBranchPrep{}, exitcode.GitFailure
+		tmp, code := addLandWorktree(repo, branch, d)
+		if code != 0 {
+			return landBranchPrep{}, code
 		}
 		wt = tmp
 	}
