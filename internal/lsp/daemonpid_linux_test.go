@@ -16,7 +16,9 @@ import (
 // the way a broker's does. ignoreTERM makes it survive SIGTERM so
 // only the SIGKILL escalation can stop it.
 func standInArgs(ignoreTERM bool, sockPath string) []string {
-	script := "while :; do sleep 0.05; done"
+	// Ends once the test binary is gone (SIGKILLed by a timeout or gate), when
+	// t.Cleanup never runs; sh keeps its original $PPID after being orphaned.
+	script := "while kill -0 $PPID 2>/dev/null; do sleep 0.05; done"
 	if ignoreTERM {
 		script = "trap '' TERM; " + script
 	}
