@@ -1,6 +1,8 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -23,5 +25,27 @@ func TestReleaseCommitStagesOnlyBumpedPaths(t *testing.T) {
 	files := strings.Fields(gitOut(t, dir, "show", "--name-only", "--format=", "HEAD"))
 	if len(files) != 1 || files[0] != "package.json" {
 		t.Errorf("release commit files = %v; want [package.json]", files)
+	}
+}
+
+func TestReleaseBumpsOnlyWebExtensionManifest(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ in, want string }{
+		"webextension": {`{"manifest_version": 3, "version": "1.0.0"}`, `{"manifest_version": 3, "version": "1.1.0"}`},
+		"thunderstore": {`{"name": "x", "version_number": "1.0.0"}`, `{"name": "x", "version_number": "1.0.0"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir, _ := repoWithOrigin(t)
+			gittest.Write(t, dir, "manifest.json", tc.in)
+			d, _, _ := releaseDeps(t)
+			if _, _, err := bumpVersionSites(t.Context(), dir, d, "1", "1.1.0"); err != nil {
+				t.Fatal(err)
+			}
+			b, err := os.ReadFile(filepath.Join(dir, "manifest.json")) //nolint:gosec // test fixture path
+			if err != nil || string(b) != tc.want {
+				t.Errorf("manifest.json = %q, %v; want %q", b, err, tc.want)
+			}
+		})
 	}
 }

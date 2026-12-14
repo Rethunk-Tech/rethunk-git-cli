@@ -482,12 +482,13 @@ func bumpVersionSites(ctx context.Context, repo string, d landDeps, major, ver s
 		edit              func(string) string
 		after             func() error
 	}{
-		{"package.json version", "package.json", "", func(s string) string {
-			loc := rePackageJSON.FindStringIndex(s)
-			if loc == nil {
+		{"package.json version", "package.json", "", func(s string) string { return bumpJSONVersion(s, ver) }, nil},
+		// Only a WebExtension manifest; Thunderstore manifests use version_number.
+		{"manifest.json version", "manifest.json", "", func(s string) string {
+			if !strings.Contains(s, `"manifest_version"`) {
 				return s
 			}
-			return s[:loc[0]] + rePackageJSON.ReplaceAllString(s[loc[0]:loc[1]], "${1}"+ver+"${2}") + s[loc[1]:]
+			return bumpJSONVersion(s, ver)
 		}, nil},
 		{"pyproject.toml version", "pyproject.toml", "uv.lock", func(s string) string {
 			out, _ := bumpTOMLVersion(s, ver, "project", "tool.poetry")
@@ -538,6 +539,15 @@ func bumpVersionSites(ctx context.Context, repo string, d landDeps, major, ver s
 	paths = append(paths, varPaths...)
 	goMajor, majorPaths, err := bumpGoModuleMajor(repo, major, files)
 	return append(changed, goMajor...), append(paths, majorPaths...), err
+}
+
+// bumpJSONVersion sets the first "version" key of s.
+func bumpJSONVersion(s, ver string) string {
+	loc := rePackageJSON.FindStringIndex(s)
+	if loc == nil {
+		return s
+	}
+	return s[:loc[0]] + rePackageJSON.ReplaceAllString(s[loc[0]:loc[1]], "${1}"+ver+"${2}") + s[loc[1]:]
 }
 
 // securityRow inserts the new series' "(current)" row and demotes the old one.
