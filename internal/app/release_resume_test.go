@@ -64,3 +64,45 @@ func TestReleaseRerunPushesTagWhosePushFailed(t *testing.T) {
 		t.Errorf("remote tag at %s; want %s", got, head)
 	}
 }
+
+func TestReleaseResumesSquashedRelease(t *testing.T) {
+	t.Parallel()
+	dir, bare := releaseRepo(t)
+	gittest.Write(t, dir, "CHANGELOG.md", "## [Unreleased]\n\n## [0.2.0] - 2026-12-14\n\n- Changes\n")
+	gittest.Write(t, dir, "package.json", "{\n  \"version\": \"0.2.0\"\n}\n")
+	gittest.Commit(t.Context(), t, dir, "land/20261214 (#83)")
+	gitOut(t, dir, "push", "origin", "HEAD")
+	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+
+	d, stdout, stderr := releaseDeps(t)
+	gh := &fakeGH{}
+	d.gh = gh
+	if code := runReleaseWith(t.Context(), dir, []string{"v0.2.0"}, d); code != exitcode.Success {
+		t.Fatalf("code = %v stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD")); got != head {
+		t.Errorf("HEAD = %s; want %s", got, head)
+	}
+	if got := strings.TrimSpace(gitOut(t, bare, "rev-parse", "v0.2.0^{commit}")); got != head {
+		t.Errorf("tag = %s; want %s", got, head)
+	}
+	if len(gh.prSlugs) != 0 {
+		t.Errorf("opened PR: %v", gh.prSlugs)
+	}
+}
+
+func TestReleasePRTitleWithEarlierCommits(t *testing.T) {
+	t.Parallel()
+	var got []string
+	g := &ghCLI{runFn: func(_ string, args ...string) (string, error) {
+		got = args
+		return "https://github.com/acme/demo/pull/83\n", nil
+	}}
+	_, err := g.createPR("/src/r", "o/r", "land/x", "- chore(release): v0.2.0\n- chore(deps): update")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(got, "\x00"), "--title\x00chore(release): v0.2.0") {
+		t.Errorf("argv = %#v; missing release title", got)
+	}
+}

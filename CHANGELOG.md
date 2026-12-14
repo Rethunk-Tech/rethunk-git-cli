@@ -8,6 +8,7 @@ Notable changes to `rgit`. The format follows
 
 ### Fixed
 
+- `rgit release` resumes from a squash-merged release and titles its release PR with the release commit subject.
 - `rgit release` bumps `info.version` of every tracked `build/config.yml` (Wails v3) instead of the top-level schema `version:`.
 
 ### Added

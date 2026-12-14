@@ -146,15 +146,33 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 		fmt.Fprintln(d.stderr, "rgit release: refused: "+why)
 		return exitcode.LandSkipped
 	}
+	return finishRelease(ctx, top, landTarget, def, tag, m[1], ver, rerun, paths, hooks, prepare, dry, noPush, d)
+}
+
+func finishRelease(ctx context.Context, top, landTarget, def, tag, major, ver, rerun string, paths, hooks, prepare []string, dry, noPush bool, d landDeps) exitcode.Code {
 	resumeSHA, resume := resumableTag(top, tag, d)
+	mergedSHA := ""
+	if !resume && !tagExists(top, tag, d) {
+		mergedSHA = squashedRelease(ctx, top, major, ver, paths, d)
+	}
 	if dry {
-		return releaseDryWithHooks(ctx, top, def, tag, m[1], ver, resumeSHA, resume, noPush, hooks, prepare, paths, d)
+		if mergedSHA != "" {
+			fmt.Fprintf(d.stdout, "%s: release %s is already merged at %s; would tag it\n", top, tag, mergedSHA)
+			return exitcode.Success
+		}
+		return releaseDryWithHooks(ctx, top, def, tag, major, ver, resumeSHA, resume, noPush, hooks, prepare, paths, d)
 	}
 	if resume {
 		return resumeTagPush(ctx, top, landTarget, def, tag, ver, resumeSHA, noPush, hooks, d)
 	}
+	if mergedSHA != "" {
+		if noPush {
+			return releaseLocal(ctx, top, landTarget, tag, rerun, hooks, paths, d)
+		}
+		return resumeAtHooks(ctx, top, landTarget, def, upstreamRemote(top, def, d), tag, ver, mergedSHA, false, hooks, paths, false, d)
+	}
 
-	if code := commitReleaseBump(ctx, top, tag, m[1], ver, prepare, paths, upstreamRemote(top, def, d), d); code != exitcode.Success {
+	if code := commitReleaseBump(ctx, top, tag, major, ver, prepare, paths, upstreamRemote(top, def, d), d); code != exitcode.Success {
 		return code
 	}
 
@@ -162,6 +180,39 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 		return releaseLocal(ctx, top, landTarget, tag, rerun, hooks, paths, d)
 	}
 	return releaseLandAndTag(ctx, top, landTarget, def, tag, ver, hooks, paths, d)
+}
+
+// squashedRelease is the synchronized upstream tip when its changelog already has the release heading and
+// every version site already reads ver: a release PR merged under any title (squash included), or a later
+// empty release commit on top of it, then gets tagged instead of a second release commit.
+func squashedRelease(ctx context.Context, repo, major, ver string, paths []string, d landDeps) string {
+	sha := headSHA(repo, d)
+	upstream, err := d.git.run(repo, "rev-parse", "@{u}")
+	if err != nil || sha == "" || sha != strings.TrimSpace(upstream) {
+		return ""
+	}
+	rel, ok := scopeChangelog(repo, paths)
+	if !ok {
+		return ""
+	}
+	heading := "## [" + ver + "]"
+	cl, err := d.git.run(repo, "show", sha+":"+rel)
+	if err != nil || !strings.Contains(cl, heading) {
+		return ""
+	}
+	scratch, err := os.MkdirTemp("", "rgit-release-resume-")
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = os.RemoveAll(scratch) }()
+	if err := copyTrackedForDryRun(repo, scratch, d); err != nil {
+		return ""
+	}
+	changed, _, err := bumpScoped(ctx, scratch, paths, d, major, ver)
+	if err != nil || len(changed) != 0 {
+		return ""
+	}
+	return sha
 }
 
 func releaseLandAndTag(ctx context.Context, top, landTarget, def, tag, ver string, hooks, paths []string, d landDeps) exitcode.Code {

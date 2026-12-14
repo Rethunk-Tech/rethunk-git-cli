@@ -327,7 +327,15 @@ func prRepoArgs(slug string) []string {
 }
 
 func (g *ghCLI) createPR(dir, slug, head, body string) (string, error) {
-	out, err := g.runFn(dir, append([]string{"pr", "create"}, append(prRepoArgs(slug), "--fill", "--head", head, "--body", body)...)...)
+	args := append([]string{"pr", "create"}, append(prRepoArgs(slug), "--fill", "--head", head, "--body", body)...)
+	for line := range strings.SplitSeq(body, "\n") {
+		title, ok := strings.CutPrefix(line, "- chore(release): ")
+		if ok && releaseTagSuffixRe.MatchString(title) {
+			args = append(args, "--title", "chore(release): "+title)
+			break
+		}
+	}
+	out, err := g.runFn(dir, args...)
 	if err != nil {
 		return "", fmt.Errorf("%s", strings.TrimSpace(out))
 	}
@@ -3114,6 +3122,6 @@ func pinPublished(sub, sha string, d landDeps) bool {
 }
 
 func fileExists(p string) bool {
-	_, err := os.Stat(p)
+	_, err := os.Stat(p) //nolint:gosec // p is a gate log path rgit wrote or gate printed for this repo
 	return err == nil
 }
