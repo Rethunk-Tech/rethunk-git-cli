@@ -109,3 +109,55 @@ func TestReleaseBadHookConfigRefusedBeforeAnyChange(t *testing.T) {
 		t.Error("HEAD moved")
 	}
 }
+
+func TestReleaseHookFailureThenResumeRunsHooksOnly(t *testing.T) {
+	t.Parallel()
+	dir, bare := hookRepo(t, `test -f marker || { touch marker; exit 1; }`)
+	// marker is untracked in the repo root, so keep the tree clean for land.
+	gittest.Write(t, dir, ".git/info/exclude", "marker\n")
+	d, _, stderr := releaseDeps(t)
+	if code := runReleaseWith(t.Context(), dir, []string{"v0.2.0"}, d); code != exitcode.LandRed {
+		t.Fatalf("first code = %v stderr=%q", code, stderr)
+	}
+	release := strings.TrimSpace(gitOut(t, bare, "rev-parse", "v0.2.0^{commit}"))
+	d2, stdout, stderr2 := releaseDeps(t)
+	if code := runReleaseWith(t.Context(), dir, []string{"v0.2.0"}, d2); code != exitcode.Success {
+		t.Fatalf("resume code = %v stdout=%q stderr=%q", code, stdout, stderr2)
+	}
+	if got := strings.TrimSpace(gitOut(t, dir, "log", "--grep=^chore(release): v0.2.0$", "--format=%H")); got != release {
+		t.Errorf("release commits = %q; want only %s", got, release)
+	}
+}
+
+func TestReleasePushedCommitWithoutTagIsTaggedThenHooksRun(t *testing.T) {
+	t.Parallel()
+	dir, bare := hookRepo(t, "touch ran && echo $RGIT_RELEASE_SHA > ran")
+	gittest.Write(t, dir, ".git/info/exclude", "ran\n")
+	gittest.Write(t, dir, "package.json", "{\n  \"version\": \"0.2.0\"\n}\n")
+	gittest.Commit(t.Context(), t, dir, "chore(release): v0.2.0")
+	gitOut(t, dir, "push", "origin", "HEAD")
+	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	d, stdout, stderr := releaseDeps(t)
+	if code := runReleaseWith(t.Context(), dir, []string{"v0.2.0"}, d); code != exitcode.Success {
+		t.Fatalf("code = %v stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if got := strings.TrimSpace(gitOut(t, bare, "rev-parse", "v0.2.0^{commit}")); got != head {
+		t.Errorf("tag at %s; want %s", got, head)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "ran")); err != nil || strings.TrimSpace(string(b)) != head { //nolint:gosec // test fixture path
+		t.Errorf("hook did not run with the tagged sha: %q %v", b, err)
+	}
+}
+
+func TestReleaseExistingTagWithoutHooksStillRefused(t *testing.T) {
+	t.Parallel()
+	dir, _ := releaseRepo(t)
+	d, _, stderr := releaseDeps(t)
+	if code := runReleaseWith(t.Context(), dir, []string{"v0.2.0"}, d); code != exitcode.Success {
+		t.Fatalf("release code = %v stderr=%q", code, stderr)
+	}
+	d2, _, stderr2 := releaseDeps(t)
+	if code := runReleaseWith(t.Context(), dir, []string{"v0.2.0"}, d2); code != exitcode.LandSkipped {
+		t.Fatalf("rerun code = %v stderr=%q", code, stderr2)
+	}
+}

@@ -41,6 +41,43 @@ func loadReleaseHooks(top string) ([]string, error) {
 	return cfg.Release.Hook, nil
 }
 
+// releaseHooksResume finds where a rerun with hooks picks up: tagOut when the tag is on the
+// remote and locally at the pushed chore(release) commit (go straight to the hooks); untagged
+// when that commit is pushed with no tag anywhere (the PR route: tag it, then hooks).
+func releaseHooksResume(top, remote, tag string, d landDeps) (sha string, tagOut, untagged bool) {
+	subject := "chore(release): " + tag
+	if s, ok := resumableTag(top, tag, d); ok {
+		if _, err := d.git.run(top, "merge-base", "--is-ancestor", s, "HEAD"); err != nil {
+			return "", false, false
+		}
+		out, err := d.git.run(top, "ls-remote", "--tags", remote, "refs/tags/"+tag)
+		if err == nil && strings.TrimSpace(out) != "" {
+			return s, true, false
+		}
+		return "", false, false
+	}
+	if _, err := d.git.run(top, "rev-parse", "-q", "--verify", "refs/tags/"+tag); err == nil {
+		return "", false, false
+	}
+	if out, err := d.git.run(top, "ls-remote", "--tags", remote, "refs/tags/"+tag); err != nil || strings.TrimSpace(out) != "" {
+		return "", false, false
+	}
+	out, err := d.git.run(top, "log", "--fixed-strings", "--grep="+subject, "--format=%H%x09%s", "@{u}")
+	if err != nil {
+		return "", false, false
+	}
+	for line := range strings.SplitSeq(out, "\n") {
+		h, s, ok := strings.Cut(strings.TrimSpace(line), "\t")
+		if !ok || s != subject {
+			continue
+		}
+		if _, err := d.git.run(top, "merge-base", "--is-ancestor", h, "HEAD"); err == nil {
+			return h, false, true
+		}
+	}
+	return "", false, false
+}
+
 // printReleaseHooksDry says what the hooks would do; nothing runs.
 func printReleaseHooksDry(top string, hooks []string, d landDeps) {
 	for i, h := range hooks {

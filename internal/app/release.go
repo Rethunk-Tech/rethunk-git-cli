@@ -118,24 +118,19 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 		fmt.Fprintln(d.stderr, "rgit release: "+err.Error())
 		return exitcode.InvalidUsage
 	}
+	if len(hooks) > 0 {
+		remote := upstreamRemote(top, def, d)
+		if sha, tagOut, untagged := releaseHooksResume(top, remote, tag, d); tagOut || untagged {
+			return resumeAtHooks(ctx, top, landTarget, def, remote, tag, ver, sha, tagOut, hooks, dry, d)
+		}
+	}
 	if why := releaseRefusal(top, def, tag, d); why != "" {
 		fmt.Fprintln(d.stderr, "rgit release: refused: "+why)
 		return exitcode.LandSkipped
 	}
 	resumeSHA, resume := resumableTag(top, tag, d)
 	if dry {
-		if resume {
-			fmt.Fprintf(d.stdout, "%s: %s is tagged at %s but not pushed; would push the tag\n", top, tag, resumeSHA)
-			if len(hooks) > 0 {
-				printReleaseHooksDry(top, hooks, d)
-			}
-			return exitcode.Success
-		}
-		code := releaseDryRun(ctx, top, def, tag, m[1], ver, d)
-		if code == exitcode.Success && len(hooks) > 0 {
-			printReleaseHooksDry(top, hooks, d)
-		}
-		return code
+		return releaseDryWithHooks(ctx, top, def, tag, m[1], ver, resumeSHA, resume, hooks, d)
 	}
 	if resume {
 		return pushTagAndInstall(ctx, top, landTarget, def, tag, ver, resumeSHA, hooks, d)
@@ -160,6 +155,42 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 		return exitcode.GitFailure
 	}
 	return pushTagAndInstall(ctx, top, landTarget, def, tag, ver, res.SHA, hooks, d)
+}
+
+// releaseDryWithHooks is the dry run: the release (or the push of an unpushed tag), then the hooks it would run.
+func releaseDryWithHooks(ctx context.Context, top, def, tag, major, ver, resumeSHA string, resume bool, hooks []string, d landDeps) exitcode.Code {
+	code := exitcode.Success
+	if resume {
+		fmt.Fprintf(d.stdout, "%s: %s is tagged at %s but not pushed; would push the tag\n", top, tag, resumeSHA)
+	} else {
+		code = releaseDryRun(ctx, top, def, tag, major, ver, d)
+	}
+	if code == exitcode.Success && len(hooks) > 0 {
+		printReleaseHooksDry(top, hooks, d)
+	}
+	return code
+}
+
+// resumeAtHooks reruns the hooks of a release whose commit is pushed: tagOut skips straight to them,
+// otherwise the pushed commit is tagged and the tag pushed first.
+func resumeAtHooks(ctx context.Context, top, landTarget, def, remote, tag, ver, sha string, tagOut bool, hooks []string, dry bool, d landDeps) exitcode.Code {
+	if dry {
+		if tagOut {
+			fmt.Fprintf(d.stdout, "%s: tag %s is out; would resume at the hooks\n", top, tag)
+		} else {
+			fmt.Fprintf(d.stdout, "%s: chore(release): %s is pushed at %s with no tag; would tag it and push the tag\n", top, tag, sha)
+		}
+		printReleaseHooksDry(top, hooks, d)
+		return exitcode.Success
+	}
+	if tagOut {
+		return runReleaseHooks(ctx, top, landTarget, remote, tag, ver, sha, hooks, d)
+	}
+	if out, err := createReleaseTag(top, tag, sha, d); err != nil {
+		fmt.Fprintln(d.stderr, summaryRed(top, out))
+		return exitcode.GitFailure
+	}
+	return pushTagAndInstall(ctx, top, landTarget, def, tag, ver, sha, hooks, d)
 }
 
 // pushTagAndInstall pushes the local tag, installs, then runs the hooks; a failed push leaves the tag for a rerun to push.
