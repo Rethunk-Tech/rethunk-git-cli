@@ -594,6 +594,19 @@ An unknown key or a wrong type is refused (129) before any change; no file or no
 
 Rerunning `rgit release TAG` resumes at the hooks, skipping bump, commit, land, tag and install, when the tag is on the remote and locally at a `chore(release): TAG` commit that is pushed and in HEAD's history, and also tags and pushes a pushed `chore(release): TAG` commit that has no tag (the PR route). A resume reruns every hook, so hooks must be idempotent, and they commit their own changes. Hooks are committed repo code, trusted like the gate. `--dry-run` prints `would run hook N/M: CMD` and runs nothing.
 
+#### Component tags
+
+A repo that releases parts of itself under prefixed tags (`cli-v1.2.3` beside a plain `v1.2.3`) names each part in `.rgit.toml`:
+
+```toml
+[release.cli]
+tag-prefix = "cli-"
+paths = ["cli"]
+hook = ["scripts/publish-cli.sh"]
+```
+
+`rgit release cli v1.2.3` tags `cli-v1.2.3` (commit `chore(release): cli-v1.2.3`). The component is a separate argument, not parsed from the tag, so a plain `vX.Y.Z` never changes meaning and a typo cannot cut a tag under another prefix. Only the sites and `CHANGELOG.md` beneath each of `paths` (default: the repo root) are bumped, the changelog check and the tag message read the first `CHANGELOG.md` among them, and the Go module major rewrite applies within them. `tag-prefix` is required; `prepare` and `hook` work as above, with `RGIT_RELEASE_TAG` the prefixed tag and `RGIT_RELEASE_VERSION` the bare version. The plain `[release]` keys do not apply to a component, and `tag-prefix` or `paths` there are refused. An unknown component is refused (129) before any change.
+
 The annotated tag's message is `vX.Y.Z`, a blank line, then the body of the
 `## [X.Y.Z]` section of `CHANGELOG.md` at the tagged commit; with no changelog or
 section it is just `vX.Y.Z`.

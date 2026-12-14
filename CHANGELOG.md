@@ -12,6 +12,8 @@ Notable changes to `rgit`. The format follows
 
 ### Added
 
+- `rgit release COMPONENT vX.Y.Z` releases a `[release.COMPONENT]` of `.rgit.toml` under its `tag-prefix` (`cli-v1.2.3`), bumping only the sites and `CHANGELOG.md` beneath its `paths`, with its own `prepare` and `hook`.
+
 - `rgit release` bumps tracked `.csproj` / `Directory.Build.props` `<Version>` and Thunderstore `manifest.json` `version_number`.
 - `rgit release` runs the `[release] hook` commands of the repo's `.rgit.toml` after the tag push (env `RGIT_RELEASE_*`), then lands any commits they make; a failed hook exits 1 and a rerun resumes at the hooks.
 - `rgit release` tags with the version's `CHANGELOG.md` section as the message, refuses (14) an empty or missing `## [Unreleased]` when the version has no section yet, accepts `vN.M`, and bumps a WebExtension `manifest.json`.

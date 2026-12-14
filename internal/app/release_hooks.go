@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"strings"
 
 	toml "github.com/pelletier/go-toml/v2"
@@ -15,31 +16,89 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/util"
 )
 
-type releaseConfig struct {
-	Release struct {
-		Hook    []string `toml:"hook"`
-		Prepare []string `toml:"prepare"`
-	} `toml:"release"`
+// releaseSpec is what .rgit.toml says about one release: the plain [release] table, or the
+// [release.COMPONENT] table a prefixed component tag (cli-v1.2.3) names.
+type releaseSpec struct {
+	// TagPrefix goes before the vX.Y.Z argument to make the tag.
+	TagPrefix string `toml:"tag-prefix"`
+	// Paths are the directories whose version sites and CHANGELOG.md the release bumps;
+	// none means the repo root.
+	Paths   []string `toml:"paths"`
+	Hook    []string `toml:"hook"`
+	Prepare []string `toml:"prepare"`
 }
 
-// loadReleaseHooks reads [release] hook and prepare from the repo's .rgit.toml; no file means neither.
-// Unknown keys and wrong types are errors.
-func loadReleaseHooks(top string) (hooks, prepare []string, err error) {
+// loadReleaseSpec reads the release table for component ("" is plain [release], which has no
+// tag-prefix or paths) from the repo's .rgit.toml; no file means an empty plain spec. Unknown
+// keys and wrong types are errors, as is a component the file does not define.
+func loadReleaseSpec(top, component string) (releaseSpec, error) {
 	b, err := util.ReadFileInRoot(top, ".rgit.toml")
 	if os.IsNotExist(err) {
-		return nil, nil, nil
+		b, err = nil, nil
 	}
 	if err != nil {
-		return nil, nil, err
+		return releaseSpec{}, err
 	}
-	var cfg releaseConfig
-	if err := toml.NewDecoder(bytes.NewReader(b)).DisallowUnknownFields().Decode(&cfg); err != nil {
-		if sm, ok := errors.AsType[*toml.StrictMissingError](err); ok {
-			return nil, nil, fmt.Errorf(".rgit.toml: unknown key\n%s", sm.String())
+	var raw struct {
+		Release map[string]any `toml:"release"`
+	}
+	if err := toml.Unmarshal(b, &raw); err != nil {
+		return releaseSpec{}, fmt.Errorf(".rgit.toml: %w", err)
+	}
+	// Plain keys and component tables share [release]; split them, then decode each strictly.
+	plain, tables := map[string]any{}, map[string]any{}
+	for k, v := range raw.Release {
+		if _, ok := v.(map[string]any); ok {
+			tables[k] = v
+		} else {
+			plain[k] = v
 		}
-		return nil, nil, fmt.Errorf(".rgit.toml: %w", err)
 	}
-	return cfg.Release.Hook, cfg.Release.Prepare, nil
+	for name, t := range tables {
+		if _, err := decodeReleaseSpec(t); err != nil {
+			return releaseSpec{}, fmt.Errorf("[release.%s]: %w", name, err)
+		}
+	}
+	plainSpec, err := decodeReleaseSpec(plain)
+	if err != nil {
+		return releaseSpec{}, err
+	}
+	if component == "" {
+		if plainSpec.TagPrefix != "" || plainSpec.Paths != nil {
+			return releaseSpec{}, errors.New(".rgit.toml: tag-prefix and paths belong in a [release.COMPONENT] table")
+		}
+		return plainSpec, nil
+	}
+	t, ok := tables[component]
+	if !ok {
+		return releaseSpec{}, fmt.Errorf("unknown component %q: no [release.%s] in .rgit.toml", component, component)
+	}
+	spec, _ := decodeReleaseSpec(t)
+	if spec.TagPrefix == "" {
+		return releaseSpec{}, fmt.Errorf("[release.%s]: tag-prefix is required", component)
+	}
+	for _, p := range spec.Paths {
+		if c := path.Clean(p); path.IsAbs(p) || c == ".." || strings.HasPrefix(c, "../") {
+			return releaseSpec{}, fmt.Errorf("[release.%s]: path %q must stay inside the repo", component, p)
+		}
+	}
+	return spec, nil
+}
+
+// decodeReleaseSpec strictly decodes one parsed table.
+func decodeReleaseSpec(table any) (releaseSpec, error) {
+	b, err := toml.Marshal(table)
+	if err != nil {
+		return releaseSpec{}, fmt.Errorf(".rgit.toml: %w", err)
+	}
+	var spec releaseSpec
+	if err := toml.NewDecoder(bytes.NewReader(b)).DisallowUnknownFields().Decode(&spec); err != nil {
+		if sm, ok := errors.AsType[*toml.StrictMissingError](err); ok {
+			return releaseSpec{}, fmt.Errorf(".rgit.toml: unknown key\n%s", sm.String())
+		}
+		return releaseSpec{}, fmt.Errorf(".rgit.toml: %w", err)
+	}
+	return spec, nil
 }
 
 // releaseHooksResume finds where a rerun with hooks picks up: tagOut when the tag is on the

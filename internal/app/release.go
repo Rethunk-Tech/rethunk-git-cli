@@ -16,7 +16,7 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/util"
 )
 
-const releaseUsageLine = "usage: rgit release vX.Y.Z [--repo PATH] [--dry-run]"
+const releaseUsageLine = "usage: rgit release [COMPONENT] vX.Y.Z [--repo PATH] [--dry-run]"
 
 const releaseHelp = releaseUsageLine + `
 
@@ -45,6 +45,9 @@ Version sites bumped when present (each printed; "no version site found" if none
   file. vendor/, testdata/ and third_party/ Go files are skipped; more than one
   remaining var Version is refused. Go CLIs versioned from git describe need no file.
 
+COMPONENT names a [release.COMPONENT] table of .rgit.toml: the tag is its tag-prefix plus
+vX.Y.Z (cli-v1.2.3), and only the sites and CHANGELOG.md under its paths are bumped.
+
 Flags:
   --repo PATH  repository to release (default: the current directory)
   --dry-run    run the refusal checks and print each bump site, the land route and the tag; write nothing
@@ -65,7 +68,8 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 		fmt.Fprintln(d.stderr, releaseUsageLine)
 		return exitcode.InvalidUsage
 	}
-	tag, repo, dry := "", dir, false
+	var pos []string
+	repo, dry := dir, false
 	args = normalizeValueFlags(args, map[string]string{"--repos": "--repo"}, map[string]string{"--repo": "a directory"})
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; {
@@ -86,11 +90,16 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 			dry = true
 		case strings.HasPrefix(a, "-"):
 			return usage(fmt.Sprintf("unrecognized argument %q", a))
-		case tag != "":
-			return usage("one version only")
 		default:
-			tag = a
+			pos = append(pos, a)
 		}
+	}
+	if len(pos) == 0 || len(pos) > 2 {
+		return usage("one version, optionally after a component")
+	}
+	component, tag := "", pos[len(pos)-1]
+	if len(pos) == 2 {
+		component = pos[0]
 	}
 	m := releaseTagRe.FindStringSubmatch(tag)
 	if m == nil {
@@ -113,30 +122,32 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 		fmt.Fprintln(d.stderr, "rgit release: cannot determine default branch")
 		return exitcode.LandSkipped
 	}
-	hooks, prepare, err := loadReleaseHooks(top)
+	spec, err := loadReleaseSpec(top, component)
 	if err != nil {
 		fmt.Fprintln(d.stderr, "rgit release: "+err.Error())
 		return exitcode.InvalidUsage
 	}
+	hooks, prepare, paths := spec.Hook, spec.Prepare, spec.Paths
+	tag = spec.TagPrefix + tag
 	if len(hooks) > 0 {
 		remote := upstreamRemote(top, def, d)
 		if sha, tagOut, untagged := releaseHooksResume(top, remote, tag, d); tagOut || untagged {
-			return resumeAtHooks(ctx, top, landTarget, def, remote, tag, ver, sha, tagOut, hooks, dry, d)
+			return resumeAtHooks(ctx, top, landTarget, def, remote, tag, ver, sha, tagOut, hooks, paths, dry, d)
 		}
 	}
-	if why := releaseRefusal(top, def, tag, d); why != "" {
+	if why := releaseRefusal(top, def, tag, paths, d); why != "" {
 		fmt.Fprintln(d.stderr, "rgit release: refused: "+why)
 		return exitcode.LandSkipped
 	}
 	resumeSHA, resume := resumableTag(top, tag, d)
 	if dry {
-		return releaseDryWithHooks(ctx, top, def, tag, m[1], ver, resumeSHA, resume, hooks, prepare, d)
+		return releaseDryWithHooks(ctx, top, def, tag, m[1], ver, resumeSHA, resume, hooks, prepare, paths, d)
 	}
 	if resume {
 		return pushTagAndInstall(ctx, top, landTarget, def, tag, ver, resumeSHA, hooks, d)
 	}
 
-	if code := commitReleaseBump(ctx, top, tag, m[1], ver, prepare, upstreamRemote(top, def, d), d); code != exitcode.Success {
+	if code := commitReleaseBump(ctx, top, tag, m[1], ver, prepare, paths, upstreamRemote(top, def, d), d); code != exitcode.Success {
 		return code
 	}
 
@@ -150,7 +161,7 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 		return exitcode.LandSkipped
 	}
 
-	if out, err := createReleaseTag(top, tag, res.SHA, d); err != nil {
+	if out, err := createReleaseTag(top, tag, res.SHA, paths, d); err != nil {
 		fmt.Fprintln(d.stderr, summaryRed(top, out))
 		return exitcode.GitFailure
 	}
@@ -158,12 +169,12 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 }
 
 // releaseDryWithHooks is the dry run: the release (or the push of an unpushed tag), then the hooks it would run.
-func releaseDryWithHooks(ctx context.Context, top, def, tag, major, ver, resumeSHA string, resume bool, hooks, prepare []string, d landDeps) exitcode.Code {
+func releaseDryWithHooks(ctx context.Context, top, def, tag, major, ver, resumeSHA string, resume bool, hooks, prepare, paths []string, d landDeps) exitcode.Code {
 	code := exitcode.Success
 	if resume {
 		fmt.Fprintf(d.stdout, "%s: %s is tagged at %s but not pushed; would push the tag\n", top, tag, resumeSHA)
 	} else {
-		code = releaseDryRun(ctx, top, def, tag, major, ver, d)
+		code = releaseDryRun(ctx, top, def, tag, major, ver, paths, d)
 		if code == exitcode.Success && !pendingReleaseCommit(top, tag, d) {
 			printReleasePrepareDry(top, prepare, d)
 		}
@@ -176,7 +187,7 @@ func releaseDryWithHooks(ctx context.Context, top, def, tag, major, ver, resumeS
 
 // resumeAtHooks reruns the hooks of a release whose commit is pushed: tagOut skips straight to them,
 // otherwise the pushed commit is tagged and the tag pushed first.
-func resumeAtHooks(ctx context.Context, top, landTarget, def, remote, tag, ver, sha string, tagOut bool, hooks []string, dry bool, d landDeps) exitcode.Code {
+func resumeAtHooks(ctx context.Context, top, landTarget, def, remote, tag, ver, sha string, tagOut bool, hooks, paths []string, dry bool, d landDeps) exitcode.Code {
 	if dry {
 		if tagOut {
 			fmt.Fprintf(d.stdout, "%s: tag %s is out; would resume at the hooks\n", top, tag)
@@ -189,7 +200,7 @@ func resumeAtHooks(ctx context.Context, top, landTarget, def, remote, tag, ver, 
 	if tagOut {
 		return runReleaseHooks(ctx, top, landTarget, remote, tag, ver, sha, hooks, d)
 	}
-	if out, err := createReleaseTag(top, tag, sha, d); err != nil {
+	if out, err := createReleaseTag(top, tag, sha, paths, d); err != nil {
 		fmt.Fprintln(d.stderr, summaryRed(top, out))
 		return exitcode.GitFailure
 	}
@@ -220,7 +231,7 @@ func pushTagAndInstall(ctx context.Context, top, landTarget, def, tag, ver, sha 
 // releaseDryRun prints what releasing tag would do, using a scratch copy of
 // the tracked files so the real worktree is never written. Lock files are left
 // out of the copy so the uv and cargo refreshes find nothing to run.
-func releaseDryRun(ctx context.Context, top, def, tag, major, ver string, d landDeps) exitcode.Code {
+func releaseDryRun(ctx context.Context, top, def, tag, major, ver string, paths []string, d landDeps) exitcode.Code {
 	if pendingReleaseCommit(top, tag, d) {
 		fmt.Fprintln(d.stdout, top+": chore(release): "+tag+" is already committed and unpushed; would land it")
 	} else {
@@ -234,13 +245,13 @@ func releaseDryRun(ctx context.Context, top, def, tag, major, ver string, d land
 			fmt.Fprintln(d.stderr, "rgit release: "+err.Error())
 			return exitcode.GitFailure
 		}
-		changed, _, err := bumpVersionSites(ctx, scratch, d, major, ver)
+		changed, _, err := bumpScoped(ctx, scratch, paths, d, major, ver)
 		if err != nil {
 			fmt.Fprintln(d.stderr, "rgit release: "+err.Error())
 			return exitcode.GitFailure
 		}
 		if len(changed) == 0 {
-			if _, err := util.ReadFileInRoot(top, "CHANGELOG.md"); err != nil {
+			if _, ok := scopeChangelog(top, paths); !ok {
 				fmt.Fprintln(d.stderr, "rgit release: refused: no version site bumped and no CHANGELOG.md")
 				return exitcode.LandSkipped
 			}
@@ -297,10 +308,11 @@ func copyTrackedForDryRun(repo, dst string, d landDeps) error {
 // createReleaseTag tags sha with an annotation holding the version's CHANGELOG.md
 // section as committed there. The message goes through a file with whitespace-only
 // cleanup, since git's default cleanup strips the "### Added" lines.
-func createReleaseTag(repo, tag, sha string, d landDeps) (string, error) {
+func createReleaseTag(repo, tag, sha string, paths []string, d landDeps) (string, error) {
 	msg := tag
-	if cl, err := d.git.run(repo, "show", sha+":CHANGELOG.md"); err == nil {
-		if body := changelogSection(cl, strings.TrimPrefix(tag, "v")); body != "" {
+	rel, _ := scopeChangelog(repo, paths)
+	if cl, err := d.git.run(repo, "show", sha+":"+rel); err == nil {
+		if body := changelogSection(cl, tagVersion(tag)); body != "" {
 			msg += "\n\n" + body
 		}
 	}
@@ -355,9 +367,10 @@ func unreleasedEmpty(cl string) bool {
 }
 
 // releaseRefusal names why tag cannot be cut from repo, or "".
-func releaseRefusal(repo, def, tag string, d landDeps) string {
-	if b, err := util.ReadFileInRoot(repo, "CHANGELOG.md"); err == nil {
-		if cl := string(b); !strings.Contains(cl, "## ["+strings.TrimPrefix(tag, "v")+"]") && unreleasedEmpty(cl) {
+func releaseRefusal(repo, def, tag string, paths []string, d landDeps) string {
+	if rel, ok := scopeChangelog(repo, paths); ok {
+		b, _ := util.ReadFileInRoot(repo, rel)
+		if cl := string(b); !strings.Contains(cl, "## ["+tagVersion(tag)+"]") && unreleasedEmpty(cl) {
 			return "CHANGELOG.md has no ## [Unreleased] entries to release"
 		}
 	}
@@ -403,18 +416,18 @@ func releaseRefusal(repo, def, tag string, d landDeps) string {
 
 // commitReleaseBump bumps sites and commits chore(release) unless HEAD already is
 // that unpushed commit (a prior red gate).
-func commitReleaseBump(ctx context.Context, top, tag, major, ver string, prepare []string, remote string, d landDeps) exitcode.Code {
+func commitReleaseBump(ctx context.Context, top, tag, major, ver string, prepare, paths []string, remote string, d landDeps) exitcode.Code {
 	if pendingReleaseCommit(top, tag, d) {
 		return exitcode.Success
 	}
-	changed, paths, err := bumpVersionSites(ctx, top, d, major, ver)
+	changed, bumped, err := bumpScoped(ctx, top, paths, d, major, ver)
 	if err != nil {
 		fmt.Fprintln(d.stderr, "rgit release: "+err.Error())
 		return exitcode.GitFailure
 	}
 	if len(changed) == 0 {
 		// A Go CLI versioned from git describe has no file to bump but keeps a changelog; anything else has nothing to release.
-		if _, err := util.ReadFileInRoot(top, "CHANGELOG.md"); err != nil {
+		if _, ok := scopeChangelog(top, paths); !ok {
 			fmt.Fprintln(d.stderr, "rgit release: refused: no version site bumped and no CHANGELOG.md")
 			return exitcode.LandSkipped
 		}
@@ -424,15 +437,15 @@ func commitReleaseBump(ctx context.Context, top, tag, major, ver string, prepare
 		fmt.Fprintln(d.info(), top+": bumped "+c)
 	}
 	if len(prepare) > 0 {
-		extra, ok := runReleasePrepare(ctx, top, remote, tag, ver, prepare, paths, d)
+		extra, ok := runReleasePrepare(ctx, top, remote, tag, ver, prepare, bumped, d)
 		if !ok {
 			return exitcode.LandRed
 		}
-		paths = append(paths, extra...)
+		bumped = append(bumped, extra...)
 	}
 	args2 := []string{"commit", "-q", "--allow-empty", "-m", "chore(release): " + tag}
-	if len(paths) > 0 {
-		if out, err := d.git.run(top, append([]string{"add", "-A", "--"}, paths...)...); err != nil {
+	if len(bumped) > 0 {
+		if out, err := d.git.run(top, append([]string{"add", "-A", "--"}, bumped...)...); err != nil {
 			fmt.Fprintln(d.stderr, summaryRed(top, out))
 			return exitcode.GitFailure
 		}
@@ -556,6 +569,58 @@ func lsFilesNoGitlinks(d landDeps, repo string, args ...string) (string, error) 
 		b.WriteString(path + "\x00")
 	}
 	return b.String(), nil
+}
+
+// tagVersion is the X.Y.Z (or N.M) a release tag ends in, whatever its component prefix.
+func tagVersion(tag string) string {
+	if m := releaseTagSuffixRe.FindStringSubmatch(tag); m != nil {
+		return m[1]
+	}
+	return strings.TrimPrefix(tag, "v")
+}
+
+var releaseTagSuffixRe = regexp.MustCompile(`v(\d+\.\d+(?:\.\d+)?)$`)
+
+// scopeChangelog is the repo-relative CHANGELOG.md of the first of paths (nil means the root)
+// that has one.
+func scopeChangelog(repo string, paths []string) (string, bool) {
+	for _, p := range orRoot(paths) {
+		rel := filepath.ToSlash(filepath.Join(p, "CHANGELOG.md"))
+		if _, err := util.ReadFileInRoot(repo, rel); err == nil {
+			return rel, true
+		}
+	}
+	return "CHANGELOG.md", false
+}
+
+func orRoot(paths []string) []string {
+	if len(paths) == 0 {
+		return []string{"."}
+	}
+	return paths
+}
+
+// bumpScoped is bumpVersionSites over each of paths (nil means the repo root), run from that
+// directory so its sites and CHANGELOG.md are the ones beneath it; labels and paths come back
+// repo-relative.
+func bumpScoped(ctx context.Context, repo string, paths []string, d landDeps, major, ver string) ([]string, []string, error) {
+	var changed, written []string
+	for _, p := range orRoot(paths) {
+		c, w, err := bumpVersionSites(ctx, filepath.Join(repo, p), d, major, ver)
+		if err != nil {
+			return nil, nil, err
+		}
+		for i := range c {
+			if p != "." {
+				c[i] = p + "/" + c[i]
+			}
+		}
+		for i := range w {
+			w[i] = filepath.ToSlash(filepath.Join(p, w[i]))
+		}
+		changed, written = append(changed, c...), append(written, w...)
+	}
+	return changed, written, nil
 }
 
 // bumpVersionSites rewrites every known version site of repo to ver and returns one label per site changed

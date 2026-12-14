@@ -19,7 +19,7 @@ func TestReleaseCommitStagesOnlyBumpedPaths(t *testing.T) {
 	gittest.Write(t, dir, "base.txt", "sibling edit\n")
 
 	d, _, stderr := releaseDeps(t)
-	if code := commitReleaseBump(t.Context(), dir, "v0.2.0", "0", "0.2.0", nil, "origin", d); code != exitcode.Success {
+	if code := commitReleaseBump(t.Context(), dir, "v0.2.0", "0", "0.2.0", nil, nil, "origin", d); code != exitcode.Success {
 		t.Fatalf("code = %v stderr=%q", code, stderr)
 	}
 	files := strings.Fields(gitOut(t, dir, "show", "--name-only", "--format=", "HEAD"))
@@ -89,7 +89,7 @@ func TestReleasePrepareJoinsCommitAndFailureRestores(t *testing.T) {
 
 	d, _, stderr := releaseDeps(t)
 	bad := []string{`echo "$RGIT_RELEASE_VERSION" > info.txt; echo x > new.txt`, "exit 3"}
-	if code := commitReleaseBump(t.Context(), dir, "v0.2.0", "0", "0.2.0", bad, "origin", d); code != exitcode.LandRed {
+	if code := commitReleaseBump(t.Context(), dir, "v0.2.0", "0", "0.2.0", bad, nil, "origin", d); code != exitcode.LandRed {
 		t.Fatalf("failing prepare code = %v stderr=%q", code, stderr)
 	}
 	if st := gitOut(t, dir, "status", "--porcelain"); st != " M base.txt\n?? pre.txt\n" {
@@ -97,7 +97,7 @@ func TestReleasePrepareJoinsCommitAndFailureRestores(t *testing.T) {
 	}
 
 	ok := []string{`echo "$RGIT_RELEASE_VERSION" > info.txt; echo x > new.txt`}
-	if code := commitReleaseBump(t.Context(), dir, "v0.2.0", "0", "0.2.0", ok, "origin", d); code != exitcode.Success {
+	if code := commitReleaseBump(t.Context(), dir, "v0.2.0", "0", "0.2.0", ok, nil, "origin", d); code != exitcode.Success {
 		t.Fatalf("code = %v stderr=%q", code, stderr)
 	}
 	files := strings.Fields(gitOut(t, dir, "show", "--name-only", "--format=", "HEAD"))

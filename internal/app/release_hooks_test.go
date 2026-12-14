@@ -161,3 +161,65 @@ func TestReleaseExistingTagWithoutHooksStillRefused(t *testing.T) {
 		t.Fatalf("rerun code = %v stderr=%q", code, stderr2)
 	}
 }
+
+// componentRepo has a root package.json (0.1.0) and cli/ with its own package.json and
+// CHANGELOG.md, released as the "cli" component with tag prefix cli-.
+func componentRepo(t *testing.T) (dir, bare string) {
+	t.Helper()
+	dir, bare = releaseRepo(t)
+	gittest.Write(t, dir, "cli/package.json", "{\n  \"version\": \"0.1.0\"\n}\n")
+	gittest.Write(t, dir, "cli/CHANGELOG.md", "# Changelog\n\n## [Unreleased]\n\n- a cli change\n")
+	gittest.Write(t, dir, ".rgit.toml", "[release]\nhook = [\"true\"]\n\n[release.cli]\ntag-prefix = \"cli-\"\npaths = [\"cli\"]\nhook = [\"echo $RGIT_RELEASE_TAG $RGIT_RELEASE_VERSION > hook.out\"]\n")
+	gittest.Commit(t.Context(), t, dir, "cli component")
+	gitOut(t, dir, "push", "origin", "HEAD")
+	return dir, bare
+}
+
+func TestReleaseComponentTagsWithPrefixAndBumpsOnlyItsPaths(t *testing.T) {
+	t.Parallel()
+	dir, bare := componentRepo(t)
+	gittest.Write(t, dir, ".git/info/exclude", "hook.out\n")
+	d, stdout, stderr := releaseDeps(t)
+	if code := runReleaseWith(t.Context(), dir, []string{"cli", "v0.2.0"}, d); code != exitcode.Success {
+		t.Fatalf("code = %v stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	sha := strings.TrimSpace(gitOut(t, bare, "rev-parse", "cli-v0.2.0^{commit}"))
+	if got := strings.TrimSpace(gitOut(t, bare, "log", "-1", "--format=%s", sha)); got != "chore(release): cli-v0.2.0" {
+		t.Errorf("release subject = %q", got)
+	}
+	if got := gitOut(t, bare, "show", sha+":cli/package.json"); !strings.Contains(got, `"0.2.0"`) {
+		t.Errorf("cli/package.json = %q", got)
+	}
+	if got := gitOut(t, bare, "show", sha+":package.json"); !strings.Contains(got, `"0.1.0"`) {
+		t.Errorf("root package.json was bumped: %q", got)
+	}
+	if got := gitOut(t, bare, "show", sha+":cli/CHANGELOG.md"); !strings.Contains(got, "## [0.2.0]") {
+		t.Errorf("cli/CHANGELOG.md = %q", got)
+	}
+	if got := gitOut(t, bare, "tag", "-l", "v0.2.0"); strings.TrimSpace(got) != "" {
+		t.Errorf("plain tag made: %q", got)
+	}
+	if got := gitOut(t, bare, "tag", "-l", "--format=%(contents)", "cli-v0.2.0"); !strings.Contains(got, "a cli change") {
+		t.Errorf("tag message = %q", got)
+	}
+	out, err := os.ReadFile(filepath.Join(dir, "hook.out")) //nolint:gosec // a fixture path under t.TempDir
+	if err != nil || strings.TrimSpace(string(out)) != "cli-v0.2.0 0.2.0" {
+		t.Errorf("hook.out = %q (%v)", out, err)
+	}
+}
+
+func TestReleaseUnknownComponentRefusedBeforeAnyChange(t *testing.T) {
+	t.Parallel()
+	dir, _ := componentRepo(t)
+	before := gitOut(t, dir, "rev-parse", "HEAD")
+	d, _, stderr := releaseDeps(t)
+	if code := runReleaseWith(t.Context(), dir, []string{"nope", "v0.2.0"}, d); code != exitcode.InvalidUsage {
+		t.Fatalf("code = %v stderr=%q", code, stderr)
+	}
+	if !strings.Contains(stderr.String(), `unknown component "nope"`) {
+		t.Errorf("stderr = %q", stderr)
+	}
+	if gitOut(t, dir, "rev-parse", "HEAD") != before {
+		t.Error("HEAD moved")
+	}
+}
