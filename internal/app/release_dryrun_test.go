@@ -36,3 +36,22 @@ func TestReleaseDryRunPrintsSitesAndWritesNothing(t *testing.T) {
 		t.Errorf("tags on remote: %q", got)
 	}
 }
+
+func TestReleaseDryRunSkipsGitlinksAndPlaceholderVersion(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	gittest.Write(t, dir, "package.json", "{\n  \"version\": \"1.2.3\"\n}\n")
+	gittest.Write(t, dir, "cmd/root.go", "package cmd\n\nvar Version = \"dev\"\n")
+	gittest.Write(t, dir, "CHANGELOG.md", "# Changelog\n\n## [Unreleased]\n\n- thing\n")
+	gitOut(t, dir, "update-index", "--add", "--cacheinfo", "160000,"+gittest.Head(t.Context(), t, dir)+",submodules/sub")
+	gittest.Commit(t.Context(), t, dir, "add sites and gitlink")
+	gitOut(t, dir, "push", "origin", "HEAD")
+
+	d, stdout, stderr := releaseDeps(t)
+	if code := runReleaseWith(t.Context(), dir, []string{"v1.3.0", "--dry-run"}, d); code != exitcode.Success {
+		t.Fatalf("code = %v stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if strings.Contains(stdout.String(), "cmd/root.go") {
+		t.Errorf("placeholder var Version reported: %q", stdout)
+	}
+}

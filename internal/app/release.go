@@ -257,7 +257,7 @@ func releaseDryRun(ctx context.Context, top, def, tag, major, ver string, d land
 // copyTrackedForDryRun copies repo's tracked files, minus lock files, into a
 // fresh git repo at dst whose index holds them, so `git diff` shows a bump.
 func copyTrackedForDryRun(repo, dst string, d landDeps) error {
-	out, err := d.git.run(repo, "ls-files", "-z")
+	out, err := lsFilesNoGitlinks(d, repo)
 	if err != nil {
 		return fmt.Errorf("ls-files: %s", strings.TrimSpace(out))
 	}
@@ -527,11 +527,29 @@ func bumpTOMLVersion(content, ver string, sections ...string) (out, name string)
 	return strings.Join(lines, "\n"), name
 }
 
+// lsFilesNoGitlinks is `git ls-files -z` minus submodule gitlinks (mode 160000), which are
+// directories in the worktree and cannot be read as files. Output is NUL-separated paths.
+func lsFilesNoGitlinks(d landDeps, repo string, args ...string) (string, error) {
+	out, err := d.git.run(repo, append([]string{"ls-files", "-s", "-z"}, args...)...)
+	if err != nil {
+		return out, err
+	}
+	var b strings.Builder
+	for _, rec := range gitx.SplitNUL([]byte(out)) {
+		meta, path, ok := strings.Cut(rec, "\t")
+		if !ok || strings.HasPrefix(meta, "160000 ") {
+			continue
+		}
+		b.WriteString(path + "\x00")
+	}
+	return b.String(), nil
+}
+
 // bumpVersionSites rewrites every known version site of repo to ver and returns one label per site changed
 // and the repo-relative paths it wrote, lockfiles it refreshed included.
 func bumpVersionSites(ctx context.Context, repo string, d landDeps, major, ver string) ([]string, []string, error) {
 	date := d.clock.Now().Format("2006-01-02")
-	files, _ := d.git.run(repo, "ls-files", "-z", "*.go")
+	files, _ := lsFilesNoGitlinks(d, repo, "*.go")
 	var changed, paths []string
 	for _, st := range []struct {
 		label, file, lock string
@@ -606,7 +624,7 @@ func bumpVersionSites(ctx context.Context, repo string, d landDeps, major, ver s
 // bumpTrackedVersionFiles bumps <Version> in tracked *.csproj and Directory.Build.props files and
 // version_number in tracked Thunderstore manifest.json files, in any directory.
 func bumpTrackedVersionFiles(repo, ver string, d landDeps) ([]string, []string, error) {
-	out, err := d.git.run(repo, "ls-files", "-z", "--", "*.csproj", "*Directory.Build.props", "*manifest.json")
+	out, err := lsFilesNoGitlinks(d, repo, "--", "*.csproj", "*Directory.Build.props", "*manifest.json")
 	if err != nil {
 		return nil, nil, fmt.Errorf("git ls-files: %w", err)
 	}
