@@ -85,7 +85,7 @@ func (c *ghSettingsCache) load() ghSettingsFile {
 	if c.path == "" {
 		return f
 	}
-	b, err := os.ReadFile(c.path)
+	b, err := os.ReadFile(c.path) //nolint:gosec,nolintlint // c.path is rgit's own cache file under XDG_CACHE_HOME; gosec's G703 taint pass flags it only on some runs
 	if err != nil || json.Unmarshal(b, &f) != nil {
 		return ghSettingsFile{}
 	}
@@ -103,7 +103,7 @@ func (c *ghSettingsCache) save(f ghSettingsFile) {
 		return
 	}
 	dir := filepath.Dir(c.path)
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	if err := os.MkdirAll(dir, 0o750); err != nil { //nolint:gosec,nolintlint // c.path is rgit's own cache file under XDG_CACHE_HOME; gosec's G703 taint pass flags it only on some runs
 		return
 	}
 	_ = util.WriteFileAtomic(c.path, b)
@@ -148,10 +148,10 @@ func (c *ghSettingsCache) lockPath() string { return c.path + ".lock" }
 // A lock that cannot be taken is skipped: a lost entry only costs a later re-read.
 func (c *ghSettingsCache) lockFile() (unlock func()) {
 	unlock = func() {}
-	if c.path == "" || os.MkdirAll(filepath.Dir(c.path), 0o750) != nil {
+	if c.path == "" || os.MkdirAll(filepath.Dir(c.path), 0o750) != nil { //nolint:gosec,nolintlint // c.path is rgit's own cache file under XDG_CACHE_HOME; gosec's G703 taint pass flags it only on some runs
 		return unlock
 	}
-	f, err := os.OpenFile(c.lockPath(), os.O_CREATE|os.O_RDWR, 0o600)
+	f, err := os.OpenFile(c.lockPath(), os.O_CREATE|os.O_RDWR, 0o600) //nolint:gosec,nolintlint // c.path is rgit's own cache file under XDG_CACHE_HOME; gosec's G703 taint pass flags it only on some runs
 	if err != nil {
 		return unlock
 	}
