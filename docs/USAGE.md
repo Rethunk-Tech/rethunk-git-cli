@@ -581,6 +581,19 @@ committing again. A land that goes to a PR exits 14 before the tag. When the tag
 push fails, the local tag stays; the same `rgit release` pushes it (if the tag is on
 the pushed `chore(release)` commit) and installs, with no new commit.
 
+### Release hooks
+
+`.rgit.toml` at the repo root may list commands to run after the tag is pushed:
+
+```toml
+[release]
+hook = ["packaging/aur/release.sh hook"]
+```
+
+An unknown key or a wrong type is refused (129) before any change; no file or no `hook` is the flow above. After the tag push and the install (an install failure does not stop the hooks; it is exit 5 once they pass), each hook runs in order with `sh -c`, from the repo root, stdin `/dev/null`, output on stderr, and `RGIT_RELEASE_VERSION` (no `v`), `RGIT_RELEASE_TAG`, `RGIT_RELEASE_SHA` (the tagged commit), `RGIT_RELEASE_REPO` and `RGIT_RELEASE_REMOTE` set. A hook exiting non-zero stops the rest and exits 1. When HEAD moved past the tagged commit, the hooks committed: those commits are landed (gate, push) once, after the last hook; a dirty tree is land's refusal.
+
+Rerunning `rgit release TAG` resumes at the hooks, skipping bump, commit, land, tag and install, when the tag is on the remote and locally at a `chore(release): TAG` commit that is pushed and in HEAD's history, and also tags and pushes a pushed `chore(release): TAG` commit that has no tag (the PR route). A resume reruns every hook, so hooks must be idempotent, and they commit their own changes. Hooks are committed repo code, trusted like the gate. `--dry-run` prints `would run hook N/M: CMD` and runs nothing.
+
 The annotated tag's message is `vX.Y.Z`, a blank line, then the body of the
 `## [X.Y.Z]` section of `CHANGELOG.md` at the tagged commit; with no changelog or
 section it is just `vX.Y.Z`.

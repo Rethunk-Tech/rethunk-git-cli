@@ -48,6 +48,9 @@ are ones where it writes something the caller did not name:
   ([`docs/USAGE.md`](docs/USAGE.md#behaviour-inherited-from-git)). A
   malicious hook in a repository you have already checked out is outside
   this boundary, as it is for `git` itself.
+- **Release hooks.** `rgit release` runs the commands in the repo's committed
+  `.rgit.toml` `[release] hook` list through `sh -c`, with the trust given to the
+  repo's gate: a repository whose code you will not run is one you do not release.
 - **Language servers and the tree-sitter CLI.** Both are optional external
   programs you install; `rgit` shells out to them and trusts them the way
   any editor does. That trust does not extend to the path `rgit` reaches
