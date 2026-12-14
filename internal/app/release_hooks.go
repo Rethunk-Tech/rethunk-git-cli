@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 
 	toml "github.com/pelletier/go-toml/v2"
@@ -168,9 +167,12 @@ func runReleasePrepare(ctx context.Context, top, remote, tag, ver string, prepar
 		if len(restore) > 0 {
 			_, _ = d.git.run(top, append([]string{"restore", "--source=HEAD", "--staged", "--worktree", "--"}, restore...)...)
 		}
-		for _, f := range newUntracked {
-			_ = os.Remove(filepath.Join(top, f))
-		}
+		_ = util.InRoot(top, func(root *os.Root) error {
+			for _, f := range newUntracked {
+				_ = root.Remove(f)
+			}
+			return nil
+		})
 		return nil, false
 	}
 	return append(newTracked, newUntracked...), true
