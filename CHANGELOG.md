@@ -58,6 +58,7 @@ Notable changes to `rgit`. The format follows
 
 ### Fixed
 
+- `rgit release` skips submodule gitlinks when scanning tracked files for version sites, and bumps a Go `var Version` only when its current value is a version (not an ldflags `"dev"` placeholder).
 - `rgit release` stages only the files its bump wrote, finds its unpushed `chore(release)` commit under later fix commits, and a rerun pushes a tag whose push failed.
 - The LSP broker and its server start with cwd `/` instead of the workspace, and the broker exits once its workspace directory is gone, so neither blocks removing a worktree.
 - `rgit land --branch` removes a temporary worktree it created when the land does not complete (red gate, rebase conflict, or any error after prep) and keeps the branch; a pre-existing worktree is left in place.

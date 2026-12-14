@@ -474,15 +474,17 @@ func resumableTag(repo, tag string, d landDeps) (string, bool) {
 
 var (
 	reGoVersionVar = regexp.MustCompile(`(?m)^(var\s+Version\s*(?:string\s*)?=\s*")[^"]*(")`)
-	reGoModule     = regexp.MustCompile(`(?m)^module\s+(\S+)/v(\d+)[ \t]*$`)
-	reChangelog    = regexp.MustCompile(`(?mi)^##[ \t]+\[unreleased\]`)
-	reSecurityRow  = regexp.MustCompile(`(?m)^\|\s*(\d+)\.(\d+)\.x \(current\)\s*\|\s*Yes\s*\|.*$`)
-	reCsprojVer    = regexp.MustCompile(`(<Version>)[^<]*(</Version>)`)
-	reThunderVer   = regexp.MustCompile(`("version_number"\s*:\s*")[^"]*(")`)
-	rePackageJSON  = regexp.MustCompile(`("version"\s*:\s*")[^"]*(")`)
-	reConfigYML    = regexp.MustCompile(`(?m)^version:.*$`)
-	reTOMLVersion  = regexp.MustCompile(`^(\s*version\s*=\s*")[^"]*(".*)$`)
-	reTOMLName     = regexp.MustCompile(`^\s*name\s*=\s*"([^"]*)"`)
+
+	reGoVersionValue = regexp.MustCompile(`(?m)^var\s+Version\s*(?:string\s*)?=\s*"v?\d+\.\d+(?:\.\d+)?(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?"`)
+	reGoModule       = regexp.MustCompile(`(?m)^module\s+(\S+)/v(\d+)[ \t]*$`)
+	reChangelog      = regexp.MustCompile(`(?mi)^##[ \t]+\[unreleased\]`)
+	reSecurityRow    = regexp.MustCompile(`(?m)^\|\s*(\d+)\.(\d+)\.x \(current\)\s*\|\s*Yes\s*\|.*$`)
+	reCsprojVer      = regexp.MustCompile(`(<Version>)[^<]*(</Version>)`)
+	reThunderVer     = regexp.MustCompile(`("version_number"\s*:\s*")[^"]*(")`)
+	rePackageJSON    = regexp.MustCompile(`("version"\s*:\s*")[^"]*(")`)
+	reConfigYML      = regexp.MustCompile(`(?m)^version:.*$`)
+	reTOMLVersion    = regexp.MustCompile(`^(\s*version\s*=\s*")[^"]*(".*)$`)
+	reTOMLName       = regexp.MustCompile(`^\s*name\s*=\s*"([^"]*)"`)
 )
 
 // rewriteFile applies f to repo/rel when it exists and reports whether the content changed.
@@ -781,7 +783,7 @@ func bumpGoVersionVar(repo, files, ver string) ([]string, []string, error) {
 		if err != nil {
 			return nil, nil, fmt.Errorf("%s: %w", f, err)
 		}
-		if reGoVersionVar.Match(b) {
+		if reGoVersionValue.Match(b) {
 			goVersion = append(goVersion, f)
 		}
 	}

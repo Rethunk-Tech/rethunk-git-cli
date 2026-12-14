@@ -604,7 +604,7 @@ Sites bumped when present:
 - `pyproject.toml` `[project]`/`[tool.poetry]` `version` (then `uv lock` when `uv.lock` exists)
 - `Cargo.toml` `[package]` `version` (then `cargo update -p NAME --offline`; a
   failure only warns, the gate fixes `Cargo.lock`)
-- a tracked Go file's `var Version = "..."` (`vendor/`, `testdata/` and `third_party/` skipped; more than one remaining file is refused)
+- a tracked Go file's `var Version = "..."` whose current value is a version (`1.2.3`, `v1.2`, pre-release allowed; `"dev"` ldflags placeholders are left alone) (`vendor/`, `testdata/` and `third_party/` skipped; more than one remaining file is refused)
 - tracked `*.csproj` / `Directory.Build.props` `<Version>` elements (`vendor/`, `testdata/`, `third_party/`, `bin/`, `obj/` skipped)
 - tracked `manifest.json` `"version_number"` (Thunderstore, any directory, written `X.Y.Z`)
 - `manifest.json` `"version"`, only when the file has `"manifest_version"` (a
