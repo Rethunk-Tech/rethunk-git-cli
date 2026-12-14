@@ -4626,7 +4626,7 @@ func TestReleaseSecurityRow(t *testing.T) {
 			t.Parallel()
 			dir, _ := gittest.RepoWithFile(t.Context(), t, "SECURITY.md", start, "security")
 			d := testLandDeps(t)
-			if _, err := bumpVersionSites(t.Context(), dir, d, tc.major, tc.ver); err != nil {
+			if _, _, err := bumpVersionSites(t.Context(), dir, d, tc.major, tc.ver); err != nil {
 				t.Fatal(err)
 			}
 			got, err := os.ReadFile(filepath.Join(dir, "SECURITY.md")) //nolint:gosec // fixture path
@@ -4669,7 +4669,7 @@ func TestReleaseGoModuleMajor(t *testing.T) {
 			gittest.Write(t, dir, "mod.go", src)
 			gittest.Commit(t.Context(), t, dir, "src")
 			d := testLandDeps(t)
-			if _, err := bumpVersionSites(t.Context(), dir, d, tc.major, tc.ver); err != nil {
+			if _, _, err := bumpVersionSites(t.Context(), dir, d, tc.major, tc.ver); err != nil {
 				t.Fatal(err)
 			}
 			read := func(f string) string {
@@ -4706,7 +4706,7 @@ func TestReleaseCargoRelock(t *testing.T) {
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	d, _, stderr := releaseDeps(t)
-	changed, err := bumpVersionSites(t.Context(), dir, d, "1", "1.3.0")
+	changed, _, err := bumpVersionSites(t.Context(), dir, d, "1", "1.3.0")
 	if err != nil {
 		t.Fatalf("err = %v; relock failure must not abort", err)
 	}

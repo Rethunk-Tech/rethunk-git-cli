@@ -164,7 +164,7 @@ func releaseDryRun(ctx context.Context, top, def, tag, major, ver string, d land
 			fmt.Fprintln(d.stderr, "rgit release: "+err.Error())
 			return exitcode.GitFailure
 		}
-		changed, err := bumpVersionSites(ctx, scratch, d, major, ver)
+		changed, _, err := bumpVersionSites(ctx, scratch, d, major, ver)
 		if err != nil {
 			fmt.Fprintln(d.stderr, "rgit release: "+err.Error())
 			return exitcode.GitFailure
@@ -270,7 +270,7 @@ func commitReleaseBump(ctx context.Context, top, tag, major, ver string, d landD
 	if pendingReleaseCommit(top, tag, d) {
 		return exitcode.Success
 	}
-	changed, err := bumpVersionSites(ctx, top, d, major, ver)
+	changed, paths, err := bumpVersionSites(ctx, top, d, major, ver)
 	if err != nil {
 		fmt.Fprintln(d.stderr, "rgit release: "+err.Error())
 		return exitcode.GitFailure
@@ -287,7 +287,12 @@ func commitReleaseBump(ctx context.Context, top, tag, major, ver string, d landD
 		fmt.Fprintln(d.info(), top+": bumped "+c)
 	}
 	args2 := []string{"commit", "-q", "--allow-empty", "-m", "chore(release): " + tag}
-	_, _ = d.git.run(top, "add", "-u")
+	if len(paths) > 0 {
+		if out, err := d.git.run(top, append([]string{"add", "-u", "--"}, paths...)...); err != nil {
+			fmt.Fprintln(d.stderr, summaryRed(top, out))
+			return exitcode.GitFailure
+		}
+	}
 	if out, err := d.git.run(top, args2...); err != nil {
 		fmt.Fprintln(d.stderr, summaryRed(top, out))
 		return exitcode.GitFailure
@@ -360,40 +365,41 @@ func bumpTOMLVersion(content, ver string, sections ...string) (out, name string)
 	return strings.Join(lines, "\n"), name
 }
 
-// bumpVersionSites rewrites every known version site of repo to ver and returns one label per site changed.
-func bumpVersionSites(ctx context.Context, repo string, d landDeps, major, ver string) ([]string, error) {
+// bumpVersionSites rewrites every known version site of repo to ver and returns one label per site changed
+// and the repo-relative paths it wrote, lockfiles it refreshed included.
+func bumpVersionSites(ctx context.Context, repo string, d landDeps, major, ver string) ([]string, []string, error) {
 	date := d.clock.Now().Format("2006-01-02")
 	files, _ := d.git.run(repo, "ls-files", "-z", "*.go")
-	var changed []string
+	var changed, paths []string
 	for _, st := range []struct {
-		label, file string
-		edit        func(string) string
-		after       func() error
+		label, file, lock string
+		edit              func(string) string
+		after             func() error
 	}{
-		{"package.json version", "package.json", func(s string) string {
+		{"package.json version", "package.json", "", func(s string) string {
 			loc := rePackageJSON.FindStringIndex(s)
 			if loc == nil {
 				return s
 			}
 			return s[:loc[0]] + rePackageJSON.ReplaceAllString(s[loc[0]:loc[1]], "${1}"+ver+"${2}") + s[loc[1]:]
 		}, nil},
-		{"pyproject.toml version", "pyproject.toml", func(s string) string {
+		{"pyproject.toml version", "pyproject.toml", "uv.lock", func(s string) string {
 			out, _ := bumpTOMLVersion(s, ver, "project", "tool.poetry")
 			return out
 		}, func() error { return relock(repo, "uv.lock", exec.CommandContext(ctx, "uv", "lock")) }},
-		{"Cargo.toml version", "Cargo.toml", func(s string) string {
+		{"Cargo.toml version", "Cargo.toml", "Cargo.lock", func(s string) string {
 			out, _ := bumpTOMLVersion(s, ver, "package")
 			return out
 		}, func() error { return cargoRelock(ctx, repo, d) }},
-		{"build/config.yml version", "build/config.yml", func(s string) string {
+		{"build/config.yml version", "build/config.yml", "", func(s string) string {
 			loc := reConfigYML.FindStringIndex(s)
 			if loc == nil {
 				return s
 			}
 			return s[:loc[0]] + "version: " + ver + s[loc[1]:]
 		}, nil},
-		{"SECURITY.md version row", "SECURITY.md", func(s string) string { return securityRow(s, major, ver) }, nil},
-		{"CHANGELOG.md heading", "CHANGELOG.md", func(s string) string {
+		{"SECURITY.md version row", "SECURITY.md", "", func(s string) string { return securityRow(s, major, ver) }, nil},
+		{"CHANGELOG.md heading", "CHANGELOG.md", "", func(s string) string {
 			if strings.Contains(s, "## ["+ver+"]") {
 				return s
 			}
@@ -402,25 +408,30 @@ func bumpVersionSites(ctx context.Context, repo string, d landDeps, major, ver s
 	} {
 		ok, err := rewriteFile(repo, st.file, st.edit)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", st.label, err)
+			return nil, nil, fmt.Errorf("%s: %w", st.label, err)
 		}
 		if !ok {
 			continue
 		}
 		changed = append(changed, st.label)
+		paths = append(paths, st.file)
 		if st.after != nil {
 			if err := st.after(); err != nil {
-				return nil, err
+				return nil, nil, err
+			}
+			if _, err := util.ReadFileInRoot(repo, st.lock); st.lock != "" && err == nil {
+				paths = append(paths, st.lock)
 			}
 		}
 	}
-	goVar, err := bumpGoVersionVar(repo, files, ver)
+	goVar, varPaths, err := bumpGoVersionVar(repo, files, ver)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	changed = append(changed, goVar...)
-	goMajor, err := bumpGoModuleMajor(repo, major, files)
-	return append(changed, goMajor...), err
+	paths = append(paths, varPaths...)
+	goMajor, majorPaths, err := bumpGoModuleMajor(repo, major, files)
+	return append(changed, goMajor...), append(paths, majorPaths...), err
 }
 
 // securityRow inserts the new series' "(current)" row and demotes the old one.
@@ -465,22 +476,22 @@ func cargoRelock(ctx context.Context, repo string, d landDeps) error {
 }
 
 // bumpGoModuleMajor rewrites a module path ending /vN to /vM when the release major M is higher, in go.mod and every tracked .go file.
-func bumpGoModuleMajor(repo, major, goFiles string) ([]string, error) {
+func bumpGoModuleMajor(repo, major, goFiles string) ([]string, []string, error) {
 	b, err := util.ReadFileInRoot(repo, "go.mod")
 	if os.IsNotExist(err) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	m := reGoModule.FindStringSubmatch(string(b))
 	if m == nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 	cur, _ := strconv.Atoi(m[2])
 	want, _ := strconv.Atoi(major)
 	if cur >= want {
-		return nil, nil
+		return nil, nil, nil
 	}
 	oldPath, newPath := m[1]+"/v"+m[2], m[1]+"/v"+major
 	re := regexp.MustCompile(regexp.QuoteMeta(oldPath) + `\b`)
@@ -488,23 +499,24 @@ func bumpGoModuleMajor(repo, major, goFiles string) ([]string, error) {
 	var changed []string
 	files := []string{"go.mod"}
 	files = append(files, gitx.SplitNUL([]byte(goFiles))...)
-	n := 0
+	var wrote []string
 	for _, f := range files {
 		ok, err := rewriteFile(repo, f, swap)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if ok {
-			n++
+			wrote = append(wrote, f)
 		}
 	}
+	n := len(wrote)
 	if n > 0 {
 		changed = append(changed, fmt.Sprintf("module path %s -> %s (%d files)", oldPath, newPath, n))
 	}
-	return changed, nil
+	return changed, wrote, nil
 }
 
-func bumpGoVersionVar(repo, files, ver string) ([]string, error) {
+func bumpGoVersionVar(repo, files, ver string) ([]string, []string, error) {
 	var goVersion []string
 	for _, f := range gitx.SplitNUL([]byte(files)) {
 		if skipReleaseGoPath(f) {
@@ -515,27 +527,27 @@ func bumpGoVersionVar(repo, files, ver string) ([]string, error) {
 			continue
 		}
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", f, err)
+			return nil, nil, fmt.Errorf("%s: %w", f, err)
 		}
 		if reGoVersionVar.Match(b) {
 			goVersion = append(goVersion, f)
 		}
 	}
 	if len(goVersion) > 1 {
-		return nil, fmt.Errorf("multiple Go var Version files: %s", strings.Join(goVersion, ", "))
+		return nil, nil, fmt.Errorf("multiple Go var Version files: %s", strings.Join(goVersion, ", "))
 	}
 	if len(goVersion) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	f := goVersion[0]
 	ok, err := rewriteFile(repo, f, func(s string) string { return reGoVersionVar.ReplaceAllString(s, "${1}"+ver+"${2}") })
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", f, err)
+		return nil, nil, fmt.Errorf("%s: %w", f, err)
 	}
 	if !ok {
-		return nil, nil
+		return nil, nil, nil
 	}
-	return []string{f + " var Version"}, nil
+	return []string{f + " var Version"}, []string{f}, nil
 }
 
 // skipReleaseGoPath is true for vendored, fixture and third-party trees that
