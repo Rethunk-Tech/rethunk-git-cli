@@ -139,7 +139,7 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 		return exitcode.LandSkipped
 	}
 
-	if out, err := d.git.run(top, "tag", "-a", tag, "-m", tag, res.SHA); err != nil {
+	if out, err := createReleaseTag(top, tag, res.SHA, d); err != nil {
 		fmt.Fprintln(d.stderr, summaryRed(top, out))
 		return exitcode.GitFailure
 	}
@@ -237,8 +237,73 @@ func copyTrackedForDryRun(repo, dst string, d landDeps) error {
 	return nil
 }
 
+// createReleaseTag tags sha with an annotation holding the version's CHANGELOG.md
+// section as committed there. The message goes through a file with whitespace-only
+// cleanup, since git's default cleanup strips the "### Added" lines.
+func createReleaseTag(repo, tag, sha string, d landDeps) (string, error) {
+	msg := tag
+	if cl, err := d.git.run(repo, "show", sha+":CHANGELOG.md"); err == nil {
+		if body := changelogSection(cl, strings.TrimPrefix(tag, "v")); body != "" {
+			msg += "\n\n" + body
+		}
+	}
+	f, err := os.CreateTemp("", "rgit-tag-*")
+	if err != nil {
+		return err.Error(), err
+	}
+	defer func() { _ = os.Remove(f.Name()) }()
+	_, werr := f.WriteString(msg + "\n")
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		return werr.Error(), werr
+	}
+	return d.git.run(repo, "tag", "-a", tag, "-F", f.Name(), "--cleanup=whitespace", sha)
+}
+
+// changelogSection is the body under the "## [ver]" heading, up to the next "## " heading, blank edges trimmed.
+func changelogSection(cl, ver string) string {
+	var body []string
+	in := false
+	for _, l := range strings.Split(cl, "\n") {
+		switch {
+		case in && strings.HasPrefix(l, "## "):
+			in = false
+		case strings.HasPrefix(l, "## ["+ver+"]"):
+			in = true
+		case in:
+			body = append(body, l)
+		}
+	}
+	return strings.TrimSpace(strings.Join(body, "\n"))
+}
+
+// unreleasedEmpty is true when cl has no Unreleased heading, or no content line (neither blank nor a heading) under it.
+func unreleasedEmpty(cl string) bool {
+	in := false
+	for _, l := range strings.Split(cl, "\n") {
+		if !in {
+			in = reChangelog.MatchString(l)
+			continue
+		}
+		if strings.HasPrefix(l, "## ") {
+			break
+		}
+		if t := strings.TrimSpace(l); t != "" && !strings.HasPrefix(t, "#") {
+			return false
+		}
+	}
+	return true
+}
+
 // releaseRefusal names why tag cannot be cut from repo, or "".
 func releaseRefusal(repo, def, tag string, d landDeps) string {
+	if b, err := util.ReadFileInRoot(repo, "CHANGELOG.md"); err == nil {
+		if cl := string(b); !strings.Contains(cl, "## ["+strings.TrimPrefix(tag, "v")+"]") && unreleasedEmpty(cl) {
+			return "CHANGELOG.md has no ## [Unreleased] entries to release"
+		}
+	}
 	if _, err := d.git.run(repo, "rev-parse", "-q", "--verify", "refs/tags/"+tag); err == nil {
 		if _, ok := resumableTag(repo, tag, d); !ok {
 			return "tag " + tag + " exists locally"
@@ -356,7 +421,7 @@ func resumableTag(repo, tag string, d landDeps) (string, bool) {
 var (
 	reGoVersionVar = regexp.MustCompile(`(?m)^(var\s+Version\s*(?:string\s*)?=\s*")[^"]*(")`)
 	reGoModule     = regexp.MustCompile(`(?m)^module\s+(\S+)/v(\d+)[ \t]*$`)
-	reChangelog    = regexp.MustCompile(`(?m)^## \[Unreleased\][ \t]*$`)
+	reChangelog    = regexp.MustCompile(`(?mi)^##[ \t]+\[unreleased\]`)
 	reSecurityRow  = regexp.MustCompile(`(?m)^\|\s*(\d+)\.(\d+)\.x \(current\)\s*\|\s*Yes\s*\|.*$`)
 	rePackageJSON  = regexp.MustCompile(`("version"\s*:\s*")[^"]*(")`)
 	reConfigYML    = regexp.MustCompile(`(?m)^version:.*$`)

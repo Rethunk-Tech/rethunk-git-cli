@@ -4399,7 +4399,7 @@ func TestReleaseRefusesMultipleGoVersion(t *testing.T) {
 	dir, _ := repoWithOrigin(t)
 	gittest.Write(t, dir, "a.go", "package a\nvar Version = \"1.0.0\"\n")
 	gittest.Write(t, dir, "b.go", "package b\nvar Version = \"1.0.0\"\n")
-	gittest.Write(t, dir, "CHANGELOG.md", "# Changelog\n\n## [Unreleased]\n")
+	gittest.Write(t, dir, "CHANGELOG.md", "# Changelog\n\n## [Unreleased]\n\n- thing\n")
 	gittest.Commit(t.Context(), t, dir, "two Version vars")
 	gitOut(t, dir, "push", "origin", "HEAD")
 	d, stdout, stderr := releaseDeps(t)
