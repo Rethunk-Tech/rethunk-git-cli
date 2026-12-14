@@ -151,11 +151,7 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 		return releaseDryWithHooks(ctx, top, def, tag, m[1], ver, resumeSHA, resume, noPush, hooks, prepare, paths, d)
 	}
 	if resume {
-		if noPush {
-			fmt.Fprintf(d.info(), "%s: %s is already tagged and pushed; nothing to hold\n", top, tag)
-			return exitcode.Success
-		}
-		return pushTagAndInstall(ctx, top, landTarget, def, tag, ver, resumeSHA, hooks, d)
+		return resumeTagPush(ctx, top, landTarget, def, tag, ver, resumeSHA, noPush, hooks, d)
 	}
 
 	if code := commitReleaseBump(ctx, top, tag, m[1], ver, prepare, paths, upstreamRemote(top, def, d), d); code != exitcode.Success {
@@ -163,7 +159,7 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 	}
 
 	if noPush {
-		return releaseLocal(ctx, top, landTarget, tag, rerun, ver, hooks, paths, d)
+		return releaseLocal(ctx, top, landTarget, tag, rerun, hooks, paths, d)
 	}
 
 	res := landOne(landTarget, d)
@@ -185,13 +181,21 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 	return pushTagAndInstall(ctx, top, landTarget, def, tag, ver, res.SHA, hooks, d)
 }
 
+func resumeTagPush(ctx context.Context, top, landTarget, def, tag, ver, sha string, noPush bool, hooks []string, d landDeps) exitcode.Code {
+	if noPush {
+		fmt.Fprintf(d.info(), "%s: %s is already committed and tagged; the tag push is held\n", top, tag)
+		return exitcode.Success
+	}
+	return pushTagAndInstall(ctx, top, landTarget, def, tag, ver, sha, hooks, d)
+}
+
 func tagExists(repo, tag string, d landDeps) bool {
 	_, err := d.git.run(repo, "rev-parse", "-q", "--verify", "refs/tags/"+tag)
 	return err == nil
 }
 
 // releaseLocal is --no-push after the release commit: gate it, tag it locally, install, and say what is held.
-func releaseLocal(ctx context.Context, top, landTarget, tag, rerun, ver string, hooks, paths []string, d landDeps) exitcode.Code {
+func releaseLocal(ctx context.Context, top, landTarget, tag, rerun string, hooks, paths []string, d landDeps) exitcode.Code {
 	gated, line, _, ok := gateHeadSHA(top, d)
 	if !ok {
 		fmt.Fprintln(d.stderr, line)
