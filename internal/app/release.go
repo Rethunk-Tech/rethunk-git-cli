@@ -49,7 +49,7 @@ Flags:
 Full reference: docs/USAGE.md
 `
 
-var releaseTagRe = regexp.MustCompile(`^v(\d+)\.(\d+)\.(\d+)$`)
+var releaseTagRe = regexp.MustCompile(`^v(\d+)\.(\d+)(?:\.(\d+))?$`)
 
 func runRelease(ctx context.Context, dir string, args []string, stdout, stderr io.Writer) exitcode.Code {
 	return runReleaseWith(ctx, dir, args, defaultLandDeps(ctx, stdout, stderr))
@@ -90,7 +90,7 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 	}
 	m := releaseTagRe.FindStringSubmatch(tag)
 	if m == nil {
-		return usage("version must look like vX.Y.Z")
+		return usage("version must look like vX.Y.Z or vN.M")
 	}
 	if repo == "" {
 		repo = "."

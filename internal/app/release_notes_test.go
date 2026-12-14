@@ -1,6 +1,8 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -51,5 +53,24 @@ func TestReleaseRefusesEmptyOrMissingUnreleased(t *testing.T) {
 				t.Errorf("refusal changed the repo")
 			}
 		})
+	}
+}
+
+func TestReleaseAcceptsMajorMinorVersion(t *testing.T) {
+	t.Parallel()
+	dir, bare := releaseRepo(t)
+	gittest.Write(t, dir, "CHANGELOG.md", "# Changelog\n\n## [Unreleased]\n\n- a thing\n")
+	gittest.Commit(t.Context(), t, dir, "changelog")
+	gitOut(t, dir, "push", "origin", "HEAD")
+
+	d, stdout, stderr := releaseDeps(t)
+	if code := runReleaseWith(t.Context(), dir, []string{"v1.38"}, d); code != exitcode.Success {
+		t.Fatalf("code = %v stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if body := gitOut(t, bare, "tag", "-l", "--format=%(contents:body)", "v1.38"); !strings.Contains(body, "- a thing") {
+		t.Errorf("tag body = %q", body)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "package.json")); !strings.Contains(string(got), `"version": "1.38"`) {
+		t.Errorf("package.json = %q", got)
 	}
 }
