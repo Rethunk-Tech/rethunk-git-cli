@@ -270,7 +270,7 @@ func createReleaseTag(repo, tag, sha string, d landDeps) (string, error) {
 func changelogSection(cl, ver string) string {
 	var body []string
 	in := false
-	for _, l := range strings.Split(cl, "\n") {
+	for l := range strings.SplitSeq(cl, "\n") {
 		switch {
 		case in && strings.HasPrefix(l, "## "):
 			in = false
@@ -286,7 +286,7 @@ func changelogSection(cl, ver string) string {
 // unreleasedEmpty is true when cl has no Unreleased heading, or no content line (neither blank nor a heading) under it.
 func unreleasedEmpty(cl string) bool {
 	in := false
-	for _, l := range strings.Split(cl, "\n") {
+	for l := range strings.SplitSeq(cl, "\n") {
 		if !in {
 			in = reChangelog.MatchString(l)
 			continue

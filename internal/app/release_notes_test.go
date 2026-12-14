@@ -1,13 +1,12 @@
 package app
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/exitcode"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gittest"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/util"
 )
 
 func TestReleaseTagCarriesChangelogSection(t *testing.T) {
@@ -70,7 +69,7 @@ func TestReleaseAcceptsMajorMinorVersion(t *testing.T) {
 	if body := gitOut(t, bare, "tag", "-l", "--format=%(contents:body)", "v1.38"); !strings.Contains(body, "- a thing") {
 		t.Errorf("tag body = %q", body)
 	}
-	if got, _ := os.ReadFile(filepath.Join(dir, "package.json")); !strings.Contains(string(got), `"version": "1.38"`) {
+	if got, _ := util.ReadFileInRoot(dir, "package.json"); !strings.Contains(string(got), `"version": "1.38"`) {
 		t.Errorf("package.json = %q", got)
 	}
 }
