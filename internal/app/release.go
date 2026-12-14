@@ -113,6 +113,11 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 		fmt.Fprintln(d.stderr, "rgit release: cannot determine default branch")
 		return exitcode.LandSkipped
 	}
+	hooks, err := loadReleaseHooks(top)
+	if err != nil {
+		fmt.Fprintln(d.stderr, "rgit release: "+err.Error())
+		return exitcode.InvalidUsage
+	}
 	if why := releaseRefusal(top, def, tag, d); why != "" {
 		fmt.Fprintln(d.stderr, "rgit release: refused: "+why)
 		return exitcode.LandSkipped
@@ -121,12 +126,19 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 	if dry {
 		if resume {
 			fmt.Fprintf(d.stdout, "%s: %s is tagged at %s but not pushed; would push the tag\n", top, tag, resumeSHA)
+			if len(hooks) > 0 {
+				printReleaseHooksDry(top, hooks, d)
+			}
 			return exitcode.Success
 		}
-		return releaseDryRun(ctx, top, def, tag, m[1], ver, d)
+		code := releaseDryRun(ctx, top, def, tag, m[1], ver, d)
+		if code == exitcode.Success && len(hooks) > 0 {
+			printReleaseHooksDry(top, hooks, d)
+		}
+		return code
 	}
 	if resume {
-		return pushTagAndInstall(ctx, top, landTarget, def, tag, resumeSHA, d)
+		return pushTagAndInstall(ctx, top, landTarget, def, tag, ver, resumeSHA, hooks, d)
 	}
 
 	if code := commitReleaseBump(ctx, top, tag, m[1], ver, d); code != exitcode.Success {
@@ -147,18 +159,25 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 		fmt.Fprintln(d.stderr, summaryRed(top, out))
 		return exitcode.GitFailure
 	}
-	return pushTagAndInstall(ctx, top, landTarget, def, tag, res.SHA, d)
+	return pushTagAndInstall(ctx, top, landTarget, def, tag, ver, res.SHA, hooks, d)
 }
 
-// pushTagAndInstall pushes the local tag and installs; a failed push leaves the tag for a rerun to push.
-func pushTagAndInstall(ctx context.Context, top, landTarget, def, tag, sha string, d landDeps) exitcode.Code {
+// pushTagAndInstall pushes the local tag, installs, then runs the hooks; a failed push leaves the tag for a rerun to push.
+// A failed install does not stop the hooks; it still decides the exit code when nothing worse happened.
+func pushTagAndInstall(ctx context.Context, top, landTarget, def, tag, ver, sha string, hooks []string, d landDeps) exitcode.Code {
 	remote := upstreamRemote(top, def, d)
 	if out, err := d.git.run(top, "push", remote, "refs/tags/"+tag); err != nil {
 		fmt.Fprintln(d.stderr, summaryRed(top, out))
 		return exitcode.LandRed
 	}
 	fmt.Fprintf(d.info(), "%s: tagged %s at %s\n", top, tag, sha)
-	if installOne(ctx, landTarget, d) {
+	installFailed := installOne(ctx, landTarget, d)
+	if len(hooks) > 0 {
+		if code := runReleaseHooks(ctx, top, landTarget, remote, tag, ver, sha, hooks, d); code != exitcode.Success {
+			return code
+		}
+	}
+	if installFailed {
 		return exitcode.LandInstallFailed
 	}
 	return exitcode.Success

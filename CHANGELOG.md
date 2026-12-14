@@ -8,6 +8,7 @@ Notable changes to `rgit`. The format follows
 
 ### Added
 
+- `rgit release` runs the `[release] hook` commands of the repo's `.rgit.toml` after the tag push (env `RGIT_RELEASE_*`), then lands any commits they make; a failed hook exits 1 and a rerun resumes at the hooks.
 - `rgit release` tags with the version's `CHANGELOG.md` section as the message, refuses (14) an empty or missing `## [Unreleased]` when the version has no section yet, accepts `vN.M`, and bumps a WebExtension `manifest.json`.
 - `rgit symbols --source REV FILE...` lists the symbols of `REV:FILE`; `symbols --json` records carry `kind`, as `find --json` does.
 - `rgit log` takes several anchors (a `FILE:SYMBOL` header line, an `anchor` field on porcelain and JSON records), `--sym`, and forwards `-S`, `-G`, `--skip`, `--committer`, `--no-merges`, `--merges`, `--reverse`, `-i`, `--all`; `--after`/`--before` alias `--since`/`--until` and `--oneline` is accepted. Bare `rgit log` is plain history.
