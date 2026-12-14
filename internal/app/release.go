@@ -38,7 +38,7 @@ Version sites bumped when present (each printed; "no version site found" if none
   pyproject.toml [project]/[tool.poetry] version (then uv lock
   when uv.lock exists); Cargo.toml [package] version (then cargo update -p NAME, offline,
   when Cargo.lock exists); a tracked Go file's var Version = "..."; build/config.yml
-  version:; the "| X.Y.x (current) | Yes |" row of SECURITY.md (a new row is inserted
+  info.version (any depth); the "| X.Y.x (current) | Yes |" row of SECURITY.md (a new row is inserted
   and the old one loses "(current)"); CHANGELOG.md "## [Unreleased]" (a dated
   "## [X.Y.Z]" heading goes under a fresh one). A Go module whose path ends in /vN
   and whose new major is higher is rewritten to /vM in go.mod and every tracked .go
@@ -482,7 +482,8 @@ var (
 	reCsprojVer      = regexp.MustCompile(`(<Version>)[^<]*(</Version>)`)
 	reThunderVer     = regexp.MustCompile(`("version_number"\s*:\s*")[^"]*(")`)
 	rePackageJSON    = regexp.MustCompile(`("version"\s*:\s*")[^"]*(")`)
-	reConfigYML      = regexp.MustCompile(`(?m)^version:.*$`)
+	reInfoKey        = regexp.MustCompile(`^info:\s*(#.*)?$`)
+	reYAMLVersion    = regexp.MustCompile(`^(\s+version:\s*)("[^"]*"|'[^']*'|[^\s#]*)(.*)$`)
 	reTOMLVersion    = regexp.MustCompile(`^(\s*version\s*=\s*")[^"]*(".*)$`)
 	reTOMLName       = regexp.MustCompile(`^\s*name\s*=\s*"([^"]*)"`)
 )
@@ -574,13 +575,6 @@ func bumpVersionSites(ctx context.Context, repo string, d landDeps, major, ver s
 			out, _ := bumpTOMLVersion(s, ver, "package")
 			return out
 		}, func() error { return cargoRelock(ctx, repo, d) }},
-		{"build/config.yml version", "build/config.yml", "", func(s string) string {
-			loc := reConfigYML.FindStringIndex(s)
-			if loc == nil {
-				return s
-			}
-			return s[:loc[0]] + "version: " + ver + s[loc[1]:]
-		}, nil},
 		{"SECURITY.md version row", "SECURITY.md", "", func(s string) string { return securityRow(s, major, ver) }, nil},
 		{"CHANGELOG.md heading", "CHANGELOG.md", "", func(s string) string {
 			if strings.Contains(s, "## ["+ver+"]") {
@@ -613,6 +607,12 @@ func bumpVersionSites(ctx context.Context, repo string, d landDeps, major, ver s
 	}
 	changed = append(changed, dotnet...)
 	paths = append(paths, dotnetPaths...)
+	wails, wailsPaths, err := bumpWailsConfigs(repo, ver, d)
+	if err != nil {
+		return nil, nil, err
+	}
+	changed = append(changed, wails...)
+	paths = append(paths, wailsPaths...)
 	goVar, varPaths, err := bumpGoVersionVar(repo, files, ver)
 	if err != nil {
 		return nil, nil, err
@@ -664,6 +664,60 @@ func bumpTrackedVersionFiles(repo, ver string, d landDeps) ([]string, []string, 
 		}
 	}
 	return changed, paths, nil
+}
+
+// bumpWailsConfigs bumps info.version in every tracked build/config.yml; the top-level version: is
+// the Wails schema version and stays.
+func bumpWailsConfigs(repo, ver string, d landDeps) ([]string, []string, error) {
+	out, err := lsFilesNoGitlinks(d, repo, "--", "*build/config.yml")
+	if err != nil {
+		return nil, nil, fmt.Errorf("git ls-files: %w", err)
+	}
+	var changed, paths []string
+	for f := range strings.SplitSeq(out, "\x00") {
+		if f == "" || skipVersionPath(f) || (f != "build/config.yml" && !strings.HasSuffix(f, "/build/config.yml")) {
+			continue
+		}
+		ok, err := rewriteFile(repo, f, func(s string) string { return bumpInfoVersion(s, ver) })
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", f, err)
+		}
+		if ok {
+			changed, paths = append(changed, f+" info.version"), append(paths, f)
+		}
+	}
+	return changed, paths, nil
+}
+
+// bumpInfoVersion sets the version: key directly under the top-level info: mapping, keeping its
+// quotes and trailing comment.
+func bumpInfoVersion(s, ver string) string {
+	lines := strings.Split(s, "\n")
+	in, indent := false, -1
+	for i, line := range lines {
+		t := strings.TrimSpace(line)
+		switch {
+		case reInfoKey.MatchString(line):
+			in, indent = true, -1
+		case !in || t == "" || strings.HasPrefix(t, "#"):
+		case line[0] != ' ' && line[0] != '\t':
+			in = false
+		default:
+			d := len(line) - len(strings.TrimLeft(line, " \t"))
+			if indent < 0 {
+				indent = d
+			}
+			if m := reYAMLVersion.FindStringSubmatch(line); m != nil && d == indent {
+				q := ""
+				if m[2] != "" && (m[2][0] == '"' || m[2][0] == '\'') {
+					q = m[2][:1]
+				}
+				lines[i] = m[1] + q + ver + q + m[3]
+				return strings.Join(lines, "\n")
+			}
+		}
+	}
+	return s
 }
 
 // skipVersionPath is true under vendor/, testdata/, third_party/, bin/ and obj/.

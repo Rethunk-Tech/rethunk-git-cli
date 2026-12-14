@@ -4295,7 +4295,9 @@ func TestReleaseBumpsPackageJSONAndPyproject(t *testing.T) {
 	dir, bare := repoWithOrigin(t)
 	gittest.Write(t, dir, "package.json", "{\n  \"name\": \"x\",\n  \"version\": \"1.2.3\"\n}\n")
 	gittest.Write(t, dir, "pyproject.toml", "[project]\nname = \"x\"\nversion = \"1.2.3\"\n[tool.other]\nversion = \"9\"\n")
-	gittest.Write(t, dir, "build/config.yml", "version: 1.2.3\n")
+	gittest.Write(t, dir, "build/config.yml", "version: \"3\"\ninfo:\n  # c\n  version: \"1.2.3\" # app\n  name: x\nother:\n  version: 9\n")
+	gittest.Write(t, dir, "apps/x/build/config.yml", "info:\n  version: 1.2.3\n")
+	gittest.Write(t, dir, "build/noinfo/build/config.yml", "version: 1.2.3\n")
 	gittest.Write(t, dir, "cmd/x.go", "package main\nvar Version = \"1.2.3\"\n")
 	gittest.Write(t, dir, "vendor/dep/v.go", "package dep\nvar Version = \"9.9.9\"\n")
 	gittest.Write(t, dir, "testdata/pkg/v.go", "package pkg\nvar Version = \"8.8.8\"\n")
@@ -4325,8 +4327,14 @@ func TestReleaseBumpsPackageJSONAndPyproject(t *testing.T) {
 	if got := read("CHANGELOG.md"); !strings.Contains(got, "## [Unreleased]\n\n## [1.3.0] - 2026-11-18\n") {
 		t.Errorf("CHANGELOG.md = %q", got)
 	}
-	if got := read("build/config.yml"); got != "version: 1.3.0\n" {
+	if got := read("build/config.yml"); got != "version: \"3\"\ninfo:\n  # c\n  version: \"1.3.0\" # app\n  name: x\nother:\n  version: 9\n" {
 		t.Errorf("build/config.yml = %q", got)
+	}
+	if got := read("apps/x/build/config.yml"); got != "info:\n  version: 1.3.0\n" {
+		t.Errorf("apps/x/build/config.yml = %q", got)
+	}
+	if got := read("build/noinfo/build/config.yml"); got != "version: 1.2.3\n" {
+		t.Errorf("noinfo = %q", got)
 	}
 	if got := read("cmd/x.go"); !strings.Contains(got, `var Version = "1.3.0"`) {
 		t.Errorf("cmd/x.go = %q", got)
@@ -4350,7 +4358,7 @@ func TestReleaseBumpsPackageJSONAndPyproject(t *testing.T) {
 	if got := strings.TrimSpace(gitOut(t, bare, "cat-file", "-t", "v1.3.0")); got != "tag" {
 		t.Errorf("tag type = %q; want annotated", got)
 	}
-	for _, want := range []string{"bumped package.json version", "bumped pyproject.toml version", "bumped build/config.yml version", "bumped cmd/x.go var Version", ": tagged v1.3.0 at ", ": installed rel-bin"} {
+	for _, want := range []string{"bumped package.json version", "bumped pyproject.toml version", "bumped build/config.yml info.version", "bumped apps/x/build/config.yml info.version", "bumped cmd/x.go var Version", ": tagged v1.3.0 at ", ": installed rel-bin"} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("stdout missing %q: %q", want, stdout)
 		}

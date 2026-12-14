@@ -609,7 +609,7 @@ Sites bumped when present:
 - tracked `manifest.json` `"version_number"` (Thunderstore, any directory, written `X.Y.Z`)
 - `manifest.json` `"version"`, only when the file has `"manifest_version"` (a
   WebExtension)
-- `build/config.yml` `version:`
+- tracked `build/config.yml` `info.version` (Wails; any directory, the top-level schema `version:` is left alone; a file without `info.version` is not a site)
 - the `| X.Y.x (current) | Yes |` row of `SECURITY.md` (new row inserted, the old one
   loses `(current)`)
 - `CHANGELOG.md` `## [Unreleased]` (a dated `## [X.Y.Z]` heading

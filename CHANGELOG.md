@@ -6,6 +6,10 @@ Notable changes to `rgit`. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `rgit release` bumps `info.version` of every tracked `build/config.yml` (Wails v3) instead of the top-level schema `version:`.
+
 ### Added
 
 - `rgit release` bumps tracked `.csproj` / `Directory.Build.props` `<Version>` and Thunderstore `manifest.json` `version_number`.
