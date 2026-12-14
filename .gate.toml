@@ -2,6 +2,14 @@
 # They `needs = ["build"]`, so no second compile starts beside build and a
 # subset run pulls build in. Gitleaks, actionlint, and shellcheck need no Go cache and overlap
 # the build.
+
+# No gate reads these (AGENTS.md is read by the xcheck-lsp target, so it is not
+# listed): a docs-only commit, or the release commit, reuses the last pass.
+inert = [
+  "CHANGELOG.md", "README.md", "HUMANS.md", "CONTRIBUTING.md", "SECURITY.md",
+  "docs/**", "LICENSE", "CODEOWNERS",
+]
+
 [gates.gitleaks]
 run = "[ -n \"$CI\" ] || gitleaks detect --no-banner --redact"
 
