@@ -594,6 +594,13 @@ An unknown key or a wrong type is refused (129) before any change; no file or no
 
 Rerunning `rgit release TAG` resumes at the hooks, skipping bump, commit, land, tag and install, when the tag is on the remote and locally at a `chore(release): TAG` commit that is pushed and in HEAD's history, and also tags and pushes a pushed `chore(release): TAG` commit that has no tag (the PR route). A resume reruns every hook, so hooks must be idempotent, and they commit their own changes. Hooks are committed repo code, trusted like the gate. `--dry-run` prints `would run hook N/M: CMD` and runs nothing.
 
+`prepare` also covers a version `rgit release` has no site for, such as a Claude Code plugin's `.claude-plugin/plugin.json`. A one-line `jq` rewrite is enough, and the file it changes joins the release commit:
+
+```toml
+[release]
+prepare = ["jq --arg v \"$RGIT_RELEASE_VERSION\" '.version = $v' plugins/NAME/.claude-plugin/plugin.json > plugin.json.tmp && mv plugin.json.tmp plugins/NAME/.claude-plugin/plugin.json"]
+```
+
 #### Component tags
 
 A repo that releases parts of itself under prefixed tags (`cli-v1.2.3` beside a plain `v1.2.3`) names each part in `.rgit.toml`:
