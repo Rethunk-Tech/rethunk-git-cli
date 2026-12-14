@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	toml "github.com/pelletier/go-toml/v2"
@@ -17,28 +18,29 @@ import (
 
 type releaseConfig struct {
 	Release struct {
-		Hook []string `toml:"hook"`
+		Hook    []string `toml:"hook"`
+		Prepare []string `toml:"prepare"`
 	} `toml:"release"`
 }
 
-// loadReleaseHooks reads [release] hook from the repo's .rgit.toml; no file means no hooks.
+// loadReleaseHooks reads [release] hook and prepare from the repo's .rgit.toml; no file means neither.
 // Unknown keys and wrong types are errors.
-func loadReleaseHooks(top string) ([]string, error) {
+func loadReleaseHooks(top string) (hooks, prepare []string, err error) {
 	b, err := util.ReadFileInRoot(top, ".rgit.toml")
 	if os.IsNotExist(err) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var cfg releaseConfig
 	if err := toml.NewDecoder(bytes.NewReader(b)).DisallowUnknownFields().Decode(&cfg); err != nil {
 		if sm, ok := errors.AsType[*toml.StrictMissingError](err); ok {
-			return nil, fmt.Errorf(".rgit.toml: unknown key\n%s", sm.String())
+			return nil, nil, fmt.Errorf(".rgit.toml: unknown key\n%s", sm.String())
 		}
-		return nil, fmt.Errorf(".rgit.toml: %w", err)
+		return nil, nil, fmt.Errorf(".rgit.toml: %w", err)
 	}
-	return cfg.Release.Hook, nil
+	return cfg.Release.Hook, cfg.Release.Prepare, nil
 }
 
 // releaseHooksResume finds where a rerun with hooks picks up: tagOut when the tag is on the
@@ -122,4 +124,69 @@ func runReleaseHooks(ctx context.Context, top, landTarget, remote, tag, ver, sha
 		return exitcode.LandSkipped
 	}
 	return exitcode.Success
+}
+
+// printReleasePrepareDry says what the prepare commands would do; nothing runs.
+func printReleasePrepareDry(top string, prepare []string, d landDeps) {
+	for i, p := range prepare {
+		fmt.Fprintf(d.stdout, "%s: would run prepare %d/%d: %s\n", top, i+1, len(prepare), p)
+	}
+}
+
+// runReleasePrepare runs each prepare command after the bump and returns the files it changed:
+// tracked modifications and new unignored untracked files that were not already dirty. On failure
+// it restores those and the bumped paths so the tree is as before the release.
+func runReleasePrepare(ctx context.Context, top, remote, tag, ver string, prepare, bumped []string, d landDeps) (paths []string, ok bool) {
+	state := func() (tracked, untracked []string) {
+		out, _ := d.git.run(top, "diff", "--name-only", "HEAD")
+		tracked = strings.Fields(out)
+		out, _ = d.git.run(top, "ls-files", "--others", "--exclude-standard")
+		return tracked, strings.Fields(out)
+	}
+	t0, u0 := state()
+	env := append(os.Environ(),
+		"RGIT_RELEASE_VERSION="+ver,
+		"RGIT_RELEASE_TAG="+tag,
+		"RGIT_RELEASE_REPO="+top,
+		"RGIT_RELEASE_REMOTE="+remote,
+	)
+	failed := 0
+	for i, p := range prepare {
+		fmt.Fprintf(d.stderr, "%s: prepare %d/%d: %s\n", top, i+1, len(prepare), p)
+		cmd := exec.CommandContext(ctx, "sh", "-c", p) //nolint:gosec // prepare commands are committed repo code, trusted like the gate
+		cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = top, env, d.stderr, d.stderr
+		if err := cmd.Run(); err != nil {
+			failed = i + 1
+			break
+		}
+	}
+	t1, u1 := state()
+	newTracked, newUntracked := diffNames(t1, t0), diffNames(u1, u0)
+	if failed > 0 {
+		fmt.Fprintf(d.stderr, "%s: prepare %d failed; release stopped, tree restored\n", top, failed)
+		restore := append(append([]string{}, bumped...), newTracked...)
+		if len(restore) > 0 {
+			_, _ = d.git.run(top, append([]string{"restore", "--source=HEAD", "--staged", "--worktree", "--"}, restore...)...)
+		}
+		for _, f := range newUntracked {
+			_ = os.Remove(filepath.Join(top, f))
+		}
+		return nil, false
+	}
+	return append(newTracked, newUntracked...), true
+}
+
+// diffNames returns the names in a that are not in b.
+func diffNames(a, b []string) []string {
+	seen := make(map[string]bool, len(b))
+	for _, n := range b {
+		seen[n] = true
+	}
+	var out []string
+	for _, n := range a {
+		if !seen[n] {
+			out = append(out, n)
+		}
+	}
+	return out
 }

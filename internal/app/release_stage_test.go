@@ -19,7 +19,7 @@ func TestReleaseCommitStagesOnlyBumpedPaths(t *testing.T) {
 	gittest.Write(t, dir, "base.txt", "sibling edit\n")
 
 	d, _, stderr := releaseDeps(t)
-	if code := commitReleaseBump(t.Context(), dir, "v0.2.0", "0", "0.2.0", d); code != exitcode.Success {
+	if code := commitReleaseBump(t.Context(), dir, "v0.2.0", "0", "0.2.0", nil, "origin", d); code != exitcode.Success {
 		t.Fatalf("code = %v stderr=%q", code, stderr)
 	}
 	files := strings.Fields(gitOut(t, dir, "show", "--name-only", "--format=", "HEAD"))
@@ -75,5 +75,51 @@ func TestReleaseBumpsDotnetAndThunderstoreSites(t *testing.T) {
 		if err != nil || string(b) != c[1] {
 			t.Errorf("%s = %q, %v; want %q", f, b, err, c[1])
 		}
+	}
+}
+
+func TestReleasePrepareJoinsCommitAndFailureRestores(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	gittest.Write(t, dir, "package.json", "{\n  \"version\": \"0.1.0\"\n}\n")
+	gittest.Write(t, dir, "info.txt", "0.1.0\n")
+	gittest.Commit(t.Context(), t, dir, "manifest")
+	gittest.Write(t, dir, "base.txt", "pre-existing dirty\n")
+	gittest.Write(t, dir, "pre.txt", "pre-existing untracked\n")
+
+	d, _, stderr := releaseDeps(t)
+	bad := []string{`echo "$RGIT_RELEASE_VERSION" > info.txt; echo x > new.txt`, "exit 3"}
+	if code := commitReleaseBump(t.Context(), dir, "v0.2.0", "0", "0.2.0", bad, "origin", d); code != exitcode.LandRed {
+		t.Fatalf("failing prepare code = %v stderr=%q", code, stderr)
+	}
+	if st := gitOut(t, dir, "status", "--porcelain"); st != " M base.txt\n?? pre.txt\n" {
+		t.Errorf("tree after failed prepare = %q", st)
+	}
+
+	ok := []string{`echo "$RGIT_RELEASE_VERSION" > info.txt; echo x > new.txt`}
+	if code := commitReleaseBump(t.Context(), dir, "v0.2.0", "0", "0.2.0", ok, "origin", d); code != exitcode.Success {
+		t.Fatalf("code = %v stderr=%q", code, stderr)
+	}
+	files := strings.Fields(gitOut(t, dir, "show", "--name-only", "--format=", "HEAD"))
+	if strings.Join(files, " ") != "info.txt new.txt package.json" {
+		t.Errorf("release commit files = %v", files)
+	}
+}
+
+func TestReleaseDryRunListsPrepare(t *testing.T) {
+	t.Parallel()
+	dir, _ := releaseRepo(t)
+	gittest.Write(t, dir, ".rgit.toml", "[release]\nprepare = [\"touch ran\"]\n")
+	gittest.Commit(t.Context(), t, dir, "cfg")
+	gitOut(t, dir, "push", "origin", "HEAD")
+	d, stdout, stderr := releaseDeps(t)
+	if code := runReleaseWith(t.Context(), dir, []string{"v0.2.0", "--dry-run"}, d); code != exitcode.Success {
+		t.Fatalf("code = %v stderr=%q", code, stderr)
+	}
+	if !strings.Contains(stdout.String(), "would run prepare 1/1: touch ran") {
+		t.Errorf("stdout = %q", stdout)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "ran")); err == nil {
+		t.Error("dry run executed prepare")
 	}
 }

@@ -113,7 +113,7 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 		fmt.Fprintln(d.stderr, "rgit release: cannot determine default branch")
 		return exitcode.LandSkipped
 	}
-	hooks, err := loadReleaseHooks(top)
+	hooks, prepare, err := loadReleaseHooks(top)
 	if err != nil {
 		fmt.Fprintln(d.stderr, "rgit release: "+err.Error())
 		return exitcode.InvalidUsage
@@ -130,13 +130,13 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 	}
 	resumeSHA, resume := resumableTag(top, tag, d)
 	if dry {
-		return releaseDryWithHooks(ctx, top, def, tag, m[1], ver, resumeSHA, resume, hooks, d)
+		return releaseDryWithHooks(ctx, top, def, tag, m[1], ver, resumeSHA, resume, hooks, prepare, d)
 	}
 	if resume {
 		return pushTagAndInstall(ctx, top, landTarget, def, tag, ver, resumeSHA, hooks, d)
 	}
 
-	if code := commitReleaseBump(ctx, top, tag, m[1], ver, d); code != exitcode.Success {
+	if code := commitReleaseBump(ctx, top, tag, m[1], ver, prepare, upstreamRemote(top, def, d), d); code != exitcode.Success {
 		return code
 	}
 
@@ -158,12 +158,15 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 }
 
 // releaseDryWithHooks is the dry run: the release (or the push of an unpushed tag), then the hooks it would run.
-func releaseDryWithHooks(ctx context.Context, top, def, tag, major, ver, resumeSHA string, resume bool, hooks []string, d landDeps) exitcode.Code {
+func releaseDryWithHooks(ctx context.Context, top, def, tag, major, ver, resumeSHA string, resume bool, hooks, prepare []string, d landDeps) exitcode.Code {
 	code := exitcode.Success
 	if resume {
 		fmt.Fprintf(d.stdout, "%s: %s is tagged at %s but not pushed; would push the tag\n", top, tag, resumeSHA)
 	} else {
 		code = releaseDryRun(ctx, top, def, tag, major, ver, d)
+		if code == exitcode.Success && !pendingReleaseCommit(top, tag, d) {
+			printReleasePrepareDry(top, prepare, d)
+		}
 	}
 	if code == exitcode.Success && len(hooks) > 0 {
 		printReleaseHooksDry(top, hooks, d)
@@ -400,7 +403,7 @@ func releaseRefusal(repo, def, tag string, d landDeps) string {
 
 // commitReleaseBump bumps sites and commits chore(release) unless HEAD already is
 // that unpushed commit (a prior red gate).
-func commitReleaseBump(ctx context.Context, top, tag, major, ver string, d landDeps) exitcode.Code {
+func commitReleaseBump(ctx context.Context, top, tag, major, ver string, prepare []string, remote string, d landDeps) exitcode.Code {
 	if pendingReleaseCommit(top, tag, d) {
 		return exitcode.Success
 	}
@@ -420,9 +423,16 @@ func commitReleaseBump(ctx context.Context, top, tag, major, ver string, d landD
 	for _, c := range changed {
 		fmt.Fprintln(d.info(), top+": bumped "+c)
 	}
+	if len(prepare) > 0 {
+		extra, ok := runReleasePrepare(ctx, top, remote, tag, ver, prepare, paths, d)
+		if !ok {
+			return exitcode.LandRed
+		}
+		paths = append(paths, extra...)
+	}
 	args2 := []string{"commit", "-q", "--allow-empty", "-m", "chore(release): " + tag}
 	if len(paths) > 0 {
-		if out, err := d.git.run(top, append([]string{"add", "-u", "--"}, paths...)...); err != nil {
+		if out, err := d.git.run(top, append([]string{"add", "-A", "--"}, paths...)...); err != nil {
 			fmt.Fprintln(d.stderr, summaryRed(top, out))
 			return exitcode.GitFailure
 		}
