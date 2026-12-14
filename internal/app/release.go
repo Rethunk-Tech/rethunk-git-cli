@@ -20,18 +20,22 @@ const releaseUsageLine = "usage: rgit release vX.Y.Z [--repo PATH] [--dry-run]"
 
 const releaseHelp = releaseUsageLine + `
 
-Cut one version: bump every version site to X.Y.Z, commit "chore(release): vX.Y.Z",
+Cut one version (vX.Y.Z or vN.M): bump every version site to X.Y.Z, commit "chore(release): vX.Y.Z",
 land it (gate, then push; stops if red), tag vX.Y.Z on the pushed commit, push the
-tag, then make install as land --install does.
+tag, then make install as land --install does. The tag's message is vX.Y.Z plus the
+"## [X.Y.Z]" section of CHANGELOG.md.
 
 Refused before anything changes: the tag exists locally or on the remote, tracked
-files are dirty, the default branch is behind its upstream, or HEAD is not the
-default branch. A red gate leaves no tag; the same release then lands the unpushed
-chore(release) commit. A land that goes to a PR instead of a direct push stops
+files are dirty, the default branch is behind its upstream, HEAD is not the
+default branch, or CHANGELOG.md has no "## [X.Y.Z]" section and no entries under
+"## [Unreleased]". A red gate leaves no tag; the same release then lands the unpushed
+chore(release) commit, even under later fixes. A failed tag push leaves the local tag;
+the same release pushes it. A land that goes to a PR instead of a direct push stops
 before the tag: tag after it merges.
 
 Version sites bumped when present (each printed; "no version site found" if none):
-  package.json "version"; pyproject.toml [project]/[tool.poetry] version (then uv lock
+  package.json "version"; manifest.json "version" (only with "manifest_version");
+  pyproject.toml [project]/[tool.poetry] version (then uv lock
   when uv.lock exists); Cargo.toml [package] version (then cargo update -p NAME, offline,
   when Cargo.lock exists); a tracked Go file's var Version = "..."; build/config.yml
   version:; the "| X.Y.x (current) | Yes |" row of SECURITY.md (a new row is inserted

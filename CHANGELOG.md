@@ -8,6 +8,7 @@ Notable changes to `rgit`. The format follows
 
 ### Added
 
+- `rgit release` tags with the version's `CHANGELOG.md` section as the message, refuses (14) an empty or missing `## [Unreleased]` when the version has no section yet, accepts `vN.M`, and bumps a WebExtension `manifest.json`.
 - `rgit symbols --source REV FILE...` lists the symbols of `REV:FILE`; `symbols --json` records carry `kind`, as `find --json` does.
 - `rgit log` takes several anchors (a `FILE:SYMBOL` header line, an `anchor` field on porcelain and JSON records), `--sym`, and forwards `-S`, `-G`, `--skip`, `--committer`, `--no-merges`, `--merges`, `--reverse`, `-i`, `--all`; `--after`/`--before` alias `--since`/`--until` and `--oneline` is accepted. Bare `rgit log` is plain history.
 - `rgit blame` forwards `-l`, `-t`, `-f`, `-n`, `-c`, `--root`, `--line-porcelain`, `--since`, `--ignore-rev` and `--ignore-revs-file`, repeats `-C` as typed and accepts `-M<n>`/`-C<n>`; `show` and `blame` take `--sym`.
@@ -55,6 +56,7 @@ Notable changes to `rgit`. The format follows
 
 ### Fixed
 
+- `rgit release` stages only the files its bump wrote, finds its unpushed `chore(release)` commit under later fix commits, and a rerun pushes a tag whose push failed.
 - The LSP broker and its server start with cwd `/` instead of the workspace, and the broker exits once its workspace directory is gone, so neither blocks removing a worktree.
 - `rgit land --branch` removes a temporary worktree it created when the land does not complete (red gate, rebase conflict, or any error after prep) and keeps the branch; a pre-existing worktree is left in place.
 - Test fixture repositories retain their configured identity during parallel runs.

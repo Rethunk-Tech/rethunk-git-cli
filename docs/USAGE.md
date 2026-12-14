@@ -568,14 +568,22 @@ $ rgit release v1.3.0 --repo ~/src/foo
 /src/foo: installed make install
 ```
 
-One call per version: bump, commit `chore(release): vX.Y.Z`, `land` (gate, direct
+One call per version (`vX.Y.Z` or `vN.M`): bump, commit `chore(release): vX.Y.Z`, `land` (gate, direct
 push), annotated tag on the pushed commit, push the tag, `make install` as
 `land --install` does. Refused (14) before any change when the tag exists locally
-or on the remote, tracked files are dirty, HEAD is not the default branch, or it is
-behind its upstream. A red gate exits 1 and no tag is made; the same `rgit
-release` for that tag then lands the unpushed `chore(release)` commit without
-bumping or committing again. A land that goes to a
-PR exits 14 before the tag.
+or on the remote, tracked files are dirty, HEAD is not the default branch, it is
+behind its upstream, or `CHANGELOG.md` exists with no `## [X.Y.Z]` section yet and
+an empty or missing `## [Unreleased]` (the heading matches case-insensitively;
+blank lines and `###` headings are not entries). A red gate exits 1 and no tag is
+made; the same `rgit release` for that tag then lands the unpushed
+`chore(release): TAG` commit, even under later fix commits, without bumping or
+committing again. A land that goes to a PR exits 14 before the tag. When the tag
+push fails, the local tag stays; the same `rgit release` pushes it (if the tag is on
+the pushed `chore(release)` commit) and installs, with no new commit.
+
+The annotated tag's message is `vX.Y.Z`, a blank line, then the body of the
+`## [X.Y.Z]` section of `CHANGELOG.md` at the tagged commit; with no changelog or
+section it is just `vX.Y.Z`.
 
 Sites bumped when present:
 
@@ -584,6 +592,8 @@ Sites bumped when present:
 - `Cargo.toml` `[package]` `version` (then `cargo update -p NAME --offline`; a
   failure only warns, the gate fixes `Cargo.lock`)
 - a tracked Go file's `var Version = "..."` (`vendor/`, `testdata/` and `third_party/` skipped; more than one remaining file is refused)
+- `manifest.json` `"version"`, only when the file has `"manifest_version"` (a
+  WebExtension; Thunderstore manifests are left alone)
 - `build/config.yml` `version:`
 - the `| X.Y.x (current) | Yes |` row of `SECURITY.md` (new row inserted, the old one
   loses `(current)`)
