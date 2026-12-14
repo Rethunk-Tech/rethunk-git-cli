@@ -223,3 +223,52 @@ func TestReleaseUnknownComponentRefusedBeforeAnyChange(t *testing.T) {
 		t.Error("HEAD moved")
 	}
 }
+
+func TestReleaseNoPushHoldsPushAndHooksThenResumes(t *testing.T) {
+	t.Parallel()
+	dir, bare := hookRepo(t, commitHook)
+	remoteMain := gitOut(t, bare, "rev-parse", "main")
+	d, stdout, stderr := releaseDeps(t)
+	if code := runReleaseWith(t.Context(), dir, []string{"v0.2.0", "--no-push"}, d); code != exitcode.Success {
+		t.Fatalf("code = %v stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if want := "push held: rerun rgit release v0.2.0 to push v0.2.0 and run 1 hook(s)"; !strings.Contains(stderr.String(), want) {
+		t.Errorf("stderr missing %q: %q", want, stderr)
+	}
+	if got := gitOut(t, bare, "rev-parse", "main"); got != remoteMain {
+		t.Errorf("remote main moved")
+	}
+	if got := strings.TrimSpace(gitOut(t, bare, "tag", "-l")); got != "" {
+		t.Errorf("remote tags = %q", got)
+	}
+	if got := strings.TrimSpace(gitOut(t, dir, "log", "-1", "--format=%s", "v0.2.0^{commit}")); got != "chore(release): v0.2.0" {
+		t.Errorf("local tag subject = %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "hook.out")); err == nil {
+		t.Errorf("hook ran under --no-push")
+	}
+
+	d2, stdout2, stderr2 := releaseDeps(t)
+	if code := runReleaseWith(t.Context(), dir, []string{"v0.2.0"}, d2); code != exitcode.Success {
+		t.Fatalf("resume code = %v stdout=%q stderr=%q", code, stdout2, stderr2)
+	}
+	release := strings.TrimSpace(gitOut(t, dir, "rev-parse", "v0.2.0^{commit}"))
+	if got := strings.TrimSpace(gitOut(t, bare, "rev-parse", "v0.2.0^{commit}")); got != release {
+		t.Errorf("remote tag at %s; want %s", got, release)
+	}
+	if got := gitOut(t, bare, "rev-parse", "main"); got != gitOut(t, dir, "rev-parse", "HEAD") {
+		t.Errorf("hook commit not pushed")
+	}
+}
+
+func TestReleaseNoPushEnvEqualsFlag(t *testing.T) {
+	dir, bare := hookRepo(t, "true")
+	t.Setenv("RGIT_RELEASE_NO_PUSH", "1")
+	d, stdout, stderr := releaseDeps(t)
+	if code := runReleaseWith(t.Context(), dir, []string{"v0.2.0"}, d); code != exitcode.Success {
+		t.Fatalf("code = %v stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if !strings.Contains(stderr.String(), "push held:") || strings.TrimSpace(gitOut(t, bare, "tag", "-l")) != "" {
+		t.Errorf("env did not hold the push: stderr=%q", stderr)
+	}
+}

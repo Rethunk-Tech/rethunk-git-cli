@@ -581,6 +581,13 @@ committing again. A land that goes to a PR exits 14 before the tag. When the tag
 push fails, the local tag stays; the same `rgit release` pushes it (if the tag is on
 the pushed `chore(release)` commit) and installs, with no new commit.
 
+`--no-push` (or `RGIT_RELEASE_NO_PUSH=1`) does everything but publish: bump, prepare
+commands, release commit, the gate on that commit, the annotated local tag and the local
+install. The commit push, the tag push and the `[release]` hooks are held, and the last
+stderr line says so: `push held: rerun rgit release vX.Y.Z to push vX.Y.Z and run N hook(s)`.
+That plain rerun pushes the commit and the tag, then runs the hooks. `--dry-run --no-push`
+marks the held steps.
+
 ### Release hooks
 
 `.rgit.toml` at the repo root may list commands to run after the tag is pushed:

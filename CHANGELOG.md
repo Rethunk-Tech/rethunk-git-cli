@@ -12,6 +12,7 @@ Notable changes to `rgit`. The format follows
 
 ### Added
 
+- `rgit release --no-push` (or `RGIT_RELEASE_NO_PUSH=1`) bumps, commits, gates, tags locally and reinstalls, holding the pushes and `[release]` hooks; a plain rerun pushes the commit and tag, then runs the hooks.
 - `rgit release COMPONENT vX.Y.Z` releases a `[release.COMPONENT]` of `.rgit.toml` under its `tag-prefix` (`cli-v1.2.3`), bumping only the sites and `CHANGELOG.md` beneath its `paths`, with its own `prepare` and `hook`.
 
 - `rgit release` bumps tracked `.csproj` / `Directory.Build.props` `<Version>` and Thunderstore `manifest.json` `version_number`.

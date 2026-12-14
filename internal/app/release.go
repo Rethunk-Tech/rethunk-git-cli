@@ -16,7 +16,7 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/util"
 )
 
-const releaseUsageLine = "usage: rgit release [COMPONENT] vX.Y.Z [--repo PATH] [--dry-run]"
+const releaseUsageLine = "usage: rgit release [COMPONENT] vX.Y.Z [--repo PATH] [--dry-run] [--no-push]"
 
 const releaseHelp = releaseUsageLine + `
 
@@ -30,7 +30,10 @@ files are dirty, the default branch is behind its upstream, HEAD is not the
 default branch, or CHANGELOG.md has no "## [X.Y.Z]" section and no entries under
 "## [Unreleased]". A red gate leaves no tag; the same release then lands the unpushed
 chore(release) commit, even under later fixes. A failed tag push leaves the local tag;
-the same release pushes it. A land that goes to a PR instead of a direct push stops
+the same release pushes it. With --no-push (or RGIT_RELEASE_NO_PUSH=1) everything but publishing runs: bump, commit,
+the gate, the local tag, the local install. The commit push, the tag push and the [release]
+hooks are held; a later plain release of the same version pushes both, then runs the hooks.
+A land that goes to a PR instead of a direct push stops
 before the tag: tag after it merges.
 
 Version sites bumped when present (each printed; "no version site found" if none):
@@ -70,6 +73,7 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 	}
 	var pos []string
 	repo, dry := dir, false
+	noPush, _ := strconv.ParseBool(os.Getenv("RGIT_RELEASE_NO_PUSH"))
 	args = normalizeValueFlags(args, map[string]string{"--repos": "--repo"}, map[string]string{"--repo": "a directory"})
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; {
@@ -88,6 +92,8 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 			}
 		case a == "--dry-run":
 			dry = true
+		case a == "--no-push":
+			noPush = true
 		case strings.HasPrefix(a, "-"):
 			return usage(fmt.Sprintf("unrecognized argument %q", a))
 		default:
@@ -128,8 +134,9 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 		return exitcode.InvalidUsage
 	}
 	hooks, prepare, paths := spec.Hook, spec.Prepare, spec.Paths
+	rerun := strings.TrimSpace(component + " " + tag)
 	tag = spec.TagPrefix + tag
-	if len(hooks) > 0 {
+	if len(hooks) > 0 && !noPush {
 		remote := upstreamRemote(top, def, d)
 		if sha, tagOut, untagged := releaseHooksResume(top, remote, tag, d); tagOut || untagged {
 			return resumeAtHooks(ctx, top, landTarget, def, remote, tag, ver, sha, tagOut, hooks, paths, dry, d)
@@ -141,14 +148,22 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 	}
 	resumeSHA, resume := resumableTag(top, tag, d)
 	if dry {
-		return releaseDryWithHooks(ctx, top, def, tag, m[1], ver, resumeSHA, resume, hooks, prepare, paths, d)
+		return releaseDryWithHooks(ctx, top, def, tag, m[1], ver, resumeSHA, resume, noPush, hooks, prepare, paths, d)
 	}
 	if resume {
+		if noPush {
+			fmt.Fprintf(d.info(), "%s: %s is already tagged and pushed; nothing to hold\n", top, tag)
+			return exitcode.Success
+		}
 		return pushTagAndInstall(ctx, top, landTarget, def, tag, ver, resumeSHA, hooks, d)
 	}
 
 	if code := commitReleaseBump(ctx, top, tag, m[1], ver, prepare, paths, upstreamRemote(top, def, d), d); code != exitcode.Success {
 		return code
+	}
+
+	if noPush {
+		return releaseLocal(ctx, top, landTarget, tag, rerun, ver, hooks, paths, d)
 	}
 
 	res := landOne(landTarget, d)
@@ -161,25 +176,56 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 		return exitcode.LandSkipped
 	}
 
-	if out, err := createReleaseTag(top, tag, res.SHA, paths, d); err != nil {
-		fmt.Fprintln(d.stderr, summaryRed(top, out))
-		return exitcode.GitFailure
+	if !tagExists(top, tag, d) {
+		if out, err := createReleaseTag(top, tag, res.SHA, paths, d); err != nil {
+			fmt.Fprintln(d.stderr, summaryRed(top, out))
+			return exitcode.GitFailure
+		}
 	}
 	return pushTagAndInstall(ctx, top, landTarget, def, tag, ver, res.SHA, hooks, d)
 }
 
+func tagExists(repo, tag string, d landDeps) bool {
+	_, err := d.git.run(repo, "rev-parse", "-q", "--verify", "refs/tags/"+tag)
+	return err == nil
+}
+
+// releaseLocal is --no-push after the release commit: gate it, tag it locally, install, and say what is held.
+func releaseLocal(ctx context.Context, top, landTarget, tag, rerun, ver string, hooks, paths []string, d landDeps) exitcode.Code {
+	gated, line, _, ok := gateHeadSHA(top, d)
+	if !ok {
+		fmt.Fprintln(d.stderr, line)
+		return exitcode.LandRed
+	}
+	if !tagExists(top, tag, d) {
+		if out, err := createReleaseTag(top, tag, gated, paths, d); err != nil {
+			fmt.Fprintln(d.stderr, summaryRed(top, out))
+			return exitcode.GitFailure
+		}
+	}
+	fmt.Fprintf(d.info(), "%s: tagged %s at %s (local)\n", top, tag, gated)
+	code := exitcode.Success
+	if installOne(ctx, landTarget, d) {
+		code = exitcode.LandInstallFailed
+	}
+	fmt.Fprintf(d.stderr, "push held: rerun rgit release %s to push %s and run %d hook(s)\n", rerun, tag, len(hooks))
+	return code
+}
+
 // releaseDryWithHooks is the dry run: the release (or the push of an unpushed tag), then the hooks it would run.
-func releaseDryWithHooks(ctx context.Context, top, def, tag, major, ver, resumeSHA string, resume bool, hooks, prepare, paths []string, d landDeps) exitcode.Code {
+func releaseDryWithHooks(ctx context.Context, top, def, tag, major, ver, resumeSHA string, resume, noPush bool, hooks, prepare, paths []string, d landDeps) exitcode.Code {
 	code := exitcode.Success
 	if resume {
 		fmt.Fprintf(d.stdout, "%s: %s is tagged at %s but not pushed; would push the tag\n", top, tag, resumeSHA)
 	} else {
-		code = releaseDryRun(ctx, top, def, tag, major, ver, paths, d)
+		code = releaseDryRun(ctx, top, def, tag, major, ver, noPush, paths, d)
 		if code == exitcode.Success && !pendingReleaseCommit(top, tag, d) {
 			printReleasePrepareDry(top, prepare, d)
 		}
 	}
-	if code == exitcode.Success && len(hooks) > 0 {
+	if code == exitcode.Success && noPush {
+		fmt.Fprintf(d.stdout, "%s: held (--no-push): push of the commit and %s, %d hook(s)\n", top, tag, len(hooks))
+	} else if code == exitcode.Success && len(hooks) > 0 {
 		printReleaseHooksDry(top, hooks, d)
 	}
 	return code
@@ -231,7 +277,7 @@ func pushTagAndInstall(ctx context.Context, top, landTarget, def, tag, ver, sha 
 // releaseDryRun prints what releasing tag would do, using a scratch copy of
 // the tracked files so the real worktree is never written. Lock files are left
 // out of the copy so the uv and cargo refreshes find nothing to run.
-func releaseDryRun(ctx context.Context, top, def, tag, major, ver string, paths []string, d landDeps) exitcode.Code {
+func releaseDryRun(ctx context.Context, top, def, tag, major, ver string, noPush bool, paths []string, d landDeps) exitcode.Code {
 	if pendingReleaseCommit(top, tag, d) {
 		fmt.Fprintln(d.stdout, top+": chore(release): "+tag+" is already committed and unpushed; would land it")
 	} else {
@@ -262,6 +308,11 @@ func releaseDryRun(ctx context.Context, top, def, tag, major, ver string, paths 
 		}
 		diff, _ := d.git.run(scratch, "diff", "-U0", "--no-color", "--no-prefix")
 		fmt.Fprint(d.stdout, diff)
+	}
+	if noPush {
+		fmt.Fprintf(d.stdout, "%s: would gate chore(release): %s on %s (no push)\n", top, tag, def)
+		fmt.Fprintln(d.stdout, top+": would tag "+tag+" locally")
+		return exitcode.Success
 	}
 	fmt.Fprintf(d.stdout, "%s: would land chore(release): %s on %s (gate, then push or PR by branch rules)\n", top, tag, def)
 	fmt.Fprintln(d.stdout, top+": would tag "+tag)
@@ -375,7 +426,7 @@ func releaseRefusal(repo, def, tag string, paths []string, d landDeps) string {
 		}
 	}
 	if _, err := d.git.run(repo, "rev-parse", "-q", "--verify", "refs/tags/"+tag); err == nil {
-		if _, ok := resumableTag(repo, tag, d); !ok {
+		if _, ok := resumableTag(repo, tag, d); !ok && !heldTag(repo, tag, d) {
 			return "tag " + tag + " exists locally"
 		}
 	}
@@ -493,6 +544,16 @@ func resumableTag(repo, tag string, d landDeps) (string, bool) {
 		return "", false
 	}
 	return sha, true
+}
+
+// heldTag is true when the local tag is on the unpushed chore(release) commit a --no-push release left.
+func heldTag(repo, tag string, d landDeps) bool {
+	sha, err := d.git.run(repo, "rev-parse", "-q", "--verify", "refs/tags/"+tag+"^{commit}")
+	if err != nil {
+		return false
+	}
+	subj, err := d.git.run(repo, "log", "-1", "--format=%s", strings.TrimSpace(sha))
+	return err == nil && strings.TrimSpace(subj) == "chore(release): "+tag && pendingReleaseCommit(repo, tag, d)
 }
 
 var (
