@@ -477,6 +477,8 @@ var (
 	reGoModule     = regexp.MustCompile(`(?m)^module\s+(\S+)/v(\d+)[ \t]*$`)
 	reChangelog    = regexp.MustCompile(`(?mi)^##[ \t]+\[unreleased\]`)
 	reSecurityRow  = regexp.MustCompile(`(?m)^\|\s*(\d+)\.(\d+)\.x \(current\)\s*\|\s*Yes\s*\|.*$`)
+	reCsprojVer    = regexp.MustCompile(`(<Version>)[^<]*(</Version>)`)
+	reThunderVer   = regexp.MustCompile(`("version_number"\s*:\s*")[^"]*(")`)
 	rePackageJSON  = regexp.MustCompile(`("version"\s*:\s*")[^"]*(")`)
 	reConfigYML    = regexp.MustCompile(`(?m)^version:.*$`)
 	reTOMLVersion  = regexp.MustCompile(`^(\s*version\s*=\s*")[^"]*(".*)$`)
@@ -585,6 +587,12 @@ func bumpVersionSites(ctx context.Context, repo string, d landDeps, major, ver s
 			}
 		}
 	}
+	dotnet, dotnetPaths, err := bumpTrackedVersionFiles(repo, ver, d)
+	if err != nil {
+		return nil, nil, err
+	}
+	changed = append(changed, dotnet...)
+	paths = append(paths, dotnetPaths...)
 	goVar, varPaths, err := bumpGoVersionVar(repo, files, ver)
 	if err != nil {
 		return nil, nil, err
@@ -593,6 +601,62 @@ func bumpVersionSites(ctx context.Context, repo string, d landDeps, major, ver s
 	paths = append(paths, varPaths...)
 	goMajor, majorPaths, err := bumpGoModuleMajor(repo, major, files)
 	return append(changed, goMajor...), append(paths, majorPaths...), err
+}
+
+// bumpTrackedVersionFiles bumps <Version> in tracked *.csproj and Directory.Build.props files and
+// version_number in tracked Thunderstore manifest.json files, in any directory.
+func bumpTrackedVersionFiles(repo, ver string, d landDeps) ([]string, []string, error) {
+	out, err := d.git.run(repo, "ls-files", "-z", "--", "*.csproj", "*Directory.Build.props", "*manifest.json")
+	if err != nil {
+		return nil, nil, fmt.Errorf("git ls-files: %w", err)
+	}
+	thunder := ver
+	for strings.Count(thunder, ".") < 2 {
+		thunder += ".0"
+	}
+	var changed, paths []string
+	for f := range strings.SplitSeq(out, "\x00") {
+		base := filepath.Base(f)
+		var re *regexp.Regexp
+		var label, v string
+		switch {
+		case f == "" || skipVersionPath(f):
+			continue
+		case strings.HasSuffix(base, ".csproj") || base == "Directory.Build.props":
+			re, label, v = reCsprojVer, " <Version>", ver
+		case base == "manifest.json":
+			re, label, v = reThunderVer, " version_number", thunder
+		default:
+			continue
+		}
+		ok, err := rewriteFile(repo, f, func(s string) string {
+			loc := re.FindStringIndex(s)
+			if loc == nil {
+				return s
+			}
+			return s[:loc[0]] + re.ReplaceAllString(s[loc[0]:loc[1]], "${1}"+v+"${2}") + s[loc[1]:]
+		})
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", f, err)
+		}
+		if ok {
+			changed, paths = append(changed, f+label), append(paths, f)
+		}
+	}
+	return changed, paths, nil
+}
+
+// skipVersionPath is true under vendor/, testdata/, third_party/, bin/ and obj/.
+func skipVersionPath(f string) bool {
+	if skipReleaseGoPath(f) {
+		return true
+	}
+	for p := range strings.SplitSeq(f, "/") {
+		if p == "bin" || p == "obj" {
+			return true
+		}
+	}
+	return false
 }
 
 // bumpJSONVersion sets the first "version" key of s.

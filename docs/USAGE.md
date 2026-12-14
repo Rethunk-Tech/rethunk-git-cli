@@ -605,8 +605,10 @@ Sites bumped when present:
 - `Cargo.toml` `[package]` `version` (then `cargo update -p NAME --offline`; a
   failure only warns, the gate fixes `Cargo.lock`)
 - a tracked Go file's `var Version = "..."` (`vendor/`, `testdata/` and `third_party/` skipped; more than one remaining file is refused)
+- tracked `*.csproj` / `Directory.Build.props` `<Version>` elements (`vendor/`, `testdata/`, `third_party/`, `bin/`, `obj/` skipped)
+- tracked `manifest.json` `"version_number"` (Thunderstore, any directory, written `X.Y.Z`)
 - `manifest.json` `"version"`, only when the file has `"manifest_version"` (a
-  WebExtension; Thunderstore manifests are left alone)
+  WebExtension)
 - `build/config.yml` `version:`
 - the `| X.Y.x (current) | Yes |` row of `SECURITY.md` (new row inserted, the old one
   loses `(current)`)
