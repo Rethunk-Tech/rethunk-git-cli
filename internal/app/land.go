@@ -3122,6 +3122,6 @@ func pinPublished(sub, sha string, d landDeps) bool {
 }
 
 func fileExists(p string) bool {
-	_, err := os.Stat(p) //nolint:gosec // p is a gate log path rgit wrote or gate printed for this repo
+	_, err := os.Stat(p)
 	return err == nil
 }

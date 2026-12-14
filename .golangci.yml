@@ -61,6 +61,12 @@ linters:
     rules:
       - path: _test\.go
         linters: [gocognit]
+      # G703's taint walk crosses packages, so golangci-lint's per-package cache reports it on a cold run and
+      # drops it on a warm one, which also makes a //nolint read as unused. land.go's paths come from git
+      # (rev-parse, hook and log paths) and gate's own output in the repo being landed, never from a remote.
+      - path: internal/app/land\.go
+        linters: [gosec]
+        text: G703
     generated: lax
   settings:
     # canon go-golangci-lint-00016
