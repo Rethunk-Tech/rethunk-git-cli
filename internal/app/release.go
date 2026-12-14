@@ -113,8 +113,16 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 		fmt.Fprintln(d.stderr, "rgit release: refused: "+why)
 		return exitcode.LandSkipped
 	}
+	resumeSHA, resume := resumableTag(top, tag, d)
 	if dry {
+		if resume {
+			fmt.Fprintf(d.stdout, "%s: %s is tagged at %s but not pushed; would push the tag\n", top, tag, resumeSHA)
+			return exitcode.Success
+		}
 		return releaseDryRun(ctx, top, def, tag, m[1], ver, d)
+	}
+	if resume {
+		return pushTagAndInstall(ctx, top, landTarget, def, tag, resumeSHA, d)
 	}
 
 	if code := commitReleaseBump(ctx, top, tag, m[1], ver, d); code != exitcode.Success {
@@ -131,16 +139,21 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 		return exitcode.LandSkipped
 	}
 
-	remote := upstreamRemote(top, def, d)
 	if out, err := d.git.run(top, "tag", "-a", tag, "-m", tag, res.SHA); err != nil {
 		fmt.Fprintln(d.stderr, summaryRed(top, out))
 		return exitcode.GitFailure
 	}
+	return pushTagAndInstall(ctx, top, landTarget, def, tag, res.SHA, d)
+}
+
+// pushTagAndInstall pushes the local tag and installs; a failed push leaves the tag for a rerun to push.
+func pushTagAndInstall(ctx context.Context, top, landTarget, def, tag, sha string, d landDeps) exitcode.Code {
+	remote := upstreamRemote(top, def, d)
 	if out, err := d.git.run(top, "push", remote, "refs/tags/"+tag); err != nil {
 		fmt.Fprintln(d.stderr, summaryRed(top, out))
 		return exitcode.LandRed
 	}
-	fmt.Fprintf(d.info(), "%s: tagged %s at %s\n", top, tag, res.SHA)
+	fmt.Fprintf(d.info(), "%s: tagged %s at %s\n", top, tag, sha)
 	if installOne(ctx, landTarget, d) {
 		return exitcode.LandInstallFailed
 	}
@@ -227,7 +240,9 @@ func copyTrackedForDryRun(repo, dst string, d landDeps) error {
 // releaseRefusal names why tag cannot be cut from repo, or "".
 func releaseRefusal(repo, def, tag string, d landDeps) string {
 	if _, err := d.git.run(repo, "rev-parse", "-q", "--verify", "refs/tags/"+tag); err == nil {
-		return "tag " + tag + " exists locally"
+		if _, ok := resumableTag(repo, tag, d); !ok {
+			return "tag " + tag + " exists locally"
+		}
 	}
 	if names := dirtyTracked(repo, d); len(names) > 0 {
 		return dirtySkipLine(repo, names)
@@ -300,16 +315,42 @@ func commitReleaseBump(ctx context.Context, top, tag, major, ver string, d landD
 	return exitcode.Success
 }
 
-// pendingReleaseCommit is true when HEAD is an unpushed chore(release) for tag,
-// so a second rgit release can land that commit instead of making another.
+// pendingReleaseCommit is true when an unpushed commit titled chore(release): tag
+// exists, so a second rgit release lands it instead of making another. With no
+// upstream a first push is pending (releaseRefusal passed), so all of HEAD is unpushed.
 func pendingReleaseCommit(repo, tag string, d landDeps) bool {
-	subj, err := d.git.run(repo, "log", "-1", "--format=%s")
-	if err != nil || strings.TrimSpace(subj) != "chore(release): "+tag {
+	rng := "HEAD"
+	if _, err := d.git.run(repo, "rev-parse", "--verify", "-q", "@{u}"); err == nil {
+		rng = "@{u}..HEAD"
+	}
+	out, err := d.git.run(repo, "log", "--format=%s", rng)
+	if err != nil {
 		return false
 	}
-	// No upstream here means a first push is pending (releaseRefusal passed), so the commit is unpushed.
-	ahead, _, err := aheadBehind(repo, d)
-	return err != nil || ahead > 0
+	for line := range strings.SplitSeq(out, "\n") {
+		if strings.TrimSpace(line) == "chore(release): "+tag {
+			return true
+		}
+	}
+	return false
+}
+
+// resumableTag returns the commit a local tag points at when it is the pushed
+// chore(release) commit for tag: only the tag push is left to do.
+func resumableTag(repo, tag string, d landDeps) (string, bool) {
+	sha, err := d.git.run(repo, "rev-parse", "-q", "--verify", "refs/tags/"+tag+"^{commit}")
+	if err != nil {
+		return "", false
+	}
+	sha = strings.TrimSpace(sha)
+	subj, err := d.git.run(repo, "log", "-1", "--format=%s", sha)
+	if err != nil || strings.TrimSpace(subj) != "chore(release): "+tag {
+		return "", false
+	}
+	if _, err := d.git.run(repo, "merge-base", "--is-ancestor", sha, "@{u}"); err != nil {
+		return "", false
+	}
+	return sha, true
 }
 
 var (
