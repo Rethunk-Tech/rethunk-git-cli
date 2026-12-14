@@ -161,7 +161,10 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 	if noPush {
 		return releaseLocal(ctx, top, landTarget, tag, rerun, hooks, paths, d)
 	}
+	return releaseLandAndTag(ctx, top, landTarget, def, tag, ver, hooks, paths, d)
+}
 
+func releaseLandAndTag(ctx context.Context, top, landTarget, def, tag, ver string, hooks, paths []string, d landDeps) exitcode.Code {
 	res := landOne(landTarget, d)
 	printLandResults([]landResult{res}, false, d)
 	if res.Kind == landRed {
