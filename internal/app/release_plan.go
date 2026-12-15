@@ -154,34 +154,10 @@ func runReleasePlan(dir string, args []string, d landDeps) exitcode.Code {
 		fmt.Fprint(d.stdout, releasePlanHelp)
 		return exitcode.Success
 	}
-	var repos []*planRepo
-	for _, a := range args {
-		if dir != "" {
-			a = underDir(dir, a)
-		}
-		p, err := loadPlanRepo(a, d)
-		if err != nil {
-			fmt.Fprintln(d.stderr, "rgit release plan: "+err.Error())
-			return exitcode.GitFailure
-		}
-		repos = append(repos, p)
-	}
-	byKey := map[string]*planRepo{}
-	for _, p := range repos {
-		for _, k := range []string{p.module, p.pkg} {
-			if k != "" {
-				byKey[k] = p
-			}
-		}
-	}
-	edges := map[*planRepo][]*planRepo{} // dependent -> dependencies, in listed order
-	for _, p := range repos {
-		for _, k := range slices.Sorted(maps.Keys(p.deps)) {
-			if o := byKey[k]; o != nil && o != p && !slices.Contains(edges[p], o) {
-				edges[p] = append(edges[p], o)
-				p.resolved[o.name] = p.deps[k]
-			}
-		}
+	repos, edges, err := loadPlanGraph(dir, args, d)
+	if err != nil {
+		fmt.Fprintln(d.stderr, "rgit release plan: "+err.Error())
+		return exitcode.GitFailure
 	}
 	cyclic := printPlanLevels(repos, edges, d)
 	printPlanTags(repos, d)
@@ -254,4 +230,37 @@ func printPlanPins(repos []*planRepo, edges map[*planRepo][]*planRepo, d landDep
 		}
 	}
 	return fail
+}
+
+// loadPlanGraph loads the named repos and their dependency edges (dependent -> dependencies).
+func loadPlanGraph(dir string, args []string, d landDeps) ([]*planRepo, map[*planRepo][]*planRepo, error) {
+	var repos []*planRepo
+	for _, a := range args {
+		if dir != "" {
+			a = underDir(dir, a)
+		}
+		p, err := loadPlanRepo(a, d)
+		if err != nil {
+			return nil, nil, err
+		}
+		repos = append(repos, p)
+	}
+	byKey := map[string]*planRepo{}
+	for _, p := range repos {
+		for _, k := range []string{p.module, p.pkg} {
+			if k != "" {
+				byKey[k] = p
+			}
+		}
+	}
+	edges := map[*planRepo][]*planRepo{} // dependent -> dependencies, in listed order
+	for _, p := range repos {
+		for _, k := range slices.Sorted(maps.Keys(p.deps)) {
+			if o := byKey[k]; o != nil && o != p && !slices.Contains(edges[p], o) {
+				edges[p] = append(edges[p], o)
+				p.resolved[o.name] = p.deps[k]
+			}
+		}
+	}
+	return repos, edges, nil
 }

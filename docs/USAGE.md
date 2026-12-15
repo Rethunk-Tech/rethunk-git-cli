@@ -645,6 +645,22 @@ push lib before mid
 push mid before app
 ```
 
+#### Releasing the whole order
+
+`rgit release run [--push] [--dry-run] [--minor REPO]... REPO...` follows that order. Per layer,
+leaves first, each repo with commits since its newest tag gets `rgit release vNEXT --no-push` (gate,
+local tag, nothing published). Before the next layer `repo-ops apply --local-tags` runs in each
+dependent of a released repo, so its pins follow the unpushed local tag and the bump is committed on
+the clone (skipped with a note when `repo-ops` is not on PATH). The first red gate or failed step
+stops the run, names the repo and step, leaves everything done local and exits non-zero.
+
+NEXT is the newest tag with its patch raised (`v0.0.1` for an untagged repo); `--minor REPO` raises the
+minor instead. There is no automatic bump selection, and `--major` is refused: a breaking release
+stays a hand-run `rgit release vN.0.0`. A cycle or a non-repo path is refused. Without `--push` nothing
+is pushed; with it, once the chain is green, each released repo is pushed in layer order, one at a time,
+by a plain `rgit release vNEXT` (never forced), stopping at the first failure. `--dry-run` lists the
+release, apply and push actions in order and changes nothing.
+
 #### Extra version sites
 
 `sites` names files `rgit release` has no built-in site for. Each entry is a `path` (repo-root
