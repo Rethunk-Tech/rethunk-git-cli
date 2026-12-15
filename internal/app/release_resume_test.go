@@ -157,3 +157,34 @@ func TestReleaseMovedTagAfterDependencyBumps(t *testing.T) {
 		})
 	}
 }
+
+func TestReleaseNoPushThenMovedTagThenPlainRelease(t *testing.T) {
+	t.Parallel()
+	dir, bare := releaseRepo(t)
+	d, _, _ := releaseDeps(t)
+	if code := runReleaseWith(t.Context(), dir, []string{"v0.2.0", "--no-push"}, d); code != exitcode.Success {
+		t.Fatalf("--no-push code = %v", code)
+	}
+	gittest.Write(t, dir, "go.sum", "1\n")
+	gittest.Commit(t.Context(), t, dir, "chore(deps): bump x")
+	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	gitOut(t, dir, "tag", "-f", "v0.2.0", head)
+	tagObj := strings.TrimSpace(gitOut(t, dir, "rev-parse", "refs/tags/v0.2.0"))
+
+	d2, stdout, stderr := releaseDeps(t)
+	if code := runReleaseWith(t.Context(), dir, []string{"v0.2.0"}, d2); code != exitcode.Success {
+		t.Fatalf("plain code = %v stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", "refs/tags/v0.2.0")); got != tagObj {
+		t.Errorf("local tag object %s; want %s", got, tagObj)
+	}
+	if got := strings.TrimSpace(gitOut(t, bare, "rev-parse", "refs/tags/v0.2.0")); got != tagObj {
+		t.Errorf("remote tag object %s; want %s", got, tagObj)
+	}
+	if got := strings.TrimSpace(gitOut(t, bare, "rev-parse", "HEAD")); got != head {
+		t.Errorf("remote HEAD %s; want %s", got, head)
+	}
+	if n := strings.Count(gitOut(t, dir, "log", "--grep=^chore(release): v0.2.0$", "--format=%H"), "\n"); n != 1 {
+		t.Errorf("release commits = %d; want 1", n)
+	}
+}
