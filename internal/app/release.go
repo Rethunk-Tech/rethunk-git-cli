@@ -137,7 +137,7 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 		fmt.Fprintln(d.stderr, "rgit release: "+err.Error())
 		return exitcode.InvalidUsage
 	}
-	hooks, prepare, paths := spec.Hook, spec.Prepare, spec.Paths
+	hooks, prepare, paths, sites := spec.Hook, spec.Prepare, spec.Paths, spec.Sites
 	rerun := strings.TrimSpace(component + " " + tag)
 	tag = spec.TagPrefix + tag
 	if len(hooks) > 0 && !noPush {
@@ -150,21 +150,25 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 		fmt.Fprintln(d.stderr, "rgit release: refused: "+why)
 		return exitcode.LandSkipped
 	}
-	return finishRelease(ctx, top, landTarget, def, tag, m[1], ver, rerun, paths, hooks, prepare, dry, noPush, d)
+	if _, err := planSites(top, sites, ver); err != nil {
+		fmt.Fprintln(d.stderr, "rgit release: refused: "+err.Error())
+		return exitcode.LandSkipped
+	}
+	return finishRelease(ctx, top, landTarget, def, tag, m[1], ver, rerun, paths, sites, hooks, prepare, dry, noPush, d)
 }
 
-func finishRelease(ctx context.Context, top, landTarget, def, tag, major, ver, rerun string, paths, hooks, prepare []string, dry, noPush bool, d landDeps) exitcode.Code {
+func finishRelease(ctx context.Context, top, landTarget, def, tag, major, ver, rerun string, paths []string, sites []releaseSite, hooks, prepare []string, dry, noPush bool, d landDeps) exitcode.Code {
 	resumeSHA, resume := resumableTag(top, tag, d)
 	mergedSHA := ""
 	if !resume && !tagExists(top, tag, d) {
-		mergedSHA = squashedRelease(ctx, top, major, ver, paths, d)
+		mergedSHA = squashedRelease(ctx, top, major, ver, paths, sites, d)
 	}
 	if dry {
 		if mergedSHA != "" {
 			fmt.Fprintf(d.stdout, "%s: release %s is already merged at %s; would tag it\n", top, tag, mergedSHA)
 			return exitcode.Success
 		}
-		return releaseDryWithHooks(ctx, top, def, tag, major, ver, resumeSHA, resume, noPush, hooks, prepare, paths, d)
+		return releaseDryWithHooks(ctx, top, def, tag, major, ver, resumeSHA, resume, noPush, hooks, prepare, paths, sites, d)
 	}
 	if resume {
 		return resumeTagPush(ctx, top, landTarget, def, tag, ver, resumeSHA, noPush, hooks, d)
@@ -176,7 +180,7 @@ func finishRelease(ctx context.Context, top, landTarget, def, tag, major, ver, r
 		return resumeAtHooks(ctx, top, landTarget, def, upstreamRemote(top, def, d), tag, ver, mergedSHA, false, hooks, paths, false, d)
 	}
 
-	if code := commitReleaseBump(ctx, top, tag, major, ver, prepare, paths, upstreamRemote(top, def, d), d); code != exitcode.Success {
+	if code := commitReleaseBump(ctx, top, tag, major, ver, prepare, paths, sites, upstreamRemote(top, def, d), d); code != exitcode.Success {
 		return code
 	}
 
@@ -189,7 +193,7 @@ func finishRelease(ctx context.Context, top, landTarget, def, tag, major, ver, r
 // squashedRelease is the synchronized upstream tip when its changelog already has the release heading and
 // every version site already reads ver: a release PR merged under any title (squash included), or a later
 // empty release commit on top of it, then gets tagged instead of a second release commit.
-func squashedRelease(ctx context.Context, repo, major, ver string, paths []string, d landDeps) string {
+func squashedRelease(ctx context.Context, repo, major, ver string, paths []string, sites []releaseSite, d landDeps) string {
 	sha := headSHA(repo, d)
 	upstream, err := d.git.run(repo, "rev-parse", "@{u}")
 	if err != nil || sha == "" || sha != strings.TrimSpace(upstream) {
@@ -212,7 +216,7 @@ func squashedRelease(ctx context.Context, repo, major, ver string, paths []strin
 	if err := copyTrackedForDryRun(repo, scratch, d); err != nil {
 		return ""
 	}
-	changed, _, err := bumpScoped(ctx, scratch, paths, d, major, ver)
+	changed, _, err := bumpScoped(ctx, scratch, paths, sites, d, major, ver)
 	if err != nil || len(changed) != 0 {
 		return ""
 	}
@@ -275,12 +279,12 @@ func releaseLocal(ctx context.Context, top, landTarget, tag, rerun string, hooks
 }
 
 // releaseDryWithHooks is the dry run: the release (or the push of an unpushed tag), then the hooks it would run.
-func releaseDryWithHooks(ctx context.Context, top, def, tag, major, ver, resumeSHA string, resume, noPush bool, hooks, prepare, paths []string, d landDeps) exitcode.Code {
+func releaseDryWithHooks(ctx context.Context, top, def, tag, major, ver, resumeSHA string, resume, noPush bool, hooks, prepare, paths []string, sites []releaseSite, d landDeps) exitcode.Code {
 	code := exitcode.Success
 	if resume {
 		fmt.Fprintf(d.stdout, "%s: %s is tagged at %s but not pushed; would push the tag\n", top, tag, resumeSHA)
 	} else {
-		code = releaseDryRun(ctx, top, def, tag, major, ver, noPush, paths, d)
+		code = releaseDryRun(ctx, top, def, tag, major, ver, noPush, paths, sites, d)
 		if code == exitcode.Success && !pendingReleaseCommit(top, tag, d) {
 			printReleasePrepareDry(top, prepare, d)
 		}
@@ -339,7 +343,7 @@ func pushTagAndInstall(ctx context.Context, top, landTarget, def, tag, ver, sha 
 // releaseDryRun prints what releasing tag would do, using a scratch copy of
 // the tracked files so the real worktree is never written. Lock files are left
 // out of the copy so the uv and cargo refreshes find nothing to run.
-func releaseDryRun(ctx context.Context, top, def, tag, major, ver string, noPush bool, paths []string, d landDeps) exitcode.Code {
+func releaseDryRun(ctx context.Context, top, def, tag, major, ver string, noPush bool, paths []string, sites []releaseSite, d landDeps) exitcode.Code {
 	if pendingReleaseCommit(top, tag, d) {
 		fmt.Fprintln(d.stdout, top+": chore(release): "+tag+" is already committed and unpushed; would land it")
 	} else {
@@ -353,7 +357,7 @@ func releaseDryRun(ctx context.Context, top, def, tag, major, ver string, noPush
 			fmt.Fprintln(d.stderr, "rgit release: "+err.Error())
 			return exitcode.GitFailure
 		}
-		changed, _, err := bumpScoped(ctx, scratch, paths, d, major, ver)
+		changed, _, err := bumpScoped(ctx, scratch, paths, sites, d, major, ver)
 		if err != nil {
 			fmt.Fprintln(d.stderr, "rgit release: "+err.Error())
 			return exitcode.GitFailure
@@ -529,11 +533,11 @@ func releaseRefusal(repo, def, tag string, paths []string, d landDeps) string {
 
 // commitReleaseBump bumps sites and commits chore(release) unless HEAD already is
 // that unpushed commit (a prior red gate).
-func commitReleaseBump(ctx context.Context, top, tag, major, ver string, prepare, paths []string, remote string, d landDeps) exitcode.Code {
+func commitReleaseBump(ctx context.Context, top, tag, major, ver string, prepare, paths []string, sites []releaseSite, remote string, d landDeps) exitcode.Code {
 	if pendingReleaseCommit(top, tag, d) {
 		return exitcode.Success
 	}
-	changed, bumped, err := bumpScoped(ctx, top, paths, d, major, ver)
+	changed, bumped, err := bumpScoped(ctx, top, paths, sites, d, major, ver)
 	if err != nil {
 		fmt.Fprintln(d.stderr, "rgit release: "+err.Error())
 		return exitcode.GitFailure
@@ -788,7 +792,11 @@ func orRoot(paths []string) []string {
 // bumpScoped is bumpVersionSites over each of paths (nil means the repo root), run from that
 // directory so its sites and CHANGELOG.md are the ones beneath it; labels and paths come back
 // repo-relative.
-func bumpScoped(ctx context.Context, repo string, paths []string, d landDeps, major, ver string) ([]string, []string, error) {
+func bumpScoped(ctx context.Context, repo string, paths []string, sites []releaseSite, d landDeps, major, ver string) ([]string, []string, error) {
+	// Sites are planned first so a missing one fails before any file is written.
+	if _, err := planSites(repo, sites, ver); err != nil {
+		return nil, nil, err
+	}
 	var changed, written []string
 	for _, p := range orRoot(paths) {
 		c, w, err := bumpVersionSites(ctx, filepath.Join(repo, p), d, major, ver)
@@ -805,7 +813,8 @@ func bumpScoped(ctx context.Context, repo string, paths []string, d landDeps, ma
 		}
 		changed, written = append(changed, c...), append(written, w...)
 	}
-	return changed, written, nil
+	labels, sp, err := applySites(repo, sites, ver)
+	return append(changed, labels...), append(written, sp...), err
 }
 
 // bumpVersionSites rewrites every known version site of repo to ver and returns one label per site changed

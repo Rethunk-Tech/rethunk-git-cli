@@ -19,7 +19,7 @@ func TestReleaseCommitStagesOnlyBumpedPaths(t *testing.T) {
 	gittest.Write(t, dir, "base.txt", "sibling edit\n")
 
 	d, _, stderr := releaseDeps(t)
-	if code := commitReleaseBump(t.Context(), dir, "v0.2.0", "0", "0.2.0", nil, nil, "origin", d); code != exitcode.Success {
+	if code := commitReleaseBump(t.Context(), dir, "v0.2.0", "0", "0.2.0", nil, nil, nil, "origin", d); code != exitcode.Success {
 		t.Fatalf("code = %v stderr=%q", code, stderr)
 	}
 	files := strings.Fields(gitOut(t, dir, "show", "--name-only", "--format=", "HEAD"))
@@ -89,7 +89,7 @@ func TestReleasePrepareJoinsCommitAndFailureRestores(t *testing.T) {
 
 	d, _, stderr := releaseDeps(t)
 	bad := []string{`echo "$RGIT_RELEASE_VERSION" > info.txt; echo x > new.txt`, "exit 3"}
-	if code := commitReleaseBump(t.Context(), dir, "v0.2.0", "0", "0.2.0", bad, nil, "origin", d); code != exitcode.LandRed {
+	if code := commitReleaseBump(t.Context(), dir, "v0.2.0", "0", "0.2.0", bad, nil, nil, "origin", d); code != exitcode.LandRed {
 		t.Fatalf("failing prepare code = %v stderr=%q", code, stderr)
 	}
 	if st := gitOut(t, dir, "status", "--porcelain"); st != " M base.txt\n?? pre.txt\n" {
@@ -97,7 +97,7 @@ func TestReleasePrepareJoinsCommitAndFailureRestores(t *testing.T) {
 	}
 
 	ok := []string{`echo "$RGIT_RELEASE_VERSION" > info.txt; echo x > new.txt`}
-	if code := commitReleaseBump(t.Context(), dir, "v0.2.0", "0", "0.2.0", ok, nil, "origin", d); code != exitcode.Success {
+	if code := commitReleaseBump(t.Context(), dir, "v0.2.0", "0", "0.2.0", ok, nil, nil, "origin", d); code != exitcode.Success {
 		t.Fatalf("code = %v stderr=%q", code, stderr)
 	}
 	files := strings.Fields(gitOut(t, dir, "show", "--name-only", "--format=", "HEAD"))
@@ -121,5 +121,62 @@ func TestReleaseDryRunListsPrepare(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "ran")); err == nil {
 		t.Error("dry run executed prepare")
+	}
+}
+
+func TestReleaseExtraSites(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	files := map[string]string{
+		"plugin.yaml":                "name: x\nversion: 0.1.0\n",
+		"gemini-extension.json":      "{\n  \"name\": \"x\",\n  \"version\": \"0.1.0\"\n}\n",
+		".claude-plugin/plugin.json": "{\"version\":\"0.1.0\",\"meta\":{\"version\":\"0.1.0\"}}\n",
+		".codex-plugin/plugin.json":  "{\"version\":\"0.1.0\"}\n",
+		"skills/manifest.json":       "{\"skills\":{\"version\":\"9\"},\"version\":\"0.1.0\"}\n",
+	}
+	for f, c := range files {
+		gittest.Write(t, dir, f, c)
+	}
+	gittest.Commit(t.Context(), t, dir, "sites")
+	sites := []releaseSite{
+		{Path: "plugin.yaml", Pattern: `(?m)^version:\s*"?([^"\s]*)`},
+		{Path: "gemini-extension.json", Key: "version"},
+		{Path: ".*-plugin/plugin.json", Key: "version"},
+		{Path: "skills/manifest.json", Key: "version"},
+	}
+	d, _, _ := releaseDeps(t)
+	changed, paths, err := bumpScoped(t.Context(), dir, nil, sites, d, "0", "0.2.0")
+	if err != nil || len(changed) != 5 || len(paths) != 5 {
+		t.Fatalf("changed = %v paths = %v err = %v; want 5 sites", changed, paths, err)
+	}
+	for f, want := range map[string]string{
+		"plugin.yaml":                "name: x\nversion: 0.2.0\n",
+		".claude-plugin/plugin.json": "{\"version\":\"0.2.0\",\"meta\":{\"version\":\"0.1.0\"}}\n",
+		"skills/manifest.json":       "{\"skills\":{\"version\":\"9\"},\"version\":\"0.2.0\"}\n",
+	} {
+		if b, _ := os.ReadFile(filepath.Join(dir, f)); string(b) != want { //nolint:gosec // test fixture path
+			t.Errorf("%s = %q; want %q", f, b, want)
+		}
+	}
+	if _, _, err := bumpScoped(t.Context(), dir, nil, []releaseSite{{Path: ".claude-plugin/plugin.json", Key: "meta.version"}}, d, "0", "0.3.0"); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, ".claude-plugin/plugin.json")); !strings.Contains(string(b), `"meta":{"version":"0.3.0"}`) { //nolint:gosec // test fixture path
+		t.Errorf("nested key not bumped: %q", b)
+	}
+}
+
+func TestReleaseRefusesMissingSiteBeforeChanging(t *testing.T) {
+	t.Parallel()
+	dir, _ := releaseRepo(t)
+	gittest.Write(t, dir, ".rgit.toml", "[release]\nsites = [{ path = \"skills/manifest.json\", key = \"version\" }]\n")
+	gittest.Commit(t.Context(), t, dir, "config")
+	head := gittest.Head(t.Context(), t, dir)
+	d, _, stderr := releaseDeps(t)
+	if code := runReleaseWith(t.Context(), dir, []string{"v0.2.0"}, d); code != exitcode.LandSkipped || !strings.Contains(stderr.String(), "no file matches") {
+		t.Fatalf("code = %v stderr=%q; want refusal", code, stderr)
+	}
+	if got := gittest.Head(t.Context(), t, dir); got != head {
+		t.Errorf("HEAD moved")
 	}
 }

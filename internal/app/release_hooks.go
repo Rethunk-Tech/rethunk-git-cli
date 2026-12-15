@@ -26,6 +26,8 @@ type releaseSpec struct {
 	Paths   []string `toml:"paths"`
 	Hook    []string `toml:"hook"`
 	Prepare []string `toml:"prepare"`
+	// Sites are extra version files bumped in the release commit; paths are repo-root relative.
+	Sites []releaseSite `toml:"sites"`
 }
 
 // loadReleaseSpec reads the release table for component ("" is plain [release], which has no
