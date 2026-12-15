@@ -52,6 +52,8 @@ Version sites bumped when present (each printed; "no version site found" if none
   file. vendor/, testdata/ and third_party/ Go files are skipped; more than one
   remaining var Version is refused. Go CLIs versioned from git describe need no file.
 
+rgit release plan REPO... prints the release order of several repos (read-only; see its --help).
+
 COMPONENT names a [release.COMPONENT] table of .rgit.toml: the tag is its tag-prefix plus
 vX.Y.Z (cli-v1.2.3), and only the sites and CHANGELOG.md under its paths are bumped.
 
@@ -70,6 +72,9 @@ func runRelease(ctx context.Context, dir string, args []string, stdout, stderr i
 }
 
 func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) exitcode.Code {
+	if len(args) > 0 && args[0] == "plan" && (len(args) < 2 || !releaseTagRe.MatchString(args[1])) {
+		return runReleasePlan(dir, args[1:], d)
+	}
 	usage := func(msg string) exitcode.Code {
 		fmt.Fprintln(d.stderr, "rgit release: "+msg)
 		fmt.Fprintln(d.stderr, releaseUsageLine)

@@ -617,6 +617,31 @@ Rerunning `rgit release TAG` resumes at the hooks, skipping bump, commit, land, 
 prepare = ["jq --arg v \"$RGIT_RELEASE_VERSION\" '.version = $v' plugins/NAME/.claude-plugin/plugin.json > plugin.json.tmp && mv plugin.json.tmp plugins/NAME/.claude-plugin/plugin.json"]
 ```
 
+### Release order of several repos
+
+`rgit release plan REPO...` is read-only and writes nothing. A Go `require` line or `package.json`
+dependency that names another listed repo (its `go.mod` module path without `/vN`, or its
+`package.json` `name`) is an edge. It prints the levels (leaves first; `cycle: A, B` when there
+is one), each repo's newest local `vX.Y.Z` tag and whether the remote has it, each pin that lags the
+newest tag of the repo it names (`lag app: pinned v1.0.0 on lib; newest v1.1.0 (local only)`; a
+pseudo-version, a non-tag git ref or an older version counts, `link:`/`file:`/`workspace:` pins do
+not) and `push X before Y` per edge. Exit 1 when any pin lags or there is a cycle, else 0 (129 with
+no repo, 128 for a path that is not a repo). A component named `plan` is therefore not releasable
+by name.
+
+```console
+$ rgit release plan app lib mid
+level 0: lib
+level 1: mid
+level 2: app
+tag lib: v1.1.0 local only (not pushed)
+tag mid: v0.1.0 pushed
+tag app: none
+lag mid: pinned v1.0.0 on lib; newest v1.1.0 (local only)
+push lib before mid
+push mid before app
+```
+
 #### Extra version sites
 
 `sites` names files `rgit release` has no built-in site for. Each entry is a `path` (repo-root

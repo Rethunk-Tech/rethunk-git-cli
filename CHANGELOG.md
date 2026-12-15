@@ -9,6 +9,7 @@ Notable changes to `rgit`. The format follows
 ### Added
 
 - `rgit release` accepts a local tag placed after the unpushed `chore(release)` commit when only dependency bumps lie between, and pushes it as is.
+- `rgit release plan REPO...` prints the release order, lagging pins and push-before lines of several repos, read-only.
 - `[release] sites` in `.rgit.toml` bumps extra version files (JSON key path or regexp, path or glob).
 
 ## [4.1.0] - 2026-12-15
