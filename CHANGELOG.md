@@ -6,6 +6,8 @@ Notable changes to `rgit`. The format follows
 
 ## [Unreleased]
 
+## [4.1.0] - 2026-12-15
+
 ### Fixed
 
 - `rgit release` resumes from a squash-merged release and titles its release PR with the release commit subject.
