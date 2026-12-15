@@ -72,36 +72,53 @@ func commitsSinceTag(p *planRepo, d landDeps) int {
 	return n
 }
 
+type runOpts struct {
+	names, minors []string
+	push, dry     bool
+}
+
+// parseRunArgs reads the run flags; ok is false when the run should end with code (help or a usage error).
+func parseRunArgs(args []string, d landDeps) (o runOpts, code exitcode.Code, ok bool) {
+	bad := func(msg string) (runOpts, exitcode.Code, bool) {
+		fmt.Fprintln(d.stderr, "rgit release run: "+msg)
+		return o, exitcode.InvalidUsage, false
+	}
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "-h" || a == "--help":
+			fmt.Fprint(d.stdout, releaseRunHelp)
+			return o, exitcode.Success, false
+		case a == "--push":
+			o.push = true
+		case a == "--dry-run":
+			o.dry = true
+		case a == "--major":
+			return bad("a major release stays human: run rgit release vN.0.0 by hand")
+		case a == "--minor":
+			if i+1 >= len(args) {
+				return bad("--minor needs a repo name")
+			}
+			i++
+			o.minors = append(o.minors, args[i])
+		case strings.HasPrefix(a, "-"):
+			return bad(fmt.Sprintf("unrecognized argument %q", a))
+		default:
+			o.names = append(o.names, a)
+		}
+	}
+	return o, exitcode.Success, true
+}
+
 func runReleaseRun(ctx context.Context, dir string, args []string, d landDeps) exitcode.Code {
 	usage := func(msg string) exitcode.Code {
 		fmt.Fprintln(d.stderr, "rgit release run: "+msg)
 		return exitcode.InvalidUsage
 	}
-	var names, minors []string
-	push, dry := false, false
-	for i := 0; i < len(args); i++ {
-		switch a := args[i]; {
-		case a == "-h" || a == "--help":
-			fmt.Fprint(d.stdout, releaseRunHelp)
-			return exitcode.Success
-		case a == "--push":
-			push = true
-		case a == "--dry-run":
-			dry = true
-		case a == "--major":
-			return usage("a major release stays human: run rgit release vN.0.0 by hand")
-		case a == "--minor":
-			if i+1 >= len(args) {
-				return usage("--minor needs a repo name")
-			}
-			i++
-			minors = append(minors, args[i])
-		case strings.HasPrefix(a, "-"):
-			return usage(fmt.Sprintf("unrecognized argument %q", a))
-		default:
-			names = append(names, a)
-		}
+	o, code, ok := parseRunArgs(args, d)
+	if !ok {
+		return code
 	}
+	names, minors, push, dry := o.names, o.minors, o.push, o.dry
 	if len(names) == 0 {
 		return usage("no repos named")
 	}
@@ -130,7 +147,7 @@ func runReleaseRun(ctx context.Context, dir string, args []string, d landDeps) e
 		var layerReleased []*planRepo
 		for _, p := range layer {
 			// A dry run cannot see the pin-bump commit repo-ops would add, so it lists every dependent.
-			if commitsSinceTag(p, d) == 0 && !(dry && len(edges[p]) > 0) {
+			if commitsSinceTag(p, d) == 0 && (!dry || len(edges[p]) == 0) {
 				fmt.Fprintf(d.stdout, "skip %s: no commits since %s\n", p.name, p.local)
 				continue
 			}
@@ -148,32 +165,20 @@ func runReleaseRun(ctx context.Context, dir string, args []string, d landDeps) e
 			layerReleased = append(layerReleased, p)
 			released = append(released, p)
 		}
-		var applied []*planRepo
-		for _, p := range repos {
-			if !slices.Contains(applied, p) && slices.ContainsFunc(edges[p], func(o *planRepo) bool { return slices.Contains(layerReleased, o) }) {
-				applied = append(applied, p)
+		if hasApply {
+			if code := applyDependents(ctx, repos, edges, layerReleased, dry, d); code != exitcode.Success {
+				return code
 			}
-		}
-		for _, p := range applied {
-			if !hasApply {
-				continue
-			}
-			fmt.Fprintf(d.stdout, "apply %s: repo-ops apply --local-tags\n", p.name)
-			if dry {
-				continue
-			}
-			cmd := exec.CommandContext(ctx, "repo-ops", "apply", "--local-tags") //nolint:gosec // fixed arguments
-			cmd.Dir, cmd.Stdout, cmd.Stderr = p.top, d.stdout, d.stderr
-			if err := cmd.Run(); err != nil {
-				fmt.Fprintf(d.stderr, "rgit release run: stopped at %s: repo-ops apply failed: %v; earlier work stays local\n", p.name, err)
-				return exitcode.GitFailure
-			}
-			// The pin-bump commit moved HEAD past the tag; the dependent's own turn comes in a later layer.
 		}
 	}
 	if !push {
 		return exitcode.Success
 	}
+	return pushReleased(ctx, released, tags, dry, d)
+}
+
+// pushReleased pushes each released repo's tag in order through a plain release, stopping at the first failure.
+func pushReleased(ctx context.Context, released []*planRepo, tags map[*planRepo]string, dry bool, d landDeps) exitcode.Code {
 	for _, p := range released {
 		fmt.Fprintf(d.stdout, "push %s %s\n", p.name, tags[p])
 		if dry {
@@ -182,6 +187,26 @@ func runReleaseRun(ctx context.Context, dir string, args []string, d landDeps) e
 		if code := runReleaseWith(ctx, "", []string{"--repo", p.top, tags[p]}, d); code != exitcode.Success {
 			fmt.Fprintf(d.stderr, "rgit release run: stopped at %s: push of %s failed (exit %d)\n", p.name, tags[p], int(code))
 			return code
+		}
+	}
+	return exitcode.Success
+}
+
+// applyDependents runs repo-ops apply --local-tags in each repo that depends on a repo released in this layer.
+func applyDependents(ctx context.Context, repos []*planRepo, edges map[*planRepo][]*planRepo, layerReleased []*planRepo, dry bool, d landDeps) exitcode.Code {
+	for _, p := range repos {
+		if !slices.ContainsFunc(edges[p], func(o *planRepo) bool { return slices.Contains(layerReleased, o) }) {
+			continue
+		}
+		fmt.Fprintf(d.stdout, "apply %s: repo-ops apply --local-tags\n", p.name)
+		if dry {
+			continue
+		}
+		cmd := exec.CommandContext(ctx, "repo-ops", "apply", "--local-tags")
+		cmd.Dir, cmd.Stdout, cmd.Stderr = p.top, d.stdout, d.stderr
+		if err := cmd.Run(); err != nil {
+			fmt.Fprintf(d.stderr, "rgit release run: stopped at %s: repo-ops apply failed: %v; earlier work stays local\n", p.name, err)
+			return exitcode.GitFailure
 		}
 	}
 	return exitcode.Success

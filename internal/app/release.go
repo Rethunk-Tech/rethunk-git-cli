@@ -72,12 +72,23 @@ func runRelease(ctx context.Context, dir string, args []string, stdout, stderr i
 	return runReleaseWith(ctx, dir, args, defaultLandDeps(ctx, stdout, stderr))
 }
 
-func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) exitcode.Code {
-	if len(args) > 0 && args[0] == "run" && (len(args) < 2 || !releaseTagRe.MatchString(args[1])) {
-		return runReleaseRun(ctx, dir, args[1:], d)
+// releaseSubcommand runs plan or run when args name one rather than a version.
+func releaseSubcommand(ctx context.Context, dir string, args []string, d landDeps) (exitcode.Code, bool) {
+	if len(args) == 0 || (len(args) > 1 && releaseTagRe.MatchString(args[1])) {
+		return 0, false
 	}
-	if len(args) > 0 && args[0] == "plan" && (len(args) < 2 || !releaseTagRe.MatchString(args[1])) {
-		return runReleasePlan(dir, args[1:], d)
+	switch args[0] {
+	case "plan":
+		return runReleasePlan(dir, args[1:], d), true
+	case "run":
+		return runReleaseRun(ctx, dir, args[1:], d), true
+	}
+	return 0, false
+}
+
+func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) exitcode.Code {
+	if code, ok := releaseSubcommand(ctx, dir, args, d); ok {
+		return code
 	}
 	usage := func(msg string) exitcode.Code {
 		fmt.Fprintln(d.stderr, "rgit release: "+msg)

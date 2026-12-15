@@ -46,7 +46,7 @@ func TestReleaseRunChainsLayersAndPushesLeafFirst(t *testing.T) { //nolint:paral
 	log := fakeRepoOps(t)
 	b := func(p string) string { return filepath.Base(p) }
 
-	d, stdout, stderr := releaseDeps(t)
+	d, _, stderr := releaseDeps(t)
 	if code := runReleaseWith(t.Context(), "", []string{"run", "--dry-run", "--push", top, leaf, mid}, d); code != exitcode.Success {
 		t.Fatalf("dry code = %v %q", code, stderr)
 	}
@@ -57,7 +57,7 @@ func TestReleaseRunChainsLayersAndPushesLeafFirst(t *testing.T) { //nolint:paral
 		t.Error("dry run called repo-ops")
 	}
 
-	d, stdout, stderr = releaseDeps(t)
+	d, stdout, stderr := releaseDeps(t)
 	if code := runReleaseWith(t.Context(), "", []string{"run", "--push", "--minor", b(leaf), top, leaf, mid}, d); code != exitcode.Success {
 		t.Fatalf("code = %v stdout=%q stderr=%q", code, stdout, stderr)
 	}
@@ -75,7 +75,7 @@ func TestReleaseRunChainsLayersAndPushesLeafFirst(t *testing.T) { //nolint:paral
 		}
 		last = i
 	}
-	calls, _ := os.ReadFile(log)
+	calls := readLog(t, log)
 	if want := b(mid) + " apply --local-tags\n" + b(top) + " apply --local-tags\n"; string(calls) != want {
 		t.Errorf("repo-ops calls = %q, want %q", calls, want)
 	}
@@ -106,11 +106,17 @@ func TestReleaseRunStopsOnRedGateAndRefusesMajor(t *testing.T) { //nolint:parall
 	if strings.Contains(gitOut(t, leaf, "ls-remote", "--tags", "origin"), "v0.0.1") {
 		t.Error("pushed despite the failure")
 	}
-	if calls, _ := os.ReadFile(log); strings.Contains(string(calls), filepath.Base(top)) {
+	if calls := readLog(t, log); strings.Contains(string(calls), filepath.Base(top)) {
 		t.Errorf("applied beyond the failed layer: %q", calls)
 	}
 	d2, _, stderr2 := releaseDeps(t)
 	if code := runReleaseWith(t.Context(), "", []string{"run", "--major", leaf}, d2); code != exitcode.InvalidUsage || !strings.Contains(stderr2.String(), "human") {
 		t.Errorf("major: code = %v %q", code, stderr2)
 	}
+}
+
+func readLog(t *testing.T, path string) []byte {
+	t.Helper()
+	b, _ := os.ReadFile(filepath.Clean(path))
+	return b
 }
