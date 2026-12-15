@@ -6,6 +6,11 @@ Notable changes to `rgit`. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `rgit release` accepts a local tag placed after the unpushed `chore(release)` commit when only dependency bumps lie between, and pushes it as is.
+- `[release] sites` in `.rgit.toml` bumps extra version files (JSON key path or regexp, path or glob).
+
 ## [4.1.0] - 2026-12-15
 
 ### Fixed
