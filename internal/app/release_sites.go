@@ -51,19 +51,11 @@ func planSites(repo string, sites []releaseSite, ver string) ([]siteEdit, error)
 			if err != nil {
 				return nil, fmt.Errorf("[release] sites: %s: %w", rel, err)
 			}
-			s := string(b)
-			lo, hi := -1, -1
-			if re != nil {
-				if m := re.FindStringSubmatchIndex(s); m != nil {
-					lo, hi = m[2], m[3]
-				}
-			} else {
-				lo, hi = jsonStringSpan(s, strings.Split(st.Key, "."))
+			out, err := siteContent(rel, string(b), st, re, ver)
+			if err != nil {
+				return nil, err
 			}
-			if lo < 0 {
-				return nil, fmt.Errorf("[release] sites: %s has no %s", rel, orStr(st.Key, st.Pattern))
-			}
-			edits = append(edits, siteEdit{rel, s[:lo] + ver + s[hi:]})
+			edits = append(edits, siteEdit{rel, out})
 		}
 	}
 	return edits, nil
@@ -137,4 +129,20 @@ func jsonStringSpan(s string, keys []string) (lo, hi int) {
 		}
 	}
 	return -1, -1
+}
+
+// siteContent is s with the version of one site replaced.
+func siteContent(rel, s string, st releaseSite, re *regexp.Regexp, ver string) (string, error) {
+	lo, hi := -1, -1
+	if re != nil {
+		if m := re.FindStringSubmatchIndex(s); m != nil {
+			lo, hi = m[2], m[3]
+		}
+	} else {
+		lo, hi = jsonStringSpan(s, strings.Split(st.Key, "."))
+	}
+	if lo < 0 {
+		return "", fmt.Errorf("[release] sites: %s has no %s", rel, orStr(st.Key, st.Pattern))
+	}
+	return s[:lo] + ver + s[hi:], nil
 }

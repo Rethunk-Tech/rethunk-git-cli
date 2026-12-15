@@ -102,9 +102,7 @@ func loadPlanRepo(repo string, d landDeps) (*planRepo, error) {
 		if json.Unmarshal(b, &pj) == nil {
 			p.pkg = pj.Name
 			for _, m := range []map[string]string{pj.Deps, pj.Dev, pj.Peer, pj.Opt} {
-				for k, v := range m {
-					p.deps[k] = v
-				}
+				maps.Copy(p.deps, m)
 			}
 		}
 	}
@@ -148,11 +146,12 @@ func pinLags(spec, newest string) string {
 }
 
 func runReleasePlan(dir string, args []string, d landDeps) exitcode.Code {
-	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
+	if len(args) == 0 {
+		fmt.Fprint(d.stderr, releasePlanHelp)
+		return exitcode.InvalidUsage
+	}
+	if slices.Contains(args, "-h") || slices.Contains(args, "--help") {
 		fmt.Fprint(d.stdout, releasePlanHelp)
-		if len(args) == 0 {
-			return exitcode.InvalidUsage
-		}
 		return exitcode.Success
 	}
 	var repos []*planRepo
@@ -184,7 +183,17 @@ func runReleasePlan(dir string, args []string, d landDeps) exitcode.Code {
 			}
 		}
 	}
-	fail := false
+	cyclic := printPlanLevels(repos, edges, d)
+	printPlanTags(repos, d)
+	lagging := printPlanPins(repos, edges, d)
+	if cyclic || lagging {
+		return exitcode.LandRed
+	}
+	return exitcode.Success
+}
+
+// printPlanLevels prints the topological levels and reports whether a cycle remains.
+func printPlanLevels(repos []*planRepo, edges map[*planRepo][]*planRepo, d landDeps) bool {
 	done := map[*planRepo]bool{}
 	for level := 0; len(done) < len(repos); level++ {
 		var names []string
@@ -203,14 +212,17 @@ func runReleasePlan(dir string, args []string, d landDeps) exitcode.Code {
 				}
 			}
 			fmt.Fprintln(d.stdout, "cycle: "+strings.Join(rest, ", "))
-			fail = true
-			break
+			return true
 		}
 		for _, p := range batch {
 			done[p] = true
 		}
 		fmt.Fprintf(d.stdout, "level %d: %s\n", level, strings.Join(names, ", "))
 	}
+	return false
+}
+
+func printPlanTags(repos []*planRepo, d landDeps) {
 	for _, p := range repos {
 		switch {
 		case p.local == "" && p.remote == "":
@@ -223,6 +235,11 @@ func runReleasePlan(dir string, args []string, d landDeps) exitcode.Code {
 			fmt.Fprintf(d.stdout, "tag %s: %s local only (not pushed)\n", p.name, p.local)
 		}
 	}
+}
+
+// printPlanPins prints lagging pins and push-before lines and reports whether any pin lags.
+func printPlanPins(repos []*planRepo, edges map[*planRepo][]*planRepo, d landDeps) bool {
+	fail := false
 	for _, p := range repos {
 		for _, o := range edges[p] {
 			newest, where := newestTag([]string{o.local, o.remote}), "pushed"
@@ -236,8 +253,5 @@ func runReleasePlan(dir string, args []string, d landDeps) exitcode.Code {
 			fmt.Fprintf(d.stdout, "push %s before %s\n", o.name, p.name)
 		}
 	}
-	if fail {
-		return exitcode.LandRed
-	}
-	return exitcode.Success
+	return fail
 }
