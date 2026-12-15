@@ -363,7 +363,10 @@ repo.
 Reports git on `PATH` and its version vs
 [`INSTALL.md`](INSTALL.md#prerequisites), `gate` and `gh` (optional; `land`
 runs the first and reads branch rules and opens PRs with the second), the tree-sitter CLI, language
-servers on `PATH`, and the `languages` listing. Exits 0 unless rgit
+servers on `PATH`, and the `languages` listing. A warning row `TOOL (lags clone)` appears when an installed
+rgit, repo-ops, gate, canon or bosun is older than the newest `v*` tag of its clone under
+`/usr/local/src/com.github/<Org>/<repo>`, with the reinstall command where the clone documents one (a
+missing tool or clone is skipped). Exits 0 unless rgit
 cannot function — a missing server, CLI, or below-floor git is
 informational.
 

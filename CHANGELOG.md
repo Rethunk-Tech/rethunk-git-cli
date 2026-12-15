@@ -8,6 +8,7 @@ Notable changes to `rgit`. The format follows
 
 ### Added
 
+- `rgit doctor` warns when an installed rgit, repo-ops, gate, canon or bosun lags its clone's newest `v*` tag, naming the reinstall command where documented.
 - `rgit release` accepts a local tag placed after the unpushed `chore(release)` commit when only dependency bumps lie between, and pushes it as is.
 - `rgit release plan REPO...` prints the release order, lagging pins and push-before lines of several repos, read-only.
 - `[release] sites` in `.rgit.toml` bumps extra version files (JSON key path or regexp, path or glob).
@@ -310,7 +311,6 @@ Notable changes to `rgit`. The format follows
 ### Added
 
 - `rgit commit` ends its output with what is left: dirty paths and commits ahead of upstream.
-
 ### Fixed
 
 - Renaming the last symbol in a file no longer panics.
