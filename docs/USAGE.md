@@ -581,6 +581,15 @@ committing again. A land that goes to a PR exits 14 before the tag. When the tag
 push fails, the local tag stays; the same `rgit release` pushes it (if the tag is on
 the pushed `chore(release)` commit) and installs, with no new commit.
 
+A local tag that sits after the unpushed `chore(release): TAG` commit is accepted when every commit
+between the two is a dependency bump (subject starting `chore(deps`, `build(deps` or `deps`, or a
+commit touching only `go.mod`, `go.sum`, `package.json`, `bun.lock`, `package-lock.json`,
+`pnpm-lock.yaml`, `uv.lock`, `pyproject.toml`, `Cargo.toml`, `Cargo.lock` and `CHANGELOG.md`): the
+release lands the commits (gate, push) and pushes the tag as it is, with no new release commit and
+no tag rewrite, directly or as the plain rerun after `--no-push`. Any other tag position, a tag
+not descending from that commit, a non-dependency commit in between, or a tag already on the
+remote is refused with the reason.
+
 `--no-push` (or `RGIT_RELEASE_NO_PUSH=1`) does everything but publish: bump, prepare
 commands, release commit, the gate on that commit, the annotated local tag and the local
 install. The commit push, the tag push and the `[release]` hooks are held, and the last
@@ -607,6 +616,26 @@ Rerunning `rgit release TAG` resumes at the hooks, skipping bump, commit, land, 
 [release]
 prepare = ["jq --arg v \"$RGIT_RELEASE_VERSION\" '.version = $v' plugins/NAME/.claude-plugin/plugin.json > plugin.json.tmp && mv plugin.json.tmp plugins/NAME/.claude-plugin/plugin.json"]
 ```
+
+#### Extra version sites
+
+`sites` names files `rgit release` has no built-in site for. Each entry is a `path` (repo-root
+relative; a glob such as `.*-plugin/plugin.json` covers several files) plus exactly one of `key`
+(a JSON key path, `version` or `meta.version`; the string value is replaced in place, formatting
+kept) or `pattern` (a regexp whose first capture group is the version text, for YAML and the like):
+
+```toml
+[release]
+sites = [
+  { path = "skills/manifest.json", key = "version" },
+  { path = ".claude-plugin/plugin.json", key = "version" },
+  { path = "plugin.yaml", pattern = '(?m)^version:\s*"?([^"\s]*)' },
+]
+```
+
+Each bumped file is printed (`bumped skills/manifest.json version`) and joins the release commit. A
+path with no file, a key that is absent or not a string, or a pattern with no match is refused (14)
+before anything changes. Sites also work in a `[release.COMPONENT]` table, still relative to the repo root.
 
 #### Component tags
 

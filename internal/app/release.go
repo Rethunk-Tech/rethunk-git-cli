@@ -30,7 +30,9 @@ files are dirty, the default branch is behind its upstream, HEAD is not the
 default branch, or CHANGELOG.md has no "## [X.Y.Z]" section and no entries under
 "## [Unreleased]". A red gate leaves no tag; the same release then lands the unpushed
 chore(release) commit, even under later fixes. A failed tag push leaves the local tag;
-the same release pushes it. With --no-push (or RGIT_RELEASE_NO_PUSH=1) everything but publishing runs: bump, commit,
+the same release pushes it. A local tag after the unpushed chore(release) commit, with only dependency
+bumps (chore(deps/build(deps/deps subjects, or manifest and lockfile changes) between, is accepted: the
+commits land and the tag is pushed as it is. With --no-push (or RGIT_RELEASE_NO_PUSH=1) everything but publishing runs: bump, commit,
 the gate, the local tag, the local install. The commit push, the tag push and the [release]
 hooks are held; a later plain release of the same version pushes both, then runs the hooks.
 A land that goes to a PR instead of a direct push stops
@@ -43,7 +45,9 @@ Version sites bumped when present (each printed; "no version site found" if none
   when Cargo.lock exists); a tracked Go file's var Version = "..."; build/config.yml
   info.version (any depth); the "| X.Y.x (current) | Yes |" row of SECURITY.md (a new row is inserted
   and the old one loses "(current)"); CHANGELOG.md "## [Unreleased]" (a dated
-  "## [X.Y.Z]" heading goes under a fresh one). A Go module whose path ends in /vN
+  "## [X.Y.Z]" heading goes under a fresh one); extra files named by [release] sites in .rgit.toml
+  (path or glob, plus key = "a.b" JSON key path or pattern = regexp whose first group is the version),
+  refused before any change when a path, key or match is missing. A Go module whose path ends in /vN
   and whose new major is higher is rewritten to /vM in go.mod and every tracked .go
   file. vendor/, testdata/ and third_party/ Go files are skipped; more than one
   remaining var Version is refused. Go CLIs versioned from git describe need no file.
@@ -484,8 +488,8 @@ func releaseRefusal(repo, def, tag string, paths []string, d landDeps) string {
 		}
 	}
 	if _, err := d.git.run(repo, "rev-parse", "-q", "--verify", "refs/tags/"+tag); err == nil {
-		if _, ok := resumableTag(repo, tag, d); !ok && !heldTag(repo, tag, d) {
-			return "tag " + tag + " exists locally"
+		if _, ok := resumableTag(repo, tag, d); !ok && !heldTag(repo, tag, d) && !movedTag(repo, tag, d) {
+			return "tag " + tag + " exists locally, and is not on the unpushed chore(release): " + tag + " commit or after it with only dependency bumps between"
 		}
 	}
 	if names := dirtyTracked(repo, d); len(names) > 0 {
@@ -612,6 +616,68 @@ func heldTag(repo, tag string, d landDeps) bool {
 	}
 	subj, err := d.git.run(repo, "log", "-1", "--format=%s", strings.TrimSpace(sha))
 	return err == nil && strings.TrimSpace(subj) == "chore(release): "+tag && pendingReleaseCommit(repo, tag, d)
+}
+
+// depManifests are the files a dependency-bump commit may touch besides CHANGELOG.md.
+var depManifests = map[string]bool{
+	"go.mod": true, "go.sum": true, "package.json": true, "bun.lock": true, "bun.lockb": true,
+	"package-lock.json": true, "pnpm-lock.yaml": true, "uv.lock": true, "pyproject.toml": true,
+	"Cargo.toml": true, "Cargo.lock": true, "CHANGELOG.md": true,
+}
+
+// movedTag is true when the local tag sits on a descendant of the unpushed chore(release) commit
+// and every commit after that one up to the tag is a dependency bump: a subject starting
+// chore(deps / build(deps / deps, or a commit touching only dependency manifests and CHANGELOG.md.
+func movedTag(repo, tag string, d landDeps) bool {
+	tsha, err := d.git.run(repo, "rev-parse", "-q", "--verify", "refs/tags/"+tag+"^{commit}")
+	if err != nil {
+		return false
+	}
+	tsha = strings.TrimSpace(tsha)
+	rng := "HEAD"
+	if _, err := d.git.run(repo, "rev-parse", "--verify", "-q", "@{u}"); err == nil {
+		rng = "@{u}..HEAD"
+	}
+	out, err := d.git.run(repo, "log", "--format=%H%x09%s", rng)
+	if err != nil {
+		return false
+	}
+	rel := ""
+	for line := range strings.SplitSeq(out, "\n") {
+		if sha, subj, ok := strings.Cut(strings.TrimSpace(line), "\t"); ok && subj == "chore(release): "+tag {
+			rel = sha
+			break
+		}
+	}
+	if rel == "" || rel == tsha {
+		return false
+	}
+	if _, err := d.git.run(repo, "merge-base", "--is-ancestor", rel, tsha); err != nil {
+		return false
+	}
+	if m, err := d.git.run(repo, "rev-list", "--min-parents=2", rel+".."+tsha); err != nil || strings.TrimSpace(m) != "" {
+		return false
+	}
+	between, err := d.git.run(repo, "log", "--format=%H%x09%s", rel+".."+tsha)
+	if err != nil {
+		return false
+	}
+	for line := range strings.SplitSeq(strings.TrimSpace(between), "\n") {
+		sha, subj, _ := strings.Cut(line, "\t")
+		if strings.HasPrefix(subj, "chore(deps") || strings.HasPrefix(subj, "build(deps") || strings.HasPrefix(subj, "deps") {
+			continue
+		}
+		names, err := d.git.run(repo, "diff-tree", "--no-commit-id", "--name-only", "-r", "-z", sha)
+		if err != nil {
+			return false
+		}
+		for _, n := range gitx.SplitNUL([]byte(names)) {
+			if !depManifests[filepath.Base(n)] {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 var (

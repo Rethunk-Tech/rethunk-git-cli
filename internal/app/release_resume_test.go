@@ -106,3 +106,54 @@ func TestReleasePRTitleWithEarlierCommits(t *testing.T) {
 		t.Errorf("argv = %#v; missing release title", got)
 	}
 }
+
+func TestReleaseMovedTagAfterDependencyBumps(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, file, msg string
+		tagAtRelease    bool
+		wantOK          bool
+	}{
+		{"deps subject", "x.txt", "chore(deps): bump x", false, true},
+		{"manifest only", "go.sum", "update sums", false, true},
+		{"other commit", "fix.txt", "fix: something", false, false},
+		{"tag before release", "go.sum", "update sums", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir, bare := releaseRepo(t)
+			base := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+			d, _, _ := releaseDeps(t)
+			d.gate = func(string, bool) (string, error) { return "red", errors.New("exit 1") }
+			if code := runReleaseWith(t.Context(), dir, []string{"v0.2.0"}, d); code != exitcode.LandRed {
+				t.Fatalf("first code = %v", code)
+			}
+			gittest.Write(t, dir, tc.file, "1\n")
+			gittest.Commit(t.Context(), t, dir, tc.msg)
+			at := "HEAD"
+			if tc.tagAtRelease {
+				at = base
+			}
+			gitOut(t, dir, "tag", "v0.2.0", at)
+			head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+
+			d2, stdout, stderr := releaseDeps(t)
+			code := runReleaseWith(t.Context(), dir, []string{"v0.2.0"}, d2)
+			if !tc.wantOK {
+				if code != exitcode.LandSkipped || !strings.Contains(stderr.String(), "exists locally") {
+					t.Fatalf("code = %v stdout=%q stderr=%q; want refusal", code, stdout, stderr)
+				}
+				return
+			}
+			if code != exitcode.Success {
+				t.Fatalf("code = %v stdout=%q stderr=%q", code, stdout, stderr)
+			}
+			if got := strings.TrimSpace(gitOut(t, bare, "rev-parse", "v0.2.0^{commit}")); got != head {
+				t.Errorf("remote tag at %s; want %s", got, head)
+			}
+			if n := strings.Count(gitOut(t, dir, "log", "--grep=^chore(release): v0.2.0$", "--format=%H"), "\n"); n != 1 {
+				t.Errorf("release commits = %d; want 1", n)
+			}
+		})
+	}
+}
