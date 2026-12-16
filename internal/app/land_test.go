@@ -925,6 +925,27 @@ func TestLandBranchesRedGateRestoresTips(t *testing.T) {
 	}
 }
 
+func TestLandBranchesGateIncludesAdvancedMain(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	for _, name := range []string{"a", "b"} {
+		branchWorktree(t, dir, name, name+".txt", name+"\n")
+	}
+	gittest.Write(t, dir, "main.txt", "main\n")
+	gittest.Commit(t.Context(), t, dir, "advance main")
+	mainTip := gittest.Head(t.Context(), t, dir)
+	d, _, stderr := landDepsOut(t)
+	d.gate = func(wt string, _ bool) (string, error) {
+		if _, err := d.git.run(wt, "merge-base", "--is-ancestor", mainTip, "HEAD"); err != nil {
+			t.Error("gate did not include advanced main")
+		}
+		return "", nil
+	}
+	if code := runLandWith(t.Context(), dir, []string{"--branch", "a", "--branch", "b"}, d); code != exitcode.Success {
+		t.Fatalf("code = %v stderr=%q", code, stderr.String())
+	}
+}
+
 func TestLandBranchesConflictLeavesDefault(t *testing.T) {
 	t.Parallel()
 	dir, _ := repoWithOrigin(t)
