@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -97,12 +99,28 @@ func runGateCmd(ctx context.Context, dir string, pushFollows bool) (string, *gat
 	if pushFollows && hasPrePushHook(ctx, dir) {
 		args = append(args, "--isolate")
 	}
-	cmd, limited, cancel := boundedCommand(ctx, gateTimeout, "gate", args...)
+	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	cmd := exec.CommandContext(runCtx, "gate", args...) //nolint:gosec // argv is constructed by rgit, never a shell string
+	cmd.WaitDelay = childWaitDelay
 	cmd.Stdin = nil
 	// lets a repo's gate tell a land from a worker's run, e.g. to admit it past a build-tree cap
 	cmd.Env = append(os.Environ(), "RGIT_LAND=1")
-	out, runErr := limited(cmd.CombinedOutput())
+	var captured bytes.Buffer
+	pr, pw := io.Pipe()
+	outW := &lockedWriter{mu: new(sync.Mutex), w: &captured}
+	cmd.Stdout = outW
+	cmd.Stderr = io.MultiWriter(outW, pw)
+	lim := newGateDeadline(ctx, cancel)
+	scanned := make(chan struct{})
+	go func() {
+		defer close(scanned)
+		scanGateWait(pr, lim)
+	}()
+	runErr := cmd.Run()
+	_ = pw.Close()
+	<-scanned
+	out, runErr := lim.finish(captured.Bytes(), runErr)
 	var res *gateResult
 	if b, rerr := os.ReadFile(resultPath); rerr == nil { //nolint:gosec // path in our own temp dir
 		var r gateResult

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -232,8 +233,11 @@ func hasPrePushHook(ctx context.Context, dir string) bool {
 // A stuck child must not hold rgit-land.lock for the whole fleet. These are generous, since a gate on
 // a loaded machine takes minutes; variables so a test can shorten them.
 var (
-	gateTimeout  = 30 * time.Minute
-	childTimeout = 5 * time.Minute
+	gateTimeout = 30 * time.Minute
+	// gateWaitTimeout bounds time spent queued behind another gate in the same repo; that wait is
+	// not charged to gateTimeout. A stuck foreign gate still cannot hold rgit-land.lock forever.
+	gateWaitTimeout = 45 * time.Minute
+	childTimeout    = 5 * time.Minute
 	// childWaitDelay bounds the wait for a killed child's pipes, which a grandchild can keep open.
 	childWaitDelay = 5 * time.Second
 )
@@ -267,6 +271,67 @@ func boundedCommand(ctx context.Context, limit time.Duration, name string, args 
 		return string(out) + "\n" + hit.Error() + "\n", hit
 	}
 	return cmd, limited, cancel
+}
+
+// gateDeadline is the land limit for a gate child: gateTimeout for the run, gateWaitTimeout while
+// stderr says it is queued behind another gate. arm after the waited line starts a fresh run limit.
+type gateDeadline struct {
+	parent context.Context
+	cancel context.CancelFunc
+	mu     sync.Mutex
+	timer  *time.Timer
+	kind   string
+	limit  time.Duration
+	hit    bool
+}
+
+func newGateDeadline(parent context.Context, cancel context.CancelFunc) *gateDeadline {
+	d := &gateDeadline{parent: parent, cancel: cancel}
+	d.arm("gate", gateTimeout)
+	return d
+}
+
+func (d *gateDeadline) arm(kind string, limit time.Duration) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.timer != nil {
+		d.timer.Stop()
+	}
+	d.kind, d.limit = kind, limit
+	d.timer = time.AfterFunc(limit, func() {
+		d.mu.Lock()
+		d.hit = true
+		d.mu.Unlock()
+		d.cancel()
+	})
+}
+
+func (d *gateDeadline) finish(out []byte, err error) (string, error) {
+	d.mu.Lock()
+	if d.timer != nil {
+		d.timer.Stop()
+	}
+	hit, kind, limit := d.hit, d.kind, d.limit
+	d.mu.Unlock()
+	if err == nil || d.parent.Err() != nil || !hit {
+		return string(out), err
+	}
+	hitErr := &landLimitError{name: kind, limit: limit}
+	return string(out) + "\n" + hitErr.Error() + "\n", hitErr
+}
+
+func scanGateWait(r io.Reader, d *gateDeadline) {
+	sc := bufio.NewScanner(r)
+	for sc.Scan() {
+		line := sc.Text()
+		if strings.HasPrefix(line, "gate: waiting for another gate") {
+			d.arm("gate wait", gateWaitTimeout)
+			continue
+		}
+		if strings.HasPrefix(line, "gate: waited ") && strings.Contains(line, " for another gate") {
+			d.arm("gate", gateTimeout)
+		}
+	}
 }
 
 type ghCLI struct {
