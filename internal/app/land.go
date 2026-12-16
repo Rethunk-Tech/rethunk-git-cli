@@ -502,12 +502,35 @@ func runLand(ctx context.Context, dir string, args []string, stdout, stderr io.W
 }
 
 func runLandWith(ctx context.Context, dir string, args []string, d landDeps) exitcode.Code {
-	install := false
-	push := false
-	dryRun := false
-	argJSON := false
-	var branches []string
-	var repos []string
+	p, code := parseLandArgs(dir, args, &d)
+	if p.help || code != exitcode.Success {
+		return code
+	}
+	d.asJSON = jsonFlag(ctx) || p.argJSON
+	if d.stream && !d.asJSON {
+		fmt.Fprintln(d.stderr, "rgit land: --stream needs --json")
+		fmt.Fprintln(d.stderr, landUsageLine)
+		return exitcode.InvalidUsage
+	}
+	if p.dryRun {
+		if len(p.branches) > 0 || d.sha != "" || p.push || p.install {
+			fmt.Fprintln(d.stderr, "rgit land: --dry-run combines only with --repos, --no-gate and --json")
+			fmt.Fprintln(d.stderr, landUsageLine)
+			return exitcode.InvalidUsage
+		}
+		return landDryRun(p.repos, d.asJSON, d)
+	}
+	return landDispatch(ctx, p.repos, p.branches, p.push, p.install, d.asJSON, d)
+}
+
+type parsedLand struct {
+	repos, branches       []string
+	push, install, dryRun bool
+	argJSON, help         bool
+}
+
+func parseLandArgs(dir string, args []string, d *landDeps) (parsedLand, exitcode.Code) {
+	var p parsedLand
 	reposFlag := false
 	args = normalizeValueFlags(args, map[string]string{"--repo": "--repos"}, landValueFlags)
 	for i := 0; i < len(args); i++ {
@@ -515,34 +538,42 @@ func runLandWith(ctx context.Context, dir string, args []string, d landDeps) exi
 		switch {
 		case a == "--help" || a == "-h":
 			fmt.Fprint(d.stdout, landHelp)
-			return exitcode.Success
+			p.help = true
+			return p, exitcode.Success
 		case a == "--install":
-			install = true
+			p.install = true
 		case a == "--push":
-			push = true
+			p.push = true
 		case a == "--dry-run":
-			dryRun = true
+			p.dryRun = true
 		case a == "--no-gate":
 			d.noGate = true
 		case a == "--keep-worktree":
 			d.keepWorktree = true
 		case a == "--json":
-			argJSON = true
+			p.argJSON = true
 		case a == "--stream":
 			d.stream = true
 		case a == "--repos":
 			reposFlag = true
+		case a == "--branch":
+			names, next := takeNonFlagWords(args, i)
+			if len(names) == 0 {
+				fmt.Fprintf(d.stderr, "rgit land: %s needs %s\n", a, landValueFlags[a])
+				fmt.Fprintln(d.stderr, landUsageLine)
+				return p, exitcode.InvalidUsage
+			}
+			p.branches = append(p.branches, names...)
+			i = next
 		case landValueFlags[a] != "":
 			val, next, ok := landFlagValue(args, i)
 			if !ok {
 				fmt.Fprintf(d.stderr, "rgit land: %s needs %s\n", a, landValueFlags[a])
 				fmt.Fprintln(d.stderr, landUsageLine)
-				return exitcode.InvalidUsage
+				return p, exitcode.InvalidUsage
 			}
 			i = next
 			switch a {
-			case "--branch":
-				branches = append(branches, val)
 			case "--sha":
 				d.sha = val
 			case "--jobs":
@@ -550,49 +581,35 @@ func runLandWith(ctx context.Context, dir string, args []string, d landDeps) exi
 				if !ok {
 					fmt.Fprintln(d.stderr, "rgit land: --jobs needs a positive count")
 					fmt.Fprintln(d.stderr, landUsageLine)
-					return exitcode.InvalidUsage
+					return p, exitcode.InvalidUsage
 				}
 				d.jobs = n
 			}
 		case strings.HasPrefix(a, "-"):
 			fmt.Fprintf(d.stderr, "rgit land: unrecognized argument %q\n", a)
 			fmt.Fprintln(d.stderr, landUsageLine)
-			return exitcode.InvalidUsage
+			return p, exitcode.InvalidUsage
 		default:
-			repos = append(repos, a)
+			p.repos = append(p.repos, a)
 		}
 	}
-	if reposFlag && len(repos) == 0 {
+	if reposFlag && len(p.repos) == 0 {
 		fmt.Fprintln(d.stderr, "rgit land: --repos needs a directory")
 		fmt.Fprintln(d.stderr, landUsageLine)
-		return exitcode.InvalidUsage
+		return p, exitcode.InvalidUsage
 	}
-	if len(repos) == 0 {
+	if len(p.repos) == 0 {
 		if dir != "" {
-			repos = []string{dir}
+			p.repos = []string{dir}
 		} else {
-			repos = []string{"."}
+			p.repos = []string{"."}
 		}
 	} else if dir != "" {
-		for i, r := range repos {
-			repos[i] = underDir(dir, r)
+		for i, r := range p.repos {
+			p.repos[i] = underDir(dir, r)
 		}
 	}
-	d.asJSON = jsonFlag(ctx) || argJSON
-	if d.stream && !d.asJSON {
-		fmt.Fprintln(d.stderr, "rgit land: --stream needs --json")
-		fmt.Fprintln(d.stderr, landUsageLine)
-		return exitcode.InvalidUsage
-	}
-	if dryRun {
-		if len(branches) > 0 || d.sha != "" || push || install {
-			fmt.Fprintln(d.stderr, "rgit land: --dry-run combines only with --repos, --no-gate and --json")
-			fmt.Fprintln(d.stderr, landUsageLine)
-			return exitcode.InvalidUsage
-		}
-		return landDryRun(repos, d.asJSON, d)
-	}
-	return landDispatch(ctx, repos, branches, push, install, d.asJSON, d)
+	return p, exitcode.Success
 }
 
 func landDispatch(ctx context.Context, repos, branches []string, push, install, asJSON bool, d landDeps) exitcode.Code {
@@ -613,7 +630,7 @@ func landDispatch(ctx context.Context, repos, branches []string, push, install, 
 			return exitcode.InvalidUsage
 		}
 		if len(repos) > 1 {
-			fmt.Fprintln(d.stderr, "rgit land: --branch lands one repo")
+			fmt.Fprintf(d.stderr, "rgit land: --branch lands one repo (saw %s)\n", strings.Join(repos, ", "))
 			fmt.Fprintln(d.stderr, landUsageLine)
 			return exitcode.InvalidUsage
 		}
@@ -697,6 +714,15 @@ func landFlagValue(args []string, i int) (value string, next int, ok bool) {
 		return "", i, false
 	}
 	return tail[1], i + 1, true
+}
+
+func takeNonFlagWords(args []string, i int) (vals []string, next int) {
+	next = i
+	for next+1 < len(args) && !strings.HasPrefix(args[next+1], "-") {
+		next++
+		vals = append(vals, args[next])
+	}
+	return vals, next
 }
 
 func landRepos(ctx context.Context, repos []string, asJSON, install bool, d landDeps) exitcode.Code {

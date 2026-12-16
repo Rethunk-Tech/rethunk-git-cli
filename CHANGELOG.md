@@ -6,6 +6,10 @@ Notable changes to `rgit`. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `rgit land --branch BR...` takes every following non-flag word as a branch and accepts `--repos DIR` on either side; two or more repos with `--branch` are refused with the repos named.
+
 ### Added
 
 - `rgit release run [--push] [--dry-run] [--minor REPO]... REPO...` releases the named repos in `rgit release plan` order: `release --no-push` per layer, `repo-ops apply --local-tags` in the dependents between layers, stop at the first red step, and with `--push` push leaf-first.

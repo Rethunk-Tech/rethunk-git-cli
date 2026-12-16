@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -565,6 +567,41 @@ func TestLandChildTimeoutKillsHungChild(t *testing.T) {
 	}
 	if took := time.Since(start); took > 30*time.Second {
 		t.Fatalf("hung gh held the caller for %v", took)
+	}
+}
+
+func TestLandParseBranchReposSpellings(t *testing.T) {
+	t.Parallel()
+	wantBranches := []string{"A", "B", "C"}
+	check := func(args, wantRepos []string) {
+		t.Helper()
+		var stdout, stderr strings.Builder
+		d := defaultLandDeps(t.Context(), &stdout, &stderr)
+		p, code := parseLandArgs("", args, &d)
+		if p.help || code != exitcode.Success {
+			t.Fatalf("%v: help=%v code=%v stderr=%q", args, p.help, code, stderr.String())
+		}
+		if !slices.Equal(p.branches, wantBranches) || !slices.Equal(p.repos, wantRepos) {
+			t.Errorf("%v: branches=%q repos=%q; want %q %q", args, p.branches, p.repos, wantBranches, wantRepos)
+		}
+	}
+	check([]string{"--branch", "A", "B", "C", "--repos", "DIR"}, []string{"DIR"})
+	check([]string{"--repos", "DIR", "--branch", "A", "B", "C"}, []string{"DIR"})
+	check([]string{"--branch", "A", "--branch", "B", "--branch", "C"}, []string{"."})
+
+	var stderr strings.Builder
+	d := defaultLandDeps(t.Context(), io.Discard, &stderr)
+	p, code := parseLandArgs("", []string{"--repos", "r1", "r2", "--branch", "A"}, &d)
+	if code != exitcode.Success {
+		t.Fatalf("two-repo parse code=%v stderr=%q", code, stderr.String())
+	}
+	stderr.Reset()
+	if c := landDispatch(t.Context(), p.repos, p.branches, false, false, false, d); c != exitcode.InvalidUsage {
+		t.Errorf("two-repo dispatch=%v; want InvalidUsage", c)
+	}
+	got := stderr.String()
+	if !strings.Contains(got, "r1") || !strings.Contains(got, "r2") || !strings.Contains(got, "--branch lands one repo") {
+		t.Errorf("stderr=%q; want the two repos named", got)
 	}
 }
 
