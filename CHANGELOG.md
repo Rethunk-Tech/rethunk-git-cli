@@ -8,6 +8,7 @@ Notable changes to `rgit`. The format follows
 
 ### Fixed
 
+- `rgit land` restores multi-branch tips when nothing merges, so a failed gate can be retried.
 - `rgit land --branch BR...` takes every following non-flag word as a branch and accepts `--repos DIR` on either side; two or more repos with `--branch` are refused with the repos named.
 
 ### Added

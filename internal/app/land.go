@@ -1930,23 +1930,54 @@ func landBranches(ctx context.Context, repoArg string, branches []string, instal
 		return exitcode.GitFailure
 	}
 	defer unlock()
+	tips := make(map[string]string, len(branches))
+	for _, b := range branches {
+		out, err := d.git.run(repoArg, "rev-parse", "--verify", "refs/heads/"+b)
+		if err != nil {
+			fmt.Fprintf(d.stderr, "error: cannot resolve branch %s: %s\n", b, strings.TrimSpace(out))
+			return exitcode.GitFailure
+		}
+		tips[b] = strings.TrimSpace(out)
+	}
 	var preps []landBranchPrep
+	rebased := make(map[string]string, len(branches))
+	merged := false
+	defer func() {
+		if merged {
+			return
+		}
+		for _, prep := range preps {
+			unlock, err := gitx.New(prep.wt).LockCommits(context.WithoutCancel(ctx))
+			if err != nil {
+				fmt.Fprintf(d.stderr, "error: cannot restore %s: %v\n", prep.branch, err)
+				continue
+			}
+			branch, branchErr := currentBranch(prep.wt, d)
+			if branchErr != nil || branch != prep.branch || rebased[prep.branch] == "" ||
+				headSHA(prep.wt, d) != rebased[prep.branch] || len(dirtyTracked(prep.wt, d)) > 0 {
+				fmt.Fprintf(d.stderr, "error: %s changed during land; cannot restore its original tip\n", prep.branch)
+			} else if out, err := d.git.run(prep.wt, "reset", "--keep", tips[prep.branch]); err != nil {
+				fmt.Fprintf(d.stderr, "error: cannot restore %s: %s\n", prep.branch, strings.TrimSpace(out))
+			}
+			unlock()
+		}
+		dropCreatedLandWorktrees(preps, d)
+	}()
 	chain := ""
 	for _, b := range branches {
 		prep, code := prepareLandBranch(repoArg, b, chain, true, d)
 		if code != exitcode.Success {
 			fmt.Fprintf(d.stderr, "rgit land: %s did not land (rebase onto %s); nothing merged\n", b, baseName(chain, "the default branch"))
-			dropCreatedLandWorktrees(preps, d)
 			return code
 		}
 		preps = append(preps, prep)
+		rebased[b] = headSHA(prep.wt, d)
 		chain = b
 	}
 	last := preps[len(preps)-1]
 	last.gated = headSHA(last.wt, d)
 	if last.gated == "" {
 		fmt.Fprintf(d.stderr, "error: cannot resolve HEAD of %s to gate; nothing landed\n", last.wt)
-		dropCreatedLandWorktrees(preps, d)
 		return exitcode.GitFailure
 	}
 	logPath, code := gateLandBranch(last, d)
@@ -1956,13 +1987,12 @@ func landBranches(ctx context.Context, repoArg string, branches []string, instal
 			d.branchJSON.Route = "local"
 		}
 		fmt.Fprintf(d.stderr, "rgit land: gate ran against %s (%s combined); nothing merged\n", last.branch, strings.Join(branches, ", "))
-		dropCreatedLandWorktrees(preps, d)
 		return code
 	}
 	if code := ffLandBranch(last, true, d); code != exitcode.Success {
-		dropCreatedLandWorktrees(preps, d)
 		return code
 	}
+	merged = true
 	for _, prep := range preps {
 		prep.gated = last.gated
 		sha := gitLine(prep.repo, d, "rev-parse", prep.branch)

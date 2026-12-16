@@ -898,6 +898,33 @@ func TestLandBranchesTwoShareOneGate(t *testing.T) {
 	}
 }
 
+func TestLandBranchesRedGateRestoresTips(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	tips := map[string]string{}
+	for _, name := range []string{"a", "b", "c"} {
+		_, tip := branchWorktree(t, dir, name, name+".txt", name+"\n")
+		tips[name] = tip
+	}
+	gittest.Write(t, dir, "main.txt", "main\n")
+	gittest.Commit(t.Context(), t, dir, "advance main")
+	d, _, stderr := landDepsOut(t)
+	d.gate = func(string, bool) (string, error) { return "red", errors.New("red") }
+	args := []string{"--branch", "a", "--branch", "b", "--branch", "c"}
+	if code := runLandWith(t.Context(), dir, args, d); code != exitcode.LandGateRed {
+		t.Fatalf("code = %v stderr=%q", code, stderr.String())
+	}
+	for name, tip := range tips {
+		if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", name)); got != tip {
+			t.Errorf("%s moved from %s to %s", name, tip, got)
+		}
+	}
+	d.gate = func(string, bool) (string, error) { return "", nil }
+	if code := runLandWith(t.Context(), dir, args, d); code != exitcode.Success {
+		t.Fatalf("retry code = %v stderr=%q", code, stderr.String())
+	}
+}
+
 func TestLandBranchesConflictLeavesDefault(t *testing.T) {
 	t.Parallel()
 	dir, _ := repoWithOrigin(t)
