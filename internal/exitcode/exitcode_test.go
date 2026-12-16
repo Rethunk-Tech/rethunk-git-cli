@@ -34,6 +34,7 @@ func TestCodes_MatchDocumentedTable(t *testing.T) {
 		{"LandInstallFailed", LandInstallFailed, 5},
 		{"DirtyOverlap", DirtyOverlap, 13},
 		{"LandSkipped", LandSkipped, 14},
+		{"LandDefaultMoved", LandDefaultMoved, 15},
 		{"GitFailure", GitFailure, 128},
 		{"InvalidUsage", InvalidUsage, 129},
 		{"Interrupted", Interrupted, 130},

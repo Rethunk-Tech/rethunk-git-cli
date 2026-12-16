@@ -1718,7 +1718,9 @@ type landBranchPrep struct {
 	wtCreated bool
 	// gated is the worktree HEAD the gate ran on.
 	gated string
-	opts  landPushOpts
+	// gatedDef is the default-branch tip when that gate started.
+	gatedDef string
+	opts     landPushOpts
 	// known carries the remotes read while preparing into the cleanup; nil reads them from git.
 	known *landKnown
 }
@@ -1740,6 +1742,7 @@ func landBranch(ctx context.Context, repoArg, branch string, install, noPush boo
 		dropCreatedLandWorktree(prep, d)
 		return exitcode.GitFailure
 	}
+	prep.gatedDef = gitLine(prep.repo, d, "rev-parse", "refs/heads/"+prep.def)
 	logPath, code := gateLandBranch(prep, d)
 	if code != exitcode.Success {
 		if d.branchJSON != nil {
@@ -1980,6 +1983,7 @@ func landBranches(ctx context.Context, repoArg string, branches []string, instal
 		fmt.Fprintf(d.stderr, "error: cannot resolve HEAD of %s to gate; nothing landed\n", last.wt)
 		return exitcode.GitFailure
 	}
+	last.gatedDef = gitLine(last.repo, d, "rev-parse", "refs/heads/"+last.def)
 	logPath, code := gateLandBranch(last, d)
 	if code != exitcode.Success {
 		if d.branchJSON != nil {
@@ -2133,6 +2137,9 @@ func ffLandBranch(prep landBranchPrep, noPush bool, d landDeps) exitcode.Code {
 	if prep.dirty && !noPush {
 		return exitcode.Success
 	}
+	if code := refuseDefaultMovedDuringGate(prep, d); code != exitcode.Success {
+		return code
+	}
 	// Merge the gated commit, not the branch name, which a later commit may have moved.
 	if out, err := d.git.run(prep.repo, "merge", "--ff-only", prep.gated); err != nil {
 		if overlap := mergeOverlapFiles(prep.repo, prep.branch, d); noPush && prep.dirty && len(overlap) > 0 {
@@ -2149,6 +2156,22 @@ func ffLandBranch(prep landBranchPrep, noPush bool, d landDeps) exitcode.Code {
 		return exitcode.GitFailure
 	}
 	return exitcode.Success
+}
+
+// refuseDefaultMovedDuringGate stops a fast-forward that would combine the gated
+// commit with default-branch commits the gate never saw.
+func refuseDefaultMovedDuringGate(prep landBranchPrep, d landDeps) exitcode.Code {
+	if prep.gatedDef == "" {
+		return exitcode.Success
+	}
+	now := gitLine(prep.repo, d, "rev-parse", "refs/heads/"+prep.def)
+	if now == prep.gatedDef {
+		return exitcode.Success
+	}
+	oneline, _ := d.git.run(prep.repo, "log", "--oneline", prep.gatedDef+".."+now)
+	oneline = strings.TrimSpace(oneline)
+	fmt.Fprintf(d.stderr, "error: %s moved during the gate (%s); rerun rgit land so the combination is gated; do not merge an ungated combination; nothing merged\n", prep.def, oneline)
+	return exitcode.LandDefaultMoved
 }
 
 func finishLandBranch(ctx context.Context, prep landBranchPrep, logPath string, install, noPush bool, d landDeps) exitcode.Code {

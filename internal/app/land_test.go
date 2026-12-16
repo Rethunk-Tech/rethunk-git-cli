@@ -925,6 +925,42 @@ func TestLandBranchesRedGateRestoresTips(t *testing.T) {
 	}
 }
 
+func TestLandBranchesDefaultMovedDuringGate(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	tips := map[string]string{}
+	for _, name := range []string{"a", "b"} {
+		_, tip := branchWorktree(t, dir, name, name+".txt", name+"\n")
+		tips[name] = tip
+	}
+	beforeMain := gittest.Head(t.Context(), t, dir)
+	d, _, stderr := landDepsOut(t)
+	d.gate = func(string, bool) (string, error) {
+		gittest.Write(t, dir, "during.txt", "during\n")
+		gittest.Commit(t.Context(), t, dir, "during gate")
+		return "", nil
+	}
+	args := []string{"--branch", "a", "--branch", "b"}
+	if code := runLandWith(t.Context(), dir, args, d); code != exitcode.LandDefaultMoved {
+		t.Fatalf("code = %v stderr=%q", code, stderr.String())
+	}
+	err := stderr.String()
+	if !strings.Contains(err, "during gate") || !strings.Contains(err, "rerun") || !strings.Contains(err, "ungated combination") {
+		t.Errorf("stderr = %q", err)
+	}
+	if got := gittest.Head(t.Context(), t, dir); got == beforeMain {
+		t.Error("main did not keep the during-gate commit")
+	}
+	for name, tip := range tips {
+		if got := strings.TrimSpace(gitOut(t, dir, "rev-parse", name)); got != tip {
+			t.Errorf("%s moved from %s to %s", name, tip, got)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "a.txt")); err == nil {
+		t.Error("fast-forwarded an ungated combination")
+	}
+}
+
 func TestLandBranchesGateIncludesAdvancedMain(t *testing.T) {
 	t.Parallel()
 	dir, _ := repoWithOrigin(t)

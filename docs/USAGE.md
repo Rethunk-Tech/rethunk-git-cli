@@ -536,7 +536,9 @@ bare repository is refused (exit 129), since there is no checkout to fast-forwar
 - **Several branches:** repeat `--branch` to land several locally behind
   one gate: each is rebased in the order given onto the one before, the gate runs
   once on the last (which holds them all), and a rebase conflict (exit 2, the
-  branch named) or red gate (exit 3, naming the last branch) merges nothing; on
+  branch named) or red gate (exit 3, naming the last branch) merges nothing; if
+  the default branch moves during the gate, land refuses the fast-forward (exit
+  15, the new commits named) and restores the branch tips as a red gate does; on
   green each branch's worktree and branch go, one summary line per branch. Not
   with `--push`.
 
@@ -559,6 +561,7 @@ bare repository is refused (exit 129), since there is no checkout to fast-forwar
 | Merge queue that does not enqueue | names the branch | 4 |
 | `--install` failure | the failing tail | 5 |
 | Local ff-merge refused: the dirty checkout edits files BR changes | the overlapping paths | 13 |
+| Default branch moved during the gate | the new commits; rerun | 15 |
 
 ## Release
 

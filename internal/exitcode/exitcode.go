@@ -75,6 +75,9 @@ const (
 	// dirty tracked files, wrong branch, behind origin, no upstream, not a repo.
 	LandSkipped Code = 14
 
+	// LandDefaultMoved means `land --branch`'s default branch moved while the gate ran.
+	LandDefaultMoved Code = 15
+
 	// GitFailure includes hook rejection and GPG failure, not only git's.
 	GitFailure Code = 128
 
