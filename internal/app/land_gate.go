@@ -111,7 +111,7 @@ func runGateCmd(ctx context.Context, dir string, pushFollows bool) (string, *gat
 	outW := &lockedWriter{mu: new(sync.Mutex), w: &captured}
 	cmd.Stdout = outW
 	cmd.Stderr = io.MultiWriter(outW, pw)
-	lim := newGateDeadline(ctx, cancel)
+	lim := newGateDeadline(cancel)
 	scanned := make(chan struct{})
 	go func() {
 		defer close(scanned)
@@ -120,7 +120,7 @@ func runGateCmd(ctx context.Context, dir string, pushFollows bool) (string, *gat
 	runErr := cmd.Run()
 	_ = pw.Close()
 	<-scanned
-	out, runErr := lim.finish(captured.Bytes(), runErr)
+	out, runErr := lim.finish(ctx, captured.Bytes(), runErr)
 	var res *gateResult
 	if b, rerr := os.ReadFile(resultPath); rerr == nil { //nolint:gosec // path in our own temp dir
 		var r gateResult

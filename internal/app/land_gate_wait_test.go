@@ -1,7 +1,7 @@
 package app
 
 import (
-	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,7 +18,7 @@ func TestRunGateCmdQueueWaitDoesNotConsumeRunLimit(t *testing.T) {
 	})
 	installFakeGate(t, "0.4", "0.05")
 
-	_, res, err := runGateCmd(context.Background(), t.TempDir(), false)
+	_, res, err := runGateCmd(t.Context(), t.TempDir(), false)
 	if err != nil {
 		t.Fatalf("queue wait longer than gateTimeout must not kill the run: %v", err)
 	}
@@ -36,12 +36,12 @@ func TestRunGateCmdWaitLimitKillsQueue(t *testing.T) {
 	})
 	installFakeGate(t, "1", "0")
 
-	out, _, err := runGateCmd(context.Background(), t.TempDir(), false)
+	out, _, err := runGateCmd(t.Context(), t.TempDir(), false)
 	if err == nil {
 		t.Fatal("stuck queue must hit gateWaitTimeout")
 	}
 	var lim *landLimitError
-	if !errorAs(err, &lim) || lim.name != "gate wait" {
+	if !errors.As(err, &lim) || lim.name != "gate wait" {
 		t.Fatalf("got %v", err)
 	}
 	if !strings.Contains(out, "land limit") {
@@ -58,29 +58,14 @@ func TestRunGateCmdRunLimitStillKills(t *testing.T) {
 	})
 	installFakeGate(t, "0", "1")
 
-	_, _, err := runGateCmd(context.Background(), t.TempDir(), false)
+	_, _, err := runGateCmd(t.Context(), t.TempDir(), false)
 	if err == nil {
 		t.Fatal("long run must hit gateTimeout")
 	}
 	var lim *landLimitError
-	if !errorAs(err, &lim) || lim.name != "gate" {
+	if !errors.As(err, &lim) || lim.name != "gate" {
 		t.Fatalf("got %v", err)
 	}
-}
-
-func errorAs(err error, target **landLimitError) bool {
-	for err != nil {
-		if e, ok := err.(*landLimitError); ok {
-			*target = e
-			return true
-		}
-		u, ok := err.(interface{ Unwrap() error })
-		if !ok {
-			return false
-		}
-		err = u.Unwrap()
-	}
-	return false
 }
 
 func installFakeGate(t *testing.T, waitSec, runSec string) {
@@ -113,7 +98,7 @@ fi
 sleep "${FAKE_GATE_RUN:-0}"
 exit 0
 `
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil { //nolint:gosec // fake gate on PATH must be executable
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))

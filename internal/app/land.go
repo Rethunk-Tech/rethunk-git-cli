@@ -276,7 +276,6 @@ func boundedCommand(ctx context.Context, limit time.Duration, name string, args 
 // gateDeadline is the land limit for a gate child: gateTimeout for the run, gateWaitTimeout while
 // stderr says it is queued behind another gate. arm after the waited line starts a fresh run limit.
 type gateDeadline struct {
-	parent context.Context
 	cancel context.CancelFunc
 	mu     sync.Mutex
 	timer  *time.Timer
@@ -285,8 +284,8 @@ type gateDeadline struct {
 	hit    bool
 }
 
-func newGateDeadline(parent context.Context, cancel context.CancelFunc) *gateDeadline {
-	d := &gateDeadline{parent: parent, cancel: cancel}
+func newGateDeadline(cancel context.CancelFunc) *gateDeadline {
+	d := &gateDeadline{cancel: cancel}
 	d.arm("gate", gateTimeout)
 	return d
 }
@@ -306,14 +305,14 @@ func (d *gateDeadline) arm(kind string, limit time.Duration) {
 	})
 }
 
-func (d *gateDeadline) finish(out []byte, err error) (string, error) {
+func (d *gateDeadline) finish(parent context.Context, out []byte, err error) (string, error) {
 	d.mu.Lock()
 	if d.timer != nil {
 		d.timer.Stop()
 	}
 	hit, kind, limit := d.hit, d.kind, d.limit
 	d.mu.Unlock()
-	if err == nil || d.parent.Err() != nil || !hit {
+	if err == nil || parent.Err() != nil || !hit {
 		return string(out), err
 	}
 	hitErr := &landLimitError{name: kind, limit: limit}
