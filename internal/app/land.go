@@ -2409,7 +2409,7 @@ func cwdInside(dir string) string {
 		if err == nil && (cwd == dir || strings.HasPrefix(cwd, dir+string(filepath.Separator))) {
 			pid := strings.Split(l, "/")[2]
 			// the command names a stray (a leaked headless browser, a watcher) at a glance
-			comm, _ := os.ReadFile("/proc/" + pid + "/comm")
+			comm, _ := os.ReadFile(filepath.Join("/proc", pid, "comm")) //nolint:gosec // a pid from the /proc glob above
 			return "process " + pid + " (" + strings.TrimSpace(string(comm)) + ") has its cwd in it"
 		}
 	}
