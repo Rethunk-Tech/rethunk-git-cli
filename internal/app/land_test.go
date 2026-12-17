@@ -793,7 +793,7 @@ func TestLandWorktreeBlocker(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-	if got := landWorktreeBlocker(prep, d); !strings.Contains(got, "process "+strconv.Itoa(cmd.Process.Pid)) {
+	if got := landWorktreeBlocker(prep, d); !strings.Contains(got, "process "+strconv.Itoa(cmd.Process.Pid)+" (sleep)") {
 		t.Errorf("cwd: %q", got)
 	}
 }

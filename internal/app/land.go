@@ -2407,7 +2407,10 @@ func cwdInside(dir string) string {
 	for _, l := range links {
 		cwd, err := os.Readlink(l)
 		if err == nil && (cwd == dir || strings.HasPrefix(cwd, dir+string(filepath.Separator))) {
-			return "process " + strings.Split(l, "/")[2] + " has its cwd in it"
+			pid := strings.Split(l, "/")[2]
+			// the command names a stray (a leaked headless browser, a watcher) at a glance
+			comm, _ := os.ReadFile("/proc/" + pid + "/comm")
+			return "process " + pid + " (" + strings.TrimSpace(string(comm)) + ") has its cwd in it"
 		}
 	}
 	return ""
