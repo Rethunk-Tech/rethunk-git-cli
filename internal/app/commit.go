@@ -378,21 +378,24 @@ func (r *commitRun) writeHookOutput(stderrOut, stdoutHooks []byte, failed bool) 
 	}
 }
 
-// collapseRepeats drops a line, or a run of lines, that immediately repeats
-// itself (a hook runner printing its summary twice). Distinct lines are kept.
+// collapseRepeats drops a line when it repeats the immediately preceding
+// output line. Distinct lines and repeated multi-line sequences are kept.
 func collapseRepeats(b []byte) []byte {
-	lines := strings.SplitAfter(string(b), "\n")
-	out := make([]string, 0, len(lines))
-	for _, l := range lines {
-		out = append(out, l)
-		for k := 1; 2*k <= len(out); k++ {
-			if slices.Equal(out[len(out)-2*k:len(out)-k], out[len(out)-k:]) {
-				out = out[:len(out)-k]
-				break
-			}
+	out := make([]byte, 0, len(b))
+	var previous []byte
+	for len(b) > 0 {
+		end := len(b)
+		if newline := bytes.IndexByte(b, '\n'); newline >= 0 {
+			end = newline + 1
 		}
+		line := b[:end]
+		if previous == nil || !bytes.Equal(previous, line) {
+			out = append(out, line...)
+			previous = line
+		}
+		b = b[end:]
 	}
-	return []byte(strings.Join(out, ""))
+	return out
 }
 
 // verifyCommitRefs makes a dry run fail on a --fixup/--squash/-C commit that

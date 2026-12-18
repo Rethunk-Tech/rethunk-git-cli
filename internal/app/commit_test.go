@@ -497,7 +497,7 @@ func TestCollapseRepeats(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string]string{
 		"a\na\nb\n":                 "a\nb\n",
-		"sum\n  ok\nsum\n  ok\nz\n": "sum\n  ok\nz\n",
+		"sum\n  ok\nsum\n  ok\nz\n": "sum\n  ok\nsum\n  ok\nz\n",
 		"a\nb\na\n":                 "a\nb\na\n",
 		"":                          "",
 	} {

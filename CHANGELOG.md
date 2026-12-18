@@ -11,6 +11,7 @@ Notable changes to `rgit`. The format follows
 - `rgit land --dry-run` uses cached upstream refs without fetching.
 - `rgit` streams clean output chunks through without allocating and reuses a scratch buffer when stripping control bytes.
 - `internal/gitx` parses NUL-delimited git output as views into the original bytes instead of copying each full listing.
+- `rgit commit` collapses adjacent identical hook-output lines, so processing is linear in hook output size.
 - `rgit context --brief` counts changes from git status without parsing diffs or fetching blobs.
 - `rgit diff` skips line diffs and whitespace normalization for unchanged symbols and avoids copying changed text into strings.
 - `rgit land`'s 30m gate limit starts after `gate` finishes waiting for another gate in the same repo; a separate bound covers that wait so a stuck peer cannot hold `rgit-land.lock` forever.
