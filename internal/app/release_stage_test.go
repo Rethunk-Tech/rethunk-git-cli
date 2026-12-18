@@ -269,3 +269,27 @@ func TestReleaseRefusesMissingSiteBeforeChanging(t *testing.T) {
 		t.Errorf("HEAD moved")
 	}
 }
+
+func TestReleaseBumpJSONVersionSkipsNestedVersionBeforeRoot(t *testing.T) {
+	t.Parallel()
+	in := `{
+  "dependencies": {
+    "version": "keep-me"
+  },
+  "version": "0.1.0",
+  "description": "version"
+}
+`
+	got := bumpJSONVersion(in, "0.2.0")
+	want := `{
+  "dependencies": {
+    "version": "keep-me"
+  },
+  "version": "0.2.0",
+  "description": "version"
+}
+`
+	if got != want {
+		t.Errorf("bumpJSONVersion =\n%q\nwant\n%q", got, want)
+	}
+}

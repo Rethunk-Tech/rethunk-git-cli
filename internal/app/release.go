@@ -717,7 +717,6 @@ var (
 	reSecurityRow    = regexp.MustCompile(`(?m)^\|\s*(\d+)\.(\d+)\.x \(current\)\s*\|\s*Yes\s*\|.*$`)
 	reCsprojVer      = regexp.MustCompile(`(<Version>)[^<]*(</Version>)`)
 	reThunderVer     = regexp.MustCompile(`("version_number"\s*:\s*")[^"]*(")`)
-	rePackageJSON    = regexp.MustCompile(`("version"\s*:\s*")[^"]*(")`)
 	reInfoKey        = regexp.MustCompile(`^info:\s*(#.*)?$`)
 	reYAMLVersion    = regexp.MustCompile(`^(\s+version:\s*)("[^"]*"|'[^']*'|[^\s#]*)(.*)$`)
 	reTOMLVersion    = regexp.MustCompile(`^(\s*version\s*=\s*")[^"]*(".*)$`)
@@ -1026,13 +1025,13 @@ func skipVersionPath(f string) bool {
 	return false
 }
 
-// bumpJSONVersion sets the first "version" key of s.
+// bumpJSONVersion sets the top-level "version" string of s.
 func bumpJSONVersion(s, ver string) string {
-	loc := rePackageJSON.FindStringIndex(s)
-	if loc == nil {
+	lo, hi := jsonStringSpan(s, []string{"version"})
+	if lo < 0 {
 		return s
 	}
-	return s[:loc[0]] + rePackageJSON.ReplaceAllString(s[loc[0]:loc[1]], "${1}"+ver+"${2}") + s[loc[1]:]
+	return s[:lo] + ver + s[hi:]
 }
 
 // securityRow inserts the new series' "(current)" row and demotes the old one.
