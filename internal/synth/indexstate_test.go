@@ -50,7 +50,7 @@ func TestIndexState_ExactPathAndDirectoryPrefix(t *testing.T) {
 		t.Fatalf("dir prefix: skip=%v assume=%v unmerged=%v found=%v ok=%v", skip, assume, unmerged, found, ok)
 	}
 
-	skip, assume, unmerged, found, ok = reads.indexState("dir/")
+	skip, _, _, found, ok = reads.indexState("dir/")
 	if !ok || skip || !found {
 		t.Fatalf("dir/ trailing: skip=%v found=%v ok=%v", skip, found, ok)
 	}
@@ -60,7 +60,7 @@ func TestIndexState_ExactPathAndDirectoryPrefix(t *testing.T) {
 		t.Fatalf("dirx must not include dir/: skip=%v assume=%v unmerged=%v found=%v ok=%v", skip, assume, unmerged, found, ok)
 	}
 
-	skip, assume, unmerged, found, ok = reads.indexState("di")
+	_, _, unmerged, found, ok = reads.indexState("di")
 	if !ok || found || unmerged {
 		t.Fatalf("partial name di: found=%v unmerged=%v ok=%v; want neither dir nor dirx", found, unmerged, ok)
 	}

@@ -233,7 +233,7 @@ func TestRun_BlameReusesRepository(t *testing.T) {
 	t.Setenv("GIT_TRACE", trace)
 	_, stderr, code := runApp(t, "-C", dir, "blame", "a.go:A", "a.go:B", "a.go:A")
 	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
-	data, err := os.ReadFile(trace)
+	data, err := os.ReadFile(trace) //nolint:gosec // trace file under the test temp dir
 	qt.Assert(t, qt.IsNil(err))
 	for _, command := range []string{"rev-parse --show-toplevel", "config --bool --get core.ignorecase", "ls-files -v"} {
 		if count := strings.Count(string(data), command); count > 1 {

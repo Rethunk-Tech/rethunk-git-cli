@@ -693,7 +693,7 @@ func TestClassifyAnchorSpawnCount(t *testing.T) {
 			got, err := cli.ClassifyArgs(t.Context(), args, revisions, checker, cli.GitRevisionResolver{Repo: repo})
 			qt.Assert(t, qt.IsNil(err))
 			qt.Assert(t, qt.Equals(len(got), n))
-			count, err := os.ReadFile(countFile)
+			count, err := os.ReadFile(countFile) //nolint:gosec // count file under the test temp dir
 			qt.Assert(t, qt.IsNil(err))
 			counts = append(counts, len(count))
 		}

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gittest"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
 )
 
 // Committing 20 symbols across 10 Go files of 2000 lines each.
@@ -65,10 +65,7 @@ func filePlanRetainFixture(b *testing.B, nFiles, nSymbols, nLines int) (dir stri
 		gittest.Write(b, dir, fmt.Sprintf("f%d.go", i), workFiles[i])
 	}
 
-	per := nSymbols / nFiles
-	if per < 1 {
-		per = 1
-	}
+	per := max(nSymbols/nFiles, 1)
 	targets = make([]Target, 0, nSymbols)
 	for i := 0; i < nFiles && len(targets) < nSymbols; i++ {
 		for k := 0; k < per && len(targets) < nSymbols; k++ {

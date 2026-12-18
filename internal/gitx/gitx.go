@@ -1566,8 +1566,8 @@ func sweepTempIndexes(index, gitDir string) {
 			continue
 		}
 		rest := strings.TrimPrefix(name, "rgit-index-")
-		if strings.HasPrefix(rest, "p") {
-			pidText, _, found := strings.Cut(strings.TrimPrefix(rest, "p"), "-")
+		if after, ok := strings.CutPrefix(rest, "p"); ok {
+			pidText, _, found := strings.Cut(after, "-")
 			pid, err := strconv.Atoi(pidText)
 			if !found || err != nil || pid <= 0 || runtime.GOOS == "windows" {
 				continue

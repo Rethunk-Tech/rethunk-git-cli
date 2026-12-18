@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -146,7 +147,8 @@ func TestPathEscapeCallers(t *testing.T) {
 }
 
 func pathEscapes(err error) bool {
-	_, ok := err.(*pathEscapeError)
+	pathEscapeError := &pathEscapeError{}
+	ok := errors.As(err, &pathEscapeError)
 	return ok
 }
 

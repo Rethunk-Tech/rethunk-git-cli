@@ -431,7 +431,7 @@ func expandSymbolsDir(ctx context.Context, chdir, root string, repo *gitx.Repo, 
 	if err != nil {
 		return nil, false, exitcode.Success
 	}
-	if fi, err := os.Stat(abs); err != nil || !fi.IsDir() {
+	if fi, err := os.Stat(abs); err != nil || !fi.IsDir() { //nolint:gosec,nolintlint // abs is the caller's positional, resolved under -C like git -C
 		return nil, false, exitcode.Success
 	}
 	rel, err := relToRoot(root, filepath.Clean(abs))

@@ -285,7 +285,7 @@ func readPathspecFile(dir, path string, nul bool) ([]string, error) {
 	} else {
 		var resolved string
 		if resolved, err = invocationPath(dir, path); err == nil {
-			data, err = os.ReadFile(filepath.Clean(resolved))
+			data, err = os.ReadFile(filepath.Clean(resolved)) //nolint:gosec,nolintlint // the caller's own --pathspec-from-file, resolved under -C like git; G703 fires only on some runs
 		}
 	}
 	if err != nil {

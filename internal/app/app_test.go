@@ -1492,7 +1492,7 @@ func anchorsTableExtensions(md string) (map[string]bool, error) {
 			continue
 		}
 		inTable = true
-		for _, tok := range strings.Split(extCell, ",") {
+		for tok := range strings.SplitSeq(extCell, ",") {
 			tok = strings.TrimSpace(tok)
 			tok = strings.Trim(tok, "`")
 			if strings.HasPrefix(tok, ".") {

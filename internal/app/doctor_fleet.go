@@ -52,14 +52,12 @@ func fleetLagChecks(ctx context.Context, root string, tools []fleetTool) []prere
 	slots := make([]slot, len(tools))
 	var wg sync.WaitGroup
 	for i, t := range tools {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			c, ok := fleetLagCheck(ctx, root, t)
 			if ok {
 				slots[i] = slot{check: c, hit: true}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	var out []prereq.Check

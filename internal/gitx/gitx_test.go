@@ -1637,7 +1637,7 @@ func TestSweepTempIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	unlock()
-	if data, err := os.ReadFile(indexLock); err != nil || string(data) != "other writer" {
+	if data, err := os.ReadFile(indexLock); err != nil || string(data) != "other writer" { //nolint:gosec // lock under the test repo
 		t.Fatalf("index lock changed: %q, %v", data, err)
 	}
 	if _, err := os.Stat(stale); err != nil {

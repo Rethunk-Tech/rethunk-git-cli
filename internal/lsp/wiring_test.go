@@ -180,11 +180,11 @@ func neverWiredDocDrift(wired map[string]string, limitations, install string) er
 }
 
 func langsBeforeTSOnly(body, marker string) (map[string]struct{}, error) {
-	i := strings.Index(body, marker)
-	if i < 0 {
+	before, _, ok := strings.Cut(body, marker)
+	if !ok {
 		return nil, fmt.Errorf("%q not found", marker)
 	}
-	head := strings.TrimSpace(body[:i])
+	head := strings.TrimSpace(before)
 	head = strings.ReplaceAll(head, "\n", " ")
 	head = strings.ReplaceAll(head, "**", "")
 	if j := strings.LastIndex(head, ". "); j >= 0 {
@@ -199,7 +199,7 @@ func langsBeforeTSOnly(body, marker string) (map[string]struct{}, error) {
 	}
 	head = strings.ReplaceAll(head, " and ", ", ")
 	out := map[string]struct{}{}
-	for _, p := range strings.Split(head, ",") {
+	for p := range strings.SplitSeq(head, ",") {
 		p = strings.ToLower(strings.TrimSpace(p))
 		if p == "" {
 			continue
