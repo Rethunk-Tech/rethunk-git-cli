@@ -19,6 +19,28 @@ func TestStripControl(t *testing.T) {
 	if got, want := string(stripControl([]byte(in))), "a]0;xb\tc\r\n\x00dé"; got != want {
 		t.Fatalf("got %q want %q", got, want)
 	}
+	plain := []byte("plain output")
+	if got := stripControl(plain); &got[0] != &plain[0] {
+		t.Fatal("stripControl copied a chunk that needed no filtering")
+	}
+}
+
+func TestControlWriterCleanChunkDoesNotAllocate(t *testing.T) {
+	t.Parallel()
+	input := bytes.Repeat([]byte("x"), 32*1024)
+	var buf bytes.Buffer
+	buf.Grow(len(input))
+	w := &controlWriter{w: &buf}
+
+	allocs := testing.AllocsPerRun(100, func() {
+		buf.Reset()
+		if _, err := w.Write(input); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if allocs != 0 {
+		t.Fatalf("controlWriter clean chunk allocated %.1f times per write; want 0", allocs)
+	}
 }
 
 // A C1 control or a CRLF split across two writes must be judged whole.

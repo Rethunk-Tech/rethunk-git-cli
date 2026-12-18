@@ -1217,7 +1217,47 @@ func (p *anchorParser) refusePositional(a string, have, maxPositionals int, refu
 // plus DEL and UTF-8-encoded C1 controls (U+0080-U+009F, which include CSI
 // and OSC introducers).
 func stripControl(b []byte) []byte {
-	out := make([]byte, 0, len(b))
+	if !hasControlToStrip(b) {
+		return b
+	}
+	out := append([]byte(nil), b...)
+	return stripControlInPlace(out)
+}
+
+var controlByte = func() [256]bool {
+	var table [256]bool
+	for i := 1; i < 0x20; i++ {
+		table[i] = true
+	}
+	table['\n'], table['\t'], table['\r'] = false, false, true
+	table[0x7f], table[0xc2] = true, true
+	return table
+}()
+
+func hasControlToStrip(b []byte) bool {
+	for i, c := range b {
+		if !controlByte[c] {
+			continue
+		}
+		switch c {
+		case '\r':
+			if i+1 < len(b) && b[i+1] == '\n' {
+				continue
+			}
+			return true
+		case 0xc2:
+			if i+1 < len(b) && b[i+1] >= 0x80 && b[i+1] <= 0x9f {
+				return true
+			}
+		default:
+			return true
+		}
+	}
+	return false
+}
+
+func stripControlInPlace(b []byte) []byte {
+	write := 0
 	for i := 0; i < len(b); i++ {
 		c := b[i]
 		switch {
@@ -1229,41 +1269,71 @@ func stripControl(b []byte) []byte {
 			i++
 			continue
 		}
-		out = append(out, c)
+		b[write] = c
+		write++
 	}
-	return out
+	return b[:write]
 }
 
 // controlWriter applies stripControl to everything Run writes. A trailing
 // 0xc2 or CR is held until the next byte says whether it starts a C1 control
 // or a CRLF; flush settles the held byte once output is done.
 type controlWriter struct {
-	w       io.Writer
-	pending []byte
+	w         io.Writer
+	pending   [1]byte
+	hasPending bool
+	scratch   []byte
 }
 
 func (c *controlWriter) Write(p []byte) (int, error) {
-	data := slices.Concat(c.pending, p)
-	c.pending = nil
-	if last := len(data) - 1; last >= 0 && (data[last] == 0xc2 || data[last] == '\r') {
-		c.pending = []byte{data[last]}
-		data = data[:last]
+	if !c.hasPending {
+		end := len(p)
+		if end > 0 && (p[end-1] == 0xc2 || p[end-1] == '\r') {
+			c.pending[0], c.hasPending = p[end-1], true
+			end--
+		}
+		data := p[:end]
+		if len(data) == 0 {
+			return len(p), nil
+		}
+		if !hasControlToStrip(data) {
+			if _, err := c.w.Write(data); err != nil {
+				return 0, err
+			}
+			return len(p), nil
+		}
+		c.scratch = append(c.scratch[:0], data...)
+	} else {
+		c.scratch = append(c.scratch[:0], c.pending[0])
+		c.scratch = append(c.scratch, p...)
+		c.hasPending = false
+		if last := len(c.scratch) - 1; last >= 0 && (c.scratch[last] == 0xc2 || c.scratch[last] == '\r') {
+			c.pending[0], c.hasPending = c.scratch[last], true
+			c.scratch = c.scratch[:last]
+		}
 	}
-	if len(data) == 0 {
+	if len(c.scratch) == 0 {
 		return len(p), nil
 	}
-	if _, err := c.w.Write(stripControl(data)); err != nil {
+	if hasControlToStrip(c.scratch) {
+		c.scratch = stripControlInPlace(c.scratch)
+	}
+	if _, err := c.w.Write(c.scratch); err != nil {
 		return 0, err
 	}
 	return len(p), nil
 }
 
 func (c *controlWriter) flush() error {
-	if len(c.pending) == 0 {
+	if !c.hasPending {
 		return nil
 	}
-	_, err := c.w.Write(stripControl(c.pending))
-	c.pending = nil
+	c.scratch = append(c.scratch[:0], c.pending[0])
+	c.hasPending = false
+	if hasControlToStrip(c.scratch) {
+		c.scratch = stripControlInPlace(c.scratch)
+	}
+	_, err := c.w.Write(c.scratch)
 	return err
 }
 
