@@ -501,7 +501,8 @@ The gate runs before any push, PR or queue step. A red gate pushes nothing
 for that repo: its line is `DIR: red (gate failed: NAMES; log PATH)` and land
 exits 1. If HEAD moved while the gate ran, nothing is pushed
 (`HEAD moved during the gate; nothing pushed, re-run`); if the gate edited tracked
-files, nothing is pushed and the line names them (`gate modified tracked files (NAMES)`). `--no-gate` skips the
+files or left new untracked ones, nothing is pushed and the line names them (`gate modified tracked files (NAMES)`,
+`untracked files appeared during the gate (NAMES)`). `--no-gate` skips the
 gate, for callers that already gated the commit.
 
 `--sha SHA` lands that one ahead commit (an ancestor of HEAD, not yet
@@ -555,7 +556,7 @@ bare repository is refused (exit 129), since there is no checkout to fast-forwar
 | Failure | Stderr | Exit |
 | --- | --- | --- |
 | BR's worktree has uncommitted changes | the worktree and the files | 14 |
-| The gate edited tracked files, or HEAD moved during it | the files | 14 |
+| The gate edited tracked files, left untracked ones, or HEAD moved during it | the files | 14 |
 | Rebase conflict | `conflict: hand to solver`, the worktree and the conflicting files | 2 |
 | `gate -C <worktree>` red | log path and last 40 lines | 3 |
 | Merge queue that does not enqueue | names the branch | 4 |

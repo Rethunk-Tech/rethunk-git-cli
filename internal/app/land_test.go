@@ -2974,6 +2974,19 @@ func TestLandHonestErrors(t *testing.T) {
 	}
 	gitOut(t, dir, "checkout", "-q", "--", "base.txt")
 
+	stdout.Reset()
+	d.gate = func(dir string, _ bool) (string, error) {
+		gittest.Write(t, dir, "stray.txt", "gate output\n")
+		return "", nil
+	}
+	if code := landRepos(t.Context(), []string{dir}, false, false, d); code != 1 ||
+		!strings.Contains(stdout.String(), "untracked files appeared during the gate (stray.txt)") {
+		t.Errorf("untracked file from the gate: code=%v stdout=%q", code, stdout.String())
+	}
+	if err := os.Remove(filepath.Join(dir, "stray.txt")); err != nil {
+		t.Fatal(err)
+	}
+
 	d.gate = func(string, bool) (string, error) {
 		other := t.TempDir()
 		gitOut(t, other, "clone", "-q", bare, "o")

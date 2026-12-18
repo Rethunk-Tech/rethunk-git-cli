@@ -1650,7 +1650,7 @@ func redGateNames(repo, out, logPath string, gateErr error, d landDeps) (names, 
 	return names, log
 }
 
-// gateMoved is the refusal line when HEAD or the tracked tree differs from what was gated, or cannot be read.
+// gateMoved is the refusal line when HEAD, the tracked tree or the untracked files differ from what was gated, or cannot be read.
 func gateMoved(repo, headBefore, statusBefore string, d landDeps) string {
 	now, err := snapshotGateState(repo, d)
 	if err != nil {
@@ -1661,6 +1661,10 @@ func gateMoved(repo, headBefore, statusBefore string, d landDeps) string {
 	}
 	if now.status != statusBefore {
 		return repo + ": error: gate modified tracked files (" + dirtyNames(now.status) + "); nothing pushed, commit or revert them"
+	}
+	// The baseline refused any untracked file, so one now appeared while the gate ran and may have passed it.
+	if now.untracked != "" {
+		return repo + ": error: untracked files appeared during the gate (" + now.untracked + "); nothing pushed, add or ignore them"
 	}
 	return ""
 }
