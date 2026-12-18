@@ -1630,8 +1630,15 @@ func TestCacheHome(t *testing.T) {
 	}
 	t.Setenv("XDG_CACHE_HOME", "")
 	t.Setenv("HOME", "")
-	if got := cacheHome(); got != filepath.Join(os.TempDir(), "rgit-cache") {
-		t.Errorf("cacheHome without HOME = %q; want the temp fallback", got)
+	got := cacheHome()
+	t.Cleanup(func() { _ = os.RemoveAll(got) })
+	info, err := os.Lstat(got)
+	if err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 || filepath.Dir(got) != filepath.Clean(os.TempDir()) ||
+		!strings.HasPrefix(filepath.Base(got), "rgit-cache-") || got == filepath.Join(os.TempDir(), "rgit-cache-") {
+		t.Errorf("cacheHome without HOME = %q (%v, %v); want a private per-process temp dir", got, info, err)
+	}
+	if again := cacheHome(); again != got {
+		t.Errorf("second cacheHome = %q; want the same dir %q", again, got)
 	}
 }
 

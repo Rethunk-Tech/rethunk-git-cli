@@ -561,10 +561,21 @@ func cacheHome() string {
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return filepath.Join(os.TempDir(), "rgit-cache")
+		return privateCacheDir()
 	}
 	return filepath.Join(home, ".cache")
 }
+
+// privateCacheDir is cacheHome's fallback with no home: a fresh 0700 dir per process, because a
+// fixed path under the shared temp dir could be pre-planted by another user to redirect writes.
+// If even that fails, a path under the null device makes every cache write fail instead.
+var privateCacheDir = sync.OnceValue(func() string {
+	dir, err := os.MkdirTemp("", "rgit-cache-")
+	if err != nil {
+		return filepath.Join(os.DevNull, "rgit-cache")
+	}
+	return dir
+})
 
 // landValueFlags maps each flag landFlagValue consumes to what its missing-value error asks for.
 var landValueFlags = func() map[string]string {
