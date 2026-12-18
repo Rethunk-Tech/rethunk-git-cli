@@ -93,7 +93,7 @@ No server → `[ts-only]` on stderr. A server enables the extent cross-check.
 | Language | Server | Install | How `rgit` runs it |
 | --- | --- | --- | --- |
 | Go | `gopls` | `go install golang.org/x/tools/gopls@v0.23.0` | Kept alive per repo, reused |
-| TypeScript/JavaScript | `vtsls` | `npm i -g @vtsls/language-server` | Kept alive per repo, reused |
+| TypeScript, TSX | `vtsls` | `npm i -g @vtsls/language-server` | Kept alive per repo, reused |
 | Python | `pyright-langserver` | `npm i -g pyright` | Kept alive per repo, reused |
 | Rust | `rust-analyzer` | `rustup component add rust-analyzer` | Kept alive per repo, reused |
 | Shell, Zsh | `bash-language-server` | `npm i -g bash-language-server` | Kept alive per repo, reused |

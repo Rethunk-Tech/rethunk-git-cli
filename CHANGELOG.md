@@ -8,6 +8,7 @@ Notable changes to `rgit`. The format follows
 
 ### Fixed
 
+- INSTALL.md's language-server table lists TSX for `vtsls`, matching `Servers()`.
 - `rgit-install` reads GOMOD, CGO_ENABLED, CC, GOBIN, GOPATH and CGO_CFLAGS from one `go env -json`.
 - `rgit land` refuses to push when the gate leaves a new untracked file, as it already did for edited tracked files.
 - LSP `languageId` maps `.mdx` the same as `.md` / `.markdown`.
