@@ -1617,6 +1617,51 @@ func TestLockCommitsNamesTheHolderWhileWaiting(t *testing.T) {
 	}
 }
 
+func TestSweepTempIndex(t *testing.T) {
+	t.Parallel()
+	dir, repo := gittest.New(t.Context(), t)
+	indexDir := filepath.Join(dir, ".git")
+	stale := filepath.Join(indexDir, "rgit-index-123456")
+	live := filepath.Join(indexDir, "rgit-index-p"+strconv.Itoa(os.Getpid())+"-123456")
+	for _, path := range []string{stale, live} {
+		if err := os.WriteFile(path, []byte("index"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	indexLock := filepath.Join(indexDir, "index.lock")
+	if err := os.WriteFile(indexLock, []byte("other writer"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := repo.LockCommits(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock()
+	if data, err := os.ReadFile(indexLock); err != nil || string(data) != "other writer" {
+		t.Fatalf("index lock changed: %q, %v", data, err)
+	}
+	if _, err := os.Stat(stale); err != nil {
+		t.Fatalf("legacy temp removed while index lock exists: %v", err)
+	}
+	if err := os.Remove(indexLock); err != nil {
+		t.Fatal(err)
+	}
+	unlock, err = repo.LockCommits(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Errorf("stale temp remains: %v", err)
+	}
+	if _, err := os.Stat(live); err != nil {
+		t.Errorf("live temp removed: %v", err)
+	}
+	if _, err := repo.Commit(t.Context(), gitx.CommitOptions{Messages: []string{"test: commit"}, AllowEmpty: true}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // noticeWriter closes seen on its first Write, so a test can key on the waiting notice.
 type noticeWriter struct {
 	mu   sync.Mutex

@@ -32,6 +32,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 	"unsafe"
 
@@ -1535,7 +1536,55 @@ func (r *Repo) lockCommits(ctx context.Context, notice io.Writer, after time.Dur
 	if err != nil {
 		return nil, err
 	}
-	return lockNamed(ctx, gitDir, "rgit-commit.lock", "commit", notice, after)
+	unlock, err = lockNamed(ctx, gitDir, "rgit-commit.lock", "commit", notice, after)
+	if err != nil {
+		return nil, err
+	}
+	if index, err := r.indexPath(ctx); err == nil {
+		sweepTempIndexes(index, gitDir)
+	}
+	return unlock, nil
+}
+
+// Older temp names have no PID; only sweep them in this git dir when no
+// other index lock could belong to a writer using it from another git dir.
+func sweepTempIndexes(index, gitDir string) {
+	dir := filepath.Dir(index)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	locks, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	legacySafe := dir == gitDir
+	for _, entry := range locks {
+		if strings.HasSuffix(entry.Name(), ".lock") && entry.Name() != "rgit-commit.lock" {
+			legacySafe = false
+		}
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if !entry.Type().IsRegular() || !strings.HasPrefix(name, "rgit-index-") || filepath.Join(dir, name) == index {
+			continue
+		}
+		rest := strings.TrimPrefix(name, "rgit-index-")
+		if strings.HasPrefix(rest, "p") {
+			pidText, _, found := strings.Cut(strings.TrimPrefix(rest, "p"), "-")
+			pid, err := strconv.Atoi(pidText)
+			if !found || err != nil || pid <= 0 || runtime.GOOS == "windows" {
+				continue
+			}
+			process, err := os.FindProcess(pid)
+			if err != nil || !errors.Is(process.Signal(syscall.Signal(0)), syscall.ESRCH) {
+				continue
+			}
+		} else if !legacySafe {
+			continue
+		}
+		_ = os.Remove(filepath.Join(dir, name))
+	}
 }
 
 // LockLandWithNotice serializes `rgit land` per repository: the lock lives in the common git dir, so

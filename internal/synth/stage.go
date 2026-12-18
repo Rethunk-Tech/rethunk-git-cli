@@ -1093,7 +1093,7 @@ func lockIndex(ctx context.Context, index string) (string, error) {
 // seedTempIndex copies index into a new temp file beside it. A missing index
 // leaves the temp path unused, so git creates it on first write.
 func seedTempIndex(final string) (*tempStaging, error) {
-	tmpFile, err := os.CreateTemp(filepath.Dir(final), "rgit-index-*")
+	tmpFile, err := os.CreateTemp(filepath.Dir(final), "rgit-index-p"+strconv.Itoa(os.Getpid())+"-*")
 	if err != nil {
 		return nil, err
 	}
