@@ -1,6 +1,7 @@
 package app
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -92,6 +93,61 @@ func TestCheckPathEscape(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPathEscapeCallers(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	outsideDir := t.TempDir()
+	outside := filepath.Join(outsideDir, "x.go")
+	if err := os.WriteFile(outside, []byte("package o\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "escape")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name             string
+		path             string
+		check, rel, repo bool
+	}{
+		{name: "dotdot", path: "..", check: true, repo: true},
+		{name: "dotdot-file", path: "../x", check: true, repo: true},
+		{name: "nested-climb", path: "a/../../x", check: true, repo: true},
+		{name: "abs-outside", path: outside, rel: true, repo: true},
+		{name: "symlink-escape", path: link, rel: true, repo: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			err := checkPathEscape(root, tt.path)
+			if tt.check != (err != nil) {
+				t.Errorf("checkPathEscape(%q) err=%v; wantErr %v", tt.path, err, tt.check)
+			}
+			if filepath.IsAbs(tt.path) {
+				_, err = relToRoot(root, tt.path)
+				if tt.rel != (err != nil && pathEscapes(err)) {
+					t.Errorf("relToRoot(%q) err=%v; wantEscape %v", tt.path, err, tt.rel)
+				}
+			}
+			_, err = repoPath(root, "", tt.path)
+			if tt.repo != (err != nil) {
+				t.Errorf("repoPath(%q) err=%v; wantErr %v", tt.path, err, tt.repo)
+			}
+			_, err = cli.RootRelative(root, "", tt.path)
+			rootRelErr := filepath.IsAbs(tt.path)
+			if rootRelErr != (err != nil) {
+				t.Errorf("RootRelative(%q) err=%v; wantErr %v", tt.path, err, rootRelErr)
+			}
+		})
+	}
+}
+
+func pathEscapes(err error) bool {
+	_, ok := err.(*pathEscapeError)
+	return ok
 }
 
 func TestSplitAnchor(t *testing.T) {

@@ -357,3 +357,40 @@ func TestGitPathChecker_OneSpawnCoversIndexAndHEAD(t *testing.T) {
 	// core.ignorecase once, then one listing per path.
 	qt.Assert(t, qt.Equals(info.Size(), int64(3)))
 }
+
+func TestRootRelativeEscapeTable(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	outsideDir := t.TempDir()
+	outside := filepath.Join(outsideDir, "x.go")
+	if err := os.WriteFile(outside, []byte("package o\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "escape")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name    string
+		path    string
+		wantErr bool
+	}{
+		{name: "dotdot", path: "..", wantErr: false},
+		{name: "dotdot-file", path: "../x", wantErr: false},
+		{name: "nested-climb", path: "a/../../x", wantErr: false},
+		{name: "abs-outside", path: outside, wantErr: true},
+		{name: "symlink-escape", path: link, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := RootRelative(root, "", tt.path)
+			if tt.wantErr {
+				qt.Assert(t, qt.ErrorMatches(err, `path ".*" escapes the repository root`))
+				return
+			}
+			qt.Assert(t, qt.IsNil(err))
+		})
+	}
+}

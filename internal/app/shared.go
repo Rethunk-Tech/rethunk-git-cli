@@ -71,7 +71,7 @@ func checkPathEscape(root, path string) error {
 		return nil
 	}
 	rel, err := filepath.Rel(root, filepath.Join(root, path))
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	if err != nil || cli.EscapesRoot(rel) {
 		return &pathEscapeError{path: path}
 	}
 	return nil
@@ -102,8 +102,8 @@ func relToRoot(root, abs string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := checkPathEscape(resolvedRoot, rel); err != nil {
-		return "", err
+	if cli.EscapesRoot(rel) {
+		return "", &pathEscapeError{path: rel}
 	}
 	return rel, nil
 }
@@ -117,6 +117,9 @@ func repoPath(root, prefix, path string) (string, error) {
 	p, err := cli.RootRelative(root, prefix, path)
 	if err != nil {
 		return "", err
+	}
+	if filepath.IsAbs(path) {
+		return p, nil
 	}
 	if err := checkPathEscape(root, p); err != nil {
 		return "", err

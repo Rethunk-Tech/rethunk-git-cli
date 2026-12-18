@@ -241,10 +241,17 @@ func RootRelative(root, prefix, path string) (string, error) {
 		evalPath = resolved
 	}
 	rel, err := filepath.Rel(evalRoot, evalPath)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	if err != nil || EscapesRoot(rel) {
 		return "", fmt.Errorf("path %q escapes the repository root", path)
 	}
 	return rel, nil
+}
+
+// EscapesRoot reports whether a filepath.Rel result climbs above the root
+// it was taken against. Rel itself is not here: callers keep their own
+// EvalSymlinks and error wrapping.
+func EscapesRoot(rel string) bool {
+	return rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // GitPathChecker answers rule 4 and rule 5's "exists in the worktree, index, or
