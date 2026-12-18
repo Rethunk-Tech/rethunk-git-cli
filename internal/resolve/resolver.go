@@ -440,7 +440,7 @@ func maskInvalidUTF8(src []byte) []byte {
 // are read from the caller's src, so only the parser sees it.
 // shortcut: a guard around third-party C, drop it once each grammar's scanner
 // checks digits as ASCII (markdown fixed this upstream after v0.5.1, the last
-// release with a Go module).
+// release with a Go module; the vendored v0.5.1 scanner still calls isdigit).
 func ctypeSafe(lang Language, src []byte) []byte {
 	switch lang.Name() {
 	case "markdown", "shell", "zsh":

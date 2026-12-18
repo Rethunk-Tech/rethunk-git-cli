@@ -153,22 +153,9 @@ func ExtendThroughOwnedSeparator(lang Language, src []byte, ext Extent, limit ui
 // end of document", the opposite of the decided design (lang_markdown.go's
 // mdLanguage.toplevelExtent).
 //
-// Deliberately still dispatched via a type assertion rather than a Language
-// method, unlike OwnsTrailingSeparator/MembersSitFlush/
-// AllowsRawHeadingFallback above: those three are booleans an adapter states
-// once and the shared caller branches on, so a missing case is silently
-// wrong. toplevelExtent is not a flag to branch on -- it is the whole
-// computation, needing idx, root, and src together -- so making it a
-// Language method would force every adapter to either carry this exact
-// 15-line formula itself (duplicated nine times, with no shared source of
-// truth to catch the copies drifting apart) or call back into a
-// package-level default anyway, which is what the type assertion already
-// does more directly. A
-// future grammar shaped like Markdown's -- @toplevel meaning something
-// structurally different from "span of declarations" -- gets exactly the
-// same override seam this one type assertion already provides; there being
-// only one such grammar so far is not a coincidence to design around
-// preemptively.
+// Dispatched by type assertion, not a Language method: it is a whole
+// computation over idx, root and src rather than a flag the shared caller
+// branches on, and only Markdown overrides it.
 func toplevelExtent(lang Language, src []byte, root *ts.Node, idx *index) (Extent, bool) {
 	if md, ok := lang.(*mdLanguage); ok {
 		return md.toplevelExtent(src, root, idx)
