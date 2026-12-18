@@ -307,7 +307,7 @@ func flattenFlat(syms []protocol.SymbolInformation) []Symbol {
 
 // LanguageKindForName is LanguageKindFor with a fallback to lang, a
 // resolve.Language.Name(), for a path whose extension carries no mapping
-// (shebang scripts, .mdx). The extension wins so the TypeScript/TSX/JSX/JS
+// (shebang scripts). The extension wins so the TypeScript/TSX/JSX/JS
 // split stays by extension.
 func LanguageKindForName(lang, path string) (protocol.LanguageKind, bool) {
 	if kind, ok := LanguageKindFor(path); ok {
@@ -398,7 +398,7 @@ func languageKindForExt(ext string) (kind protocol.LanguageKind, ok bool) {
 		return protocol.LanguageKindCSS, true
 	case ".scss":
 		return protocol.LanguageKindSCSS, true
-	case ".md", ".markdown":
+	case ".md", ".markdown", ".mdx":
 		return protocol.LanguageKindMarkdown, true
 	case ".html", ".htm":
 		return protocol.LanguageKindHTML, true

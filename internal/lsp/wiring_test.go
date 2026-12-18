@@ -59,6 +59,12 @@ func TestServersMap_CoversEveryResolveLanguage(t *testing.T) {
 		}
 		if !wired[info.Name] {
 			t.Errorf("resolve.Languages() has %q with no wired internal/lsp server -- wire one or add it to neverWired with a reason", info.Name)
+			continue
+		}
+		for _, ext := range info.Extensions {
+			if _, ok := lsp.LanguageKindFor("file" + ext); !ok {
+				t.Errorf("LanguageKindFor(%q) empty for wired language %q extension %q", "file"+ext, info.Name, ext)
+			}
 		}
 	}
 }
