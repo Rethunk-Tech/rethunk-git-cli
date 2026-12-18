@@ -1870,6 +1870,7 @@ func addLandWorktree(repo, branch string, d landDeps) (string, exitcode.Code) {
 		return "", exitcode.GitFailure
 	}
 	if out, err := d.git.run(repo, "worktree", "add", tmp, branch); err != nil {
+		_ = os.RemoveAll(tmp)
 		fmt.Fprintf(d.stderr, "error: %s\n", strings.TrimSpace(out))
 		return "", exitcode.GitFailure
 	}
