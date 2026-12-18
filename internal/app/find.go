@@ -514,7 +514,8 @@ type findJob struct {
 }
 
 func collectFindHits(ctx context.Context, root string, repo *gitx.Repo, ignoreCase bool, files []string, plain map[string]bool, query string, limit int) []findHit {
-	n := max(1, runtime.GOMAXPROCS(0))
+	// Wall time stops improving past 8 parse workers while memory keeps growing.
+	n := min(max(1, runtime.GOMAXPROCS(0)), 8)
 	jobs := make(chan findJob)
 	bag := findHitBag{hits: make([]findHit, 0, 64)}
 	budget := newFindBudget(findSourceBudget)
