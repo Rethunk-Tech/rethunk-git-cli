@@ -4,7 +4,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gittest"
 )
@@ -54,39 +53,18 @@ func TestLandAsksGitOncePerRepoFact(t *testing.T) {
 	}
 }
 
-// holdFetch keeps one repo's fetch open until another repo's fetch has returned.
-type holdFetch struct {
-	gitRunner
-	t           *testing.T
-	held, other string
-	otherDone   chan struct{}
-}
-
-func (h holdFetch) run(dir string, args ...string) (string, error) {
-	if args[0] != "fetch" {
-		return h.gitRunner.run(dir, args...)
-	}
-	switch dir {
-	case h.held:
-		select {
-		case <-h.otherDone:
-		case <-time.After(2 * time.Minute):
-			h.t.Error("the second repo's fetch never ran while the first was open")
-		}
-	case h.other:
-		defer close(h.otherDone)
-	}
-	return h.gitRunner.run(dir, args...)
-}
-
-// A dry run fetches its repos at once and still prints them in run order.
-func TestLandDryRunFetchesReposAtOnce(t *testing.T) {
+// A dry run reads cached refs without fetching and prints repos in run order.
+func TestLandDryRunDoesNotFetch(t *testing.T) {
 	t.Parallel()
 	app, lib := pinnedPair(t)
 	d, stdout, _ := landDepsOut(t)
 	d.jobs = 2
-	d.git = holdFetch{gitRunner: d.git, t: t, held: lib, other: app, otherDone: make(chan struct{})}
+	git := newCountVerbs(d.git)
+	d.git = git
 	runLandOK(t, d, "", "--dry-run", "--repos", app, lib)
+	if git.n["fetch"] != 0 {
+		t.Errorf("dry run fetched %d times", git.n["fetch"])
+	}
 	out := stdout.String()
 	if li, ai := strings.Index(out, "1. "+lib+": would push"), strings.Index(out, "2. "+app+": would push"); li != 0 || ai < 0 {
 		t.Errorf("stdout = %q; want lib first, then app", out)

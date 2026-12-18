@@ -1179,7 +1179,7 @@ func landOne(r string, d landDeps) landResult {
 	if d.sha != "" {
 		return landSha(repo, def, d)
 	}
-	why, behind, first := landPreconditions(repo, def, d)
+	why, behind, first := landPreconditions(repo, def, d, false)
 	if why != "" {
 		res.Kind = landSkipped
 		res.Lines = []string{repo + ": skipped (" + why + ")"}
@@ -1228,7 +1228,7 @@ func landOne(r string, d landDeps) landResult {
 
 // landPreconditions names why a land of repo would skip it before any catch-up, gate or push, or returns "" with how far it is behind its upstream.
 // The real land and --dry-run both call it, so they refuse the same repos.
-func landPreconditions(repo, def string, d landDeps) (why string, behind int, first string) {
+func landPreconditions(repo, def string, d landDeps, dryRun bool) (why string, behind int, first string) {
 	if len(dirtyTracked(repo, d)) > 0 {
 		return "dirty tracked files", 0, ""
 	}
@@ -1239,7 +1239,7 @@ func landPreconditions(repo, def string, d landDeps) (why string, behind int, fi
 	if cur != def {
 		return fmt.Sprintf("on %s, not %s", cur, def), 0, ""
 	}
-	if !d.fetched || upstreamRemote(repo, def, d) != "origin" {
+	if !dryRun && (!d.fetched || upstreamRemote(repo, def, d) != "origin") {
 		_, _ = d.git.run(repo, "fetch", "-q")
 	}
 	ahead, behind, err := aheadBehind(repo, d)

@@ -8,6 +8,7 @@ Notable changes to `rgit`. The format follows
 
 ### Fixed
 
+- `rgit land --dry-run` uses cached upstream refs without fetching.
 - `rgit context --brief` counts changes from git status without parsing diffs or fetching blobs.
 - `rgit diff` skips line diffs and whitespace normalization for unchanged symbols and avoids copying changed text into strings.
 - `rgit land`'s 30m gate limit starts after `gate` finishes waiting for another gate in the same repo; a separate bound covers that wait so a stuck peer cannot hold `rgit-land.lock` forever.

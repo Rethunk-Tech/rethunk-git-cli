@@ -25,7 +25,7 @@ func landDryRun(repos []string, asJSON bool, d landDeps) exitcode.Code {
 	if d.sha == "" {
 		ordered = orderByPins(ordered, pinDeps(ordered, d))
 	}
-	// Each repo costs a fetch and maybe a rules lookup, so they run d.jobs at once; plan keeps run order.
+	// Each repo may need a rules lookup, so they run d.jobs at once; plan keeps run order.
 	plan := make([]landDryRunRepo, len(ordered))
 	slots := make(chan struct{}, max(d.jobs, 1))
 	var wg sync.WaitGroup
@@ -72,7 +72,7 @@ func dryRunRepo(r string, d landDeps) landDryRunRepo {
 	if !ok {
 		return skip("cannot determine default branch")
 	}
-	why, behind, first := landPreconditions(repo, def, d)
+	why, behind, first := landPreconditions(repo, def, d, true)
 	if why != "" {
 		return skip(why)
 	}
