@@ -3,6 +3,8 @@ package app
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/exitcode"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
@@ -126,6 +129,10 @@ func runFind(ctx context.Context, dir string, args []string, stdout, stderr io.W
 	opts, code, done := parseFindArgs(ctx, args, stdout, stderr)
 	if done {
 		return code
+	}
+	if home, err := os.UserCacheDir(); err == nil {
+		version, _ := ctx.Value(findVersionKey{}).(string)
+		ctx = context.WithValue(ctx, findCacheKey{}, &findCache{dir: filepath.Join(home, "rgit", "find"), version: version})
 	}
 
 	searches, code := planFindSearches(ctx, dir, opts.dirs, stderr)
@@ -685,22 +692,7 @@ func findHitsInFile(ctx context.Context, root string, repo *gitx.Repo, ignoreCas
 	if filter != nil && !lang.AllowsRawHeadingFallback() && !filter.mayContain(src) {
 		return nil, true
 	}
-	dotted := strings.Contains(query, ".")
-	type ranked struct {
-		rank findRank
-		name string
-	}
-	// Extents are computed only for declarations that rank: most of a tree's
-	// declarations are not hits.
-	ranks := map[string]ranked{}
-	decls, err := resolve.DeclExtentsWhere(lang, src, func(d resolve.Declared) bool {
-		rank, name := rankFindDecl(d, query, dotted)
-		if rank == findRankNone {
-			return false
-		}
-		ranks[d.Anchor] = ranked{rank, name}
-		return true
-	})
+	decls, err := findDeclarations(ctx, lang, src)
 	if err != nil {
 		return nil, false
 	}
@@ -708,14 +700,15 @@ func findHitsInFile(ctx context.Context, root string, repo *gitx.Repo, ignoreCas
 		return nil, false
 	}
 	out := make([]findHit, 0, len(decls))
-	index := newLineIndex(src)
 	for _, decl := range decls {
-		rank, name := ranks[decl.Anchor].rank, ranks[decl.Anchor].name
-		start, end := index.lineRange(decl.Extent)
+		rank, name := rankFindDecl(decl.Declared, query, strings.Contains(query, "."))
+		if rank == findRankNone {
+			continue
+		}
 		out = append(out, findHit{
 			file:      path,
-			start:     start,
-			end:       end,
+			start:     decl.Start,
+			end:       decl.End,
 			kind:      shortFindKind(decl.Kind),
 			name:      name,
 			bodyStart: decl.Extent.Start,
@@ -727,6 +720,84 @@ func findHitsInFile(ctx context.Context, root string, repo *gitx.Repo, ignoreCas
 		})
 	}
 	return out, false
+}
+
+type findVersionKey struct{}
+type findCacheKey struct{}
+
+type findCache struct {
+	dir, version string
+	prune        sync.Once
+}
+
+type findCachedDecl struct {
+	resolve.Declared
+	Start, End int
+}
+
+func findDeclarations(ctx context.Context, lang resolve.Language, src []byte) ([]findCachedDecl, error) {
+	cache, _ := ctx.Value(findCacheKey{}).(*findCache)
+	var path string
+	if cache != nil {
+		hash := sha256.New()
+		fmt.Fprintf(hash, "find-declarations-1\x00%s\x00%s\x00", cache.version, lang.Name())
+		_, _ = hash.Write(src)
+		path = filepath.Join(cache.dir, fmt.Sprintf("%x.json", hash.Sum(nil)))
+		var saved struct {
+			Key   string
+			Decls []findCachedDecl
+		}
+		if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &saved) == nil && saved.Key == filepath.Base(path) && saved.Decls != nil {
+			valid := true
+			for _, d := range saved.Decls {
+				if d.Extent.Start > d.Extent.End || d.Extent.End > uint(len(src)) || d.Start < 1 || d.End < d.Start {
+					valid = false
+					break
+				}
+			}
+			if valid {
+				now := time.Now()
+				_ = os.Chtimes(path, now, now)
+				return saved.Decls, nil
+			}
+		}
+	}
+	decls, err := resolve.DeclExtentsWhere(lang, src, func(resolve.Declared) bool { return true })
+	if err != nil {
+		return nil, err
+	}
+	out := make([]findCachedDecl, 0, len(decls))
+	index := newLineIndex(src)
+	for _, decl := range decls {
+		start, end := index.lineRange(decl.Extent)
+		out = append(out, findCachedDecl{Declared: decl, Start: start, End: end})
+	}
+	if cache != nil && os.MkdirAll(cache.dir, 0o700) == nil {
+		cache.prune.Do(func() {
+			entries, _ := os.ReadDir(cache.dir)
+			for _, entry := range entries {
+				if info, err := entry.Info(); err == nil && entry.Type().IsRegular() && strings.HasSuffix(entry.Name(), ".json") && time.Since(info.ModTime()) > gateLogMaxAge {
+					_ = os.Remove(filepath.Join(cache.dir, entry.Name()))
+				}
+			}
+		})
+		data, err := json.Marshal(struct {
+			Key   string
+			Decls []findCachedDecl
+		}{filepath.Base(path), out})
+		if err == nil {
+			if f, err := os.CreateTemp(cache.dir, ".find-*"); err == nil {
+				name := f.Name()
+				_, writeErr := f.Write(data)
+				closeErr := f.Close()
+				if writeErr == nil && closeErr == nil {
+					_ = os.Rename(name, path)
+				}
+				_ = os.Remove(name)
+			}
+		}
+	}
+	return out, nil
 }
 
 func rankFindDecl(decl resolve.Declared, query string, dotted bool) (findRank, string) {

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/go-quicktest/qt"
 
@@ -489,4 +491,52 @@ func TestRunFindStopsAfterExactHitAmongYaml(t *testing.T) {
 	qt.Assert(t, qt.Equals(stderr, ""))
 	qt.Assert(t, qt.StringContains(stdout, "UniqueHit.go:"))
 	qt.Assert(t, qt.Not(qt.StringContains(stdout, "aaa.yaml:")))
+}
+
+func TestRunFindDeclarationCache(t *testing.T) {
+	cache := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cache)
+	dir := findRankRepo(t)
+	run := func(query string) string {
+		t.Helper()
+		out, errout, code := runApp(t, "-C", dir, "find", query)
+		qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", errout))
+		return out
+	}
+	cold := run("abc")
+	cacheDir := filepath.Join(cache, "rgit", "find")
+	entries, err := os.ReadDir(cacheDir)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.IsTrue(len(entries) > 0))
+	entryPath := filepath.Join(cacheDir, entries[0].Name())
+	old := time.Now().Add(-15 * 24 * time.Hour)
+	qt.Assert(t, qt.IsNil(os.Chtimes(entryPath, old, old)))
+	qt.Assert(t, qt.Equals(run("abc"), cold))
+	info, err := os.Stat(entryPath)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.IsTrue(info.ModTime().After(old)))
+	other := run("abcd")
+	qt.Assert(t, qt.Equals(run("abcd"), other))
+	third := run("ABC")
+	qt.Assert(t, qt.Equals(run("ABC"), third))
+	for _, entry := range entries {
+		qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(cacheDir, entry.Name()), []byte("{"), 0o600)))
+	}
+	qt.Assert(t, qt.Equals(run("abc"), cold))
+	expired := filepath.Join(cacheDir, "expired.json")
+	qt.Assert(t, qt.IsNil(os.WriteFile(expired, []byte("{}"), 0o600)))
+	qt.Assert(t, qt.IsNil(os.Chtimes(expired, old, old)))
+	writeAppFile(t, dir, "rank.go", "package demo\n\nfunc abcChanged() {}\n")
+	changed := run("abc")
+	qt.Assert(t, qt.StringContains(changed, "abcChanged"))
+	qt.Assert(t, qt.Not(qt.Equals(changed, cold)))
+	_, err = os.Stat(expired)
+	qt.Assert(t, qt.IsTrue(os.IsNotExist(err)))
+	before, err := os.ReadDir(cacheDir)
+	qt.Assert(t, qt.IsNil(err))
+	ctx := context.WithValue(t.Context(), findVersionKey{}, "different-build")
+	qt.Assert(t, qt.Equals(runFind(ctx, dir, []string{"abc"}, io.Discard, io.Discard), exitcode.Success))
+	after, err := os.ReadDir(cacheDir)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.Equals(len(after), len(before)+1))
 }

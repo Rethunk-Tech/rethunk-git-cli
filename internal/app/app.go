@@ -160,7 +160,7 @@ func Run(ctx context.Context, version string, args []string, stdout, stderr io.W
 	case "symbols":
 		return runSymbols(ctx, dir, args[1:], stdout, stderr)
 	case "find":
-		return runFind(ctx, dir, args[1:], stdout, stderr)
+		return runFind(context.WithValue(ctx, findVersionKey{}, version), dir, args[1:], stdout, stderr)
 	case "land":
 		return runLand(ctx, dir, args[1:], stdout, stderr)
 	case "release":

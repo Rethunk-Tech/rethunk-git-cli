@@ -58,11 +58,12 @@ Tree-sitter resolves; LSP **verifies** declaration-only extent (doc comment stri
 
 ## State
 
-No persistent state beyond land's caches under `$XDG_CACHE_HOME` (default `~/.cache`). Repository state is git's alone. Everything rgit writes:
+Persistent caches live under `$XDG_CACHE_HOME` (default `~/.cache`). Repository state is git's alone. Everything rgit writes:
 
 | Path | Holds |
 | --- | --- |
 | `land/`, `land-branch/` under the cache | Gate logs, pruned past 14 days on each write |
+| `rgit/find/` under the cache | Content-keyed declarations, pruned after 14 days untouched on write |
 | `rgit/github-settings.json` (and its `.lock`) under the cache | Branch rules and merge methods, 24 h; an expired entry still answers when the lookup fails. The lock serializes writers across processes; a writer that waits 10 s proceeds unlocked |
 | `rgit-commit.lock` in the git directory | The OS lock serializing every real `commit` |
 | `rgit-land.lock` in the common git directory | One `land` per repo at a time; a second waits |
