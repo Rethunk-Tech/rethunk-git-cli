@@ -2092,15 +2092,6 @@ func withEnv(env []string, key, value string) []string {
 	return append(result, prefix+value)
 }
 
-// CurrentBranch returns HEAD's branch name via `git rev-parse --abbrev-ref
-// HEAD`. Meaningful only once at least one commit exists (HEAD is
-// otherwise unborn and this fails); rgit only calls it right after a
-// commit has just succeeded, so that is always the case in practice. On a
-// detached HEAD it returns the literal "HEAD", matching git's own output.
-func (r *Repo) CurrentBranch(ctx context.Context) (string, error) {
-	return r.checkedLine(ctx, "rev-parse", "--abbrev-ref", "HEAD")
-}
-
 // Upstream reports the current branch's upstream tracking ref's own name
 // (e.g. "origin/main"), or ok=false when none is configured. Like MergeBase
 // and CheckIgnore, "no upstream configured" is a normal negative answer --

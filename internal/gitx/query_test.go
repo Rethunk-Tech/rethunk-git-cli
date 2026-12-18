@@ -497,22 +497,6 @@ func TestIgnoreCaseReportsFalseWhenTheSettingIsUnset(t *testing.T) {
 	}
 }
 
-// TestCurrentBranchNamesMainAfterTheFirstCommit pins rev-parse --abbrev-ref
-// HEAD once a commit exists: gittest forces the branch to "main", and a
-// detached HEAD is the one case that would instead return the literal "HEAD".
-func TestCurrentBranchNamesMainAfterTheFirstCommit(t *testing.T) {
-	t.Parallel()
-	_, repo := gittest.RepoWithFile(t.Context(), t, "a.txt", "a\n", "chore: initial")
-
-	got, err := repo.CurrentBranch(t.Context())
-	if err != nil {
-		t.Fatalf("CurrentBranch: %v", err)
-	}
-	if got != "main" {
-		t.Errorf("CurrentBranch = %q; want main", got)
-	}
-}
-
 // TestBlameRevisionReadsTheNamedCommitNotTheWorktree pins that BlameRevision
 // blames rev's blob: a worktree edit of the same line must not appear in the
 // output when blaming HEAD.
