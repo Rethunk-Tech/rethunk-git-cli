@@ -729,8 +729,10 @@ func findHitsInFile(ctx context.Context, root string, repo *gitx.Repo, ignoreCas
 	return out, false
 }
 
-type findVersionKey struct{}
-type findCacheKey struct{}
+type (
+	findVersionKey struct{}
+	findCacheKey   struct{}
+)
 
 type findCache struct {
 	dir, version string
@@ -742,6 +744,13 @@ type findCachedDecl struct {
 	Start, End int
 }
 
+// findCacheFile is one cached declaration listing; Key is the file's own name, so a renamed or
+// truncated file never answers for other content.
+type findCacheFile struct {
+	Key   string
+	Decls []findCachedDecl
+}
+
 func findDeclarations(ctx context.Context, lang resolve.Language, src []byte) ([]findCachedDecl, error) {
 	cache, _ := ctx.Value(findCacheKey{}).(*findCache)
 	var path string
@@ -750,23 +759,8 @@ func findDeclarations(ctx context.Context, lang resolve.Language, src []byte) ([
 		fmt.Fprintf(hash, "find-declarations-1\x00%s\x00%s\x00", cache.version, lang.Name())
 		_, _ = hash.Write(src)
 		path = filepath.Join(cache.dir, fmt.Sprintf("%x.json", hash.Sum(nil)))
-		var saved struct {
-			Key   string
-			Decls []findCachedDecl
-		}
-		if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &saved) == nil && saved.Key == filepath.Base(path) && saved.Decls != nil {
-			valid := true
-			for _, d := range saved.Decls {
-				if d.Extent.Start > d.Extent.End || d.Extent.End > uint(len(src)) || d.Start < 1 || d.End < d.Start {
-					valid = false
-					break
-				}
-			}
-			if valid {
-				now := time.Now()
-				_ = os.Chtimes(path, now, now)
-				return saved.Decls, nil
-			}
+		if saved, ok := cache.load(path, len(src)); ok {
+			return saved, nil
 		}
 	}
 	decls, err := resolve.DeclExtentsWhere(lang, src, func(resolve.Declared) bool { return true })
@@ -779,32 +773,58 @@ func findDeclarations(ctx context.Context, lang resolve.Language, src []byte) ([
 		start, end := index.lineRange(decl.Extent)
 		out = append(out, findCachedDecl{Declared: decl, Start: start, End: end})
 	}
-	if cache != nil && os.MkdirAll(cache.dir, 0o700) == nil {
-		cache.prune.Do(func() {
-			entries, _ := os.ReadDir(cache.dir)
-			for _, entry := range entries {
-				if info, err := entry.Info(); err == nil && entry.Type().IsRegular() && strings.HasSuffix(entry.Name(), ".json") && time.Since(info.ModTime()) > gateLogMaxAge {
-					_ = os.Remove(filepath.Join(cache.dir, entry.Name()))
-				}
-			}
-		})
-		data, err := json.Marshal(struct {
-			Key   string
-			Decls []findCachedDecl
-		}{filepath.Base(path), out})
-		if err == nil {
-			if f, err := os.CreateTemp(cache.dir, ".find-*"); err == nil {
-				name := f.Name()
-				_, writeErr := f.Write(data)
-				closeErr := f.Close()
-				if writeErr == nil && closeErr == nil {
-					_ = os.Rename(name, path)
-				}
-				_ = os.Remove(name)
-			}
-		}
+	if cache != nil {
+		cache.store(path, out)
 	}
 	return out, nil
+}
+
+// load returns path's declarations when every extent fits a source of srcLen bytes, and
+// touches the file so the prune keeps it.
+func (cache *findCache) load(path string, srcLen int) ([]findCachedDecl, bool) {
+	var saved findCacheFile
+	data, err := os.ReadFile(path)                                                                                   //nolint:gosec // path is a content hash under rgit's own cache dir
+	if err != nil || json.Unmarshal(data, &saved) != nil || saved.Key != filepath.Base(path) || saved.Decls == nil { //nolint:musttag // Go field names are the cache format; the binary version is in the key
+		return nil, false
+	}
+	for _, d := range saved.Decls {
+		if d.Extent.Start > d.Extent.End || d.Extent.End > uint(srcLen) || d.Start < 1 || d.End < d.Start {
+			return nil, false
+		}
+	}
+	now := time.Now()
+	_ = os.Chtimes(path, now, now)
+	return saved.Decls, true
+}
+
+// store writes decls to path through a temp file and rename, pruning stale entries once per run.
+func (cache *findCache) store(path string, decls []findCachedDecl) {
+	if os.MkdirAll(cache.dir, 0o700) != nil {
+		return
+	}
+	cache.prune.Do(func() {
+		entries, _ := os.ReadDir(cache.dir)
+		for _, entry := range entries {
+			if info, err := entry.Info(); err == nil && entry.Type().IsRegular() && strings.HasSuffix(entry.Name(), ".json") && time.Since(info.ModTime()) > gateLogMaxAge {
+				_ = os.Remove(filepath.Join(cache.dir, entry.Name()))
+			}
+		}
+	})
+	data, err := json.Marshal(findCacheFile{filepath.Base(path), decls}) //nolint:musttag // Go field names are the cache format; the binary version is in the key
+	if err != nil {
+		return
+	}
+	f, err := os.CreateTemp(cache.dir, ".find-*")
+	if err != nil {
+		return
+	}
+	name := f.Name()
+	_, writeErr := f.Write(data)
+	closeErr := f.Close()
+	if writeErr == nil && closeErr == nil {
+		_ = os.Rename(name, path)
+	}
+	_ = os.Remove(name)
 }
 
 func rankFindDecl(decl resolve.Declared, query string, dotted bool) (findRank, string) {
