@@ -13,6 +13,7 @@ package app
 
 import (
 	"bytes"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -1354,6 +1355,155 @@ func TestRun_Languages(t *testing.T) {
 	for _, want := range []string{"go", ".go", "css", ".css", "typescript", ".ts"} {
 		qt.Assert(t, qt.StringContains(stdout, want))
 	}
+}
+
+// TestRun_LanguagesDocsDrift pins the USAGE.md console dump and ANCHORS.md
+// Extensions column to resolve.Languages() / `rgit languages`. SQL is in
+// the docs as a tagged-build sample; a binary without -tags rgit_sql
+// drops that grammar from both checks so the same case holds in either
+// lane.
+func TestRun_LanguagesDocsDrift(t *testing.T) {
+	t.Parallel()
+
+	usage, err := os.ReadFile("../../docs/USAGE.md")
+	qt.Assert(t, qt.IsNil(err))
+	anchors, err := os.ReadFile("../../docs/ANCHORS.md")
+	qt.Assert(t, qt.IsNil(err))
+
+	dump, err := usageLanguagesConsole(string(usage))
+	qt.Assert(t, qt.IsNil(err))
+	langs := resolve.Languages()
+	want := languagesDumpForBuild(dump, langs)
+
+	stdout, stderr, code := runApp(t, "-C", t.TempDir(), "languages")
+	qt.Assert(t, qt.Equals(code, exitcode.Success))
+	qt.Assert(t, qt.Equals(stderr, ""))
+	qt.Assert(t, qt.Equals(stdout, want))
+
+	codeExts := languageExtensionSet(langs)
+	docExts, err := anchorsTableExtensions(string(anchors))
+	qt.Assert(t, qt.IsNil(err))
+	haveSQL := false
+	for _, l := range langs {
+		if l.Name == "sql" {
+			haveSQL = true
+			break
+		}
+	}
+	if !haveSQL {
+		delete(docExts, ".sql")
+	}
+	for ext := range codeExts {
+		if !docExts[ext] {
+			t.Errorf("Languages() extension %s missing from ANCHORS.md Extensions column", ext)
+		}
+	}
+	for ext := range docExts {
+		if !codeExts[ext] {
+			t.Errorf("ANCHORS.md extension %s missing from Languages()", ext)
+		}
+	}
+}
+
+func usageLanguagesConsole(md string) (string, error) {
+	const heading = "## Languages"
+	i := strings.Index(md, heading)
+	if i < 0 {
+		return "", fmt.Errorf("docs/USAGE.md: missing %s", heading)
+	}
+	rest := md[i:]
+	const fence = "```console"
+	j := strings.Index(rest, fence)
+	if j < 0 {
+		return "", fmt.Errorf("docs/USAGE.md: missing languages console fence")
+	}
+	rest = rest[j+len(fence):]
+	if n := strings.Index(rest, "\n"); n >= 0 {
+		rest = rest[n+1:]
+	}
+	k := strings.Index(rest, "```")
+	if k < 0 {
+		return "", fmt.Errorf("docs/USAGE.md: unclosed languages console fence")
+	}
+	block := rest[:k]
+	const prompt = "$ rgit languages\n"
+	if !strings.HasPrefix(block, prompt) {
+		return "", fmt.Errorf("docs/USAGE.md: languages console missing %q prompt", strings.TrimSuffix(prompt, "\n"))
+	}
+	return block[len(prompt):], nil
+}
+
+func languagesDumpForBuild(dump string, langs []resolve.LanguageInfo) string {
+	names := make(map[string]bool, len(langs))
+	for _, l := range langs {
+		names[l.Name] = true
+	}
+	var keep []string
+	for line := range strings.SplitSeq(strings.TrimRight(dump, "\n"), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		if names[fields[0]] {
+			keep = append(keep, line)
+		}
+	}
+	if len(keep) == 0 {
+		return ""
+	}
+	return strings.Join(keep, "\n") + "\n"
+}
+
+func languageExtensionSet(langs []resolve.LanguageInfo) map[string]bool {
+	out := map[string]bool{}
+	for _, l := range langs {
+		for _, ext := range l.Extensions {
+			out[ext] = true
+		}
+	}
+	return out
+}
+
+func anchorsTableExtensions(md string) (map[string]bool, error) {
+	const heading = "## Language support"
+	i := strings.Index(md, heading)
+	if i < 0 {
+		return nil, fmt.Errorf("docs/ANCHORS.md: missing %s", heading)
+	}
+	rest := md[i:]
+	lines := strings.Split(rest, "\n")
+	out := map[string]bool{}
+	inTable := false
+	for _, line := range lines {
+		if !strings.HasPrefix(line, "|") {
+			if inTable {
+				break
+			}
+			continue
+		}
+		cells := strings.Split(line, "|")
+		if len(cells) < 4 {
+			continue
+		}
+		extCell := strings.TrimSpace(cells[2])
+		header := strings.TrimSpace(cells[1])
+		if header == "Grammar" || strings.HasPrefix(header, "---") {
+			inTable = true
+			continue
+		}
+		inTable = true
+		for _, tok := range strings.Split(extCell, ",") {
+			tok = strings.TrimSpace(tok)
+			tok = strings.Trim(tok, "`")
+			if strings.HasPrefix(tok, ".") {
+				out[tok] = true
+			}
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("docs/ANCHORS.md: no extensions in Language support table")
+	}
+	return out, nil
 }
 
 // TestRun_LanguagesPorcelain pins the record shape docs/CODES.md commits to
