@@ -438,9 +438,13 @@ func ResolveScope(ctx context.Context, repo *gitx.Repo, opts Options) (Scope, er
 	case len(opts.Revisions) > 2:
 		return Scope{}, &UsageError{Msg: "at most two revision arguments are accepted"}
 	default:
-		base, err := repo.CommittableBase(ctx)
-		if err != nil {
-			return Scope{}, err
+		base := opts.Base
+		if base == "" {
+			var err error
+			base, err = repo.CommittableBase(ctx)
+			if err != nil {
+				return Scope{}, err
+			}
 		}
 		return Scope{Old: revSide(base), New: worktreeSide(), NumstatArgs: []string{base}, IncludeUntracked: true}, nil
 	}

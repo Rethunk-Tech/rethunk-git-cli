@@ -222,7 +222,7 @@ func TestRecentCommits(t *testing.T) {
 	dir, repo := gittest.New(t.Context(), t)
 	ctx := t.Context()
 
-	got, err := repo.RecentCommits(ctx, 3)
+	got, err := repo.RecentCommits(ctx, 3, false)
 	if err != nil {
 		t.Fatalf("RecentCommits(unborn) = %v; want no commits and no error", err)
 	}
@@ -235,7 +235,7 @@ func TestRecentCommits(t *testing.T) {
 		gittest.Commit(ctx, t, dir, msg)
 	}
 
-	got, err = repo.RecentCommits(ctx, 2)
+	got, err = repo.RecentCommits(ctx, 2, false)
 	if err != nil {
 		t.Fatalf("RecentCommits: %v", err)
 	}

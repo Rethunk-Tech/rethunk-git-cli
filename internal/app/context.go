@@ -164,10 +164,14 @@ func runContext(ctx context.Context, dir string, args []string, stdout, stderr i
 		return runContextBrief(ctx, repo, status, branchRecord, detachedRecord, asJSON, stdout, stderr)
 	}
 
-	commits, err := repo.RecentCommits(ctx, contextRecentCommitLimit)
-	if err != nil {
-		fmt.Fprintf(stderr, "rgit: %v\n", err)
-		return exitcode.GitFailure
+	unborn := status.OID == "(initial)"
+	var commits []gitx.CommitSummary
+	if !unborn {
+		commits, err = repo.RecentCommits(ctx, contextRecentCommitLimit, true)
+		if err != nil {
+			fmt.Fprintf(stderr, "rgit: %v\n", err)
+			return exitcode.GitFailure
+		}
 	}
 
 	sequencerOp, hasStash, err := repo.OpAndStash(ctx)
@@ -186,7 +190,11 @@ func runContext(ctx context.Context, dir string, args []string, stdout, stderr i
 	// HEAD, plus untracked -- is exactly what a bare `rgit diff` already
 	// reports; no scope fields are set here, guarding against a flag
 	// surface that would let this grow into a second `git status`.
-	report, err := diffpkg.Run(ctx, repo, root, diffpkg.Options{})
+	diffOpts := diffpkg.Options{}
+	if !unborn {
+		diffOpts.Base = "HEAD"
+	}
+	report, err := diffpkg.Run(ctx, repo, root, diffOpts)
 	if err != nil {
 		fmt.Fprintf(stderr, "rgit: %v\n", err)
 		return exitcode.GitFailure

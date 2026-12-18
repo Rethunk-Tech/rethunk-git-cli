@@ -194,6 +194,10 @@ type Options struct {
 	// forms.
 	Revisions []string
 
+	// Base, when set, is the default-scope old side (HEAD on a born
+	// branch). Empty leaves ResolveScope to call CommittableBase.
+	Base string
+
 	// Files are pathspecs that scope the git-level query: --file values
 	// plus bare KindPathspec positionals. Passed to git verbatim.
 	Files []string

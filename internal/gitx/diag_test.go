@@ -7,6 +7,7 @@ import (
 	"github.com/go-quicktest/qt"
 
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gittest"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
 )
 
 func TestHasStash(t *testing.T) {
@@ -42,11 +43,13 @@ func TestSparseCheckout(t *testing.T) {
 	qt.Assert(t, qt.IsFalse(sparse))
 
 	gittest.Git(t.Context(), t, dir, "config", "core.sparseCheckout", "true")
+	repo = gitx.New(dir)
 	sparse, err = repo.SparseCheckout(ctx)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.IsTrue(sparse))
 
 	gittest.Git(t.Context(), t, dir, "config", "--unset", "core.sparseCheckout")
+	repo = gitx.New(dir)
 	sparse, err = repo.SparseCheckout(ctx)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.IsFalse(sparse))

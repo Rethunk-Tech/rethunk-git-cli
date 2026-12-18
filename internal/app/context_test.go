@@ -104,6 +104,33 @@ func TestRun_ContextBriefUsesStatusOnly(t *testing.T) {
 	}
 }
 
+// TestRun_ContextBornRepoSkipsDuplicateProbes pins that a born repo's
+// context command does not rev-parse HEAD again after Status, and reads
+// core.ignorecase/filemode/sparseCheckout in one config --get-regexp.
+func TestRun_ContextBornRepoSkipsDuplicateProbes(t *testing.T) {
+	dir := tempRepo(t)
+	trace := filepath.Join(t.TempDir(), "git-trace")
+	t.Setenv("GIT_TRACE", trace)
+	_, stderr, code := runApp(t, "-C", dir, "context")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr: %s", stderr))
+	data, err := os.ReadFile(trace) // #nosec G304 -- trace is inside t.TempDir.
+	qt.Assert(t, qt.IsNil(err))
+	got := string(data)
+	for _, command := range []string{
+		"rev-parse --verify --quiet HEAD",
+		"config --bool --get core.sparseCheckout",
+		"config --bool --get core.ignorecase",
+		"config --bool --get core.filemode",
+	} {
+		if n := strings.Count(got, command); n != 0 {
+			t.Errorf("%q ran %d times; want 0\ntrace: %s", command, n, data)
+		}
+	}
+	if n := strings.Count(got, "--get-regexp"); n != 1 {
+		t.Errorf("config --get-regexp ran %d times; want 1\ntrace: %s", n, data)
+	}
+}
+
 // TestRun_ContextLabelsQuotedNameFileAsDirty is the regression for git's
 // C-quoting of a name holding a quote: numstat's newline form quotes it even
 // with core.quotePath=false, so the F row named a file ChangedPaths never

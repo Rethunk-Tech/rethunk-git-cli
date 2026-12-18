@@ -43,12 +43,11 @@ import (
 type Repo struct {
 	root           string
 	env            []string
-	ignoreCaseOnce sync.Once
+	coreBoolOnce   sync.Once
+	coreBoolErr    error
 	ignoreCase     bool
-	ignoreCaseErr  error
-	fileModeOnce   sync.Once
 	fileMode       bool
-	fileModeErr    error
+	sparseCheckout bool
 	autocrlfOnce   sync.Once
 	autocrlf       string
 	autocrlfErr    error
@@ -936,35 +935,59 @@ func (r *Repo) OpAndStash(ctx context.Context) (op string, hasStash bool, err er
 // the lifetime of this Repo because the setting is repository configuration,
 // not invocation state.
 func (r *Repo) IgnoreCase(ctx context.Context) (bool, error) {
-	r.ignoreCaseOnce.Do(func() {
-		r.ignoreCase, r.ignoreCaseErr = r.configBool(ctx, "core.ignorecase", false)
-	})
-	return r.ignoreCase, r.ignoreCaseErr
+	err := r.loadCoreBools(ctx)
+	return r.ignoreCase, err
 }
 
 // TrustExecBit reports git's core.fileMode setting (default true): whether
 // the worktree's executable bit is meaningful. Cached like IgnoreCase.
 func (r *Repo) TrustExecBit(ctx context.Context) (bool, error) {
-	r.fileModeOnce.Do(func() {
-		r.fileMode, r.fileModeErr = r.configBool(ctx, "core.filemode", true)
-	})
-	return r.fileMode, r.fileModeErr
+	err := r.loadCoreBools(ctx)
+	return r.fileMode, err
 }
 
-func (r *Repo) configBool(ctx context.Context, key string, unset bool) (bool, error) {
-	args := []string{"config", "--bool", "--get", key}
-	res, err := r.run(ctx, nil, args...)
-	if err != nil {
-		return false, err
-	}
-	switch res.ExitCode {
-	case 0:
-		return strings.EqualFold(strings.TrimSpace(string(res.Stdout)), "true"), nil
-	case 1:
-		return unset, nil
-	default:
-		return false, gitError(args, res)
-	}
+// loadCoreBools reads core.ignorecase, core.filemode and core.sparseCheckout
+// in one git config --get-regexp. Missing keys keep defaults: ignorecase
+// false, filemode true, sparse false. Exit 1 (no match) is all defaults.
+func (r *Repo) loadCoreBools(ctx context.Context) error {
+	r.coreBoolOnce.Do(func() {
+		r.fileMode = true
+		args := []string{"config", "-z", "--type=bool", "--get-regexp", `^core\.(ignorecase|filemode|sparsecheckout)$`}
+		res, err := r.run(ctx, nil, args...)
+		if err != nil {
+			r.coreBoolErr = err
+			return
+		}
+		switch res.ExitCode {
+		case 1:
+			return
+		case 0:
+			for _, rec := range SplitNUL(res.Stdout) {
+				key, val, ok := strings.Cut(rec, "\n")
+				if !ok {
+					r.coreBoolErr = fmt.Errorf("git config --get-regexp: malformed entry %q", rec)
+					return
+				}
+				val = strings.TrimSpace(val)
+				on := strings.EqualFold(val, "true")
+				if !on && !strings.EqualFold(val, "false") {
+					r.coreBoolErr = fmt.Errorf("git config %s returned invalid value %q", key, val)
+					return
+				}
+				switch strings.ToLower(key) {
+				case "core.ignorecase":
+					r.ignoreCase = on
+				case "core.filemode":
+					r.fileMode = on
+				case "core.sparsecheckout":
+					r.sparseCheckout = on
+				}
+			}
+		default:
+			r.coreBoolErr = gitError(args, res)
+		}
+	})
+	return r.coreBoolErr
 }
 
 // NumstatEntry holds the raw fields from one `git diff --numstat -z` record.
@@ -2521,12 +2544,16 @@ type CommitSummary struct {
 // *GitError: RevParseVerify's own HEAD check is tried first, the same
 // "unborn branch is a normal state" convention CommittableBase already
 // applies, rather than pattern-matching `git log`'s
-// own fatal-error text for the same fact.
-func (r *Repo) RecentCommits(ctx context.Context, limit int) ([]CommitSummary, error) {
-	if _, ok, err := r.RevParseVerify(ctx, "HEAD"); err != nil {
-		return nil, err
-	} else if !ok {
-		return nil, nil
+// own fatal-error text for the same fact. Pass headExists when the caller
+// already knows HEAD names a commit (Status.OID is not "(initial)") so
+// this method does not rev-parse again.
+func (r *Repo) RecentCommits(ctx context.Context, limit int, headExists bool) ([]CommitSummary, error) {
+	if !headExists {
+		if _, ok, err := r.RevParseVerify(ctx, "HEAD"); err != nil {
+			return nil, err
+		} else if !ok {
+			return nil, nil
+		}
 	}
 	out, err := r.checked(ctx, "log", "-n", strconv.Itoa(limit), "--no-patch", "--format=%H%x09%s")
 	if err != nil {
