@@ -392,7 +392,11 @@ func releaseDryRun(ctx context.Context, top, def, tag, major, ver string, noPush
 		for _, c := range changed {
 			fmt.Fprintln(d.stdout, top+": would bump "+c)
 		}
-		diff, _ := d.git.run(scratch, "diff", "-U0", "--no-color", "--no-prefix")
+		diff, err := d.git.run(scratch, "diff", "-U0", "--no-color", "--no-prefix")
+		if err != nil {
+			fmt.Fprintln(d.stderr, "rgit release: "+strings.TrimSpace(diff))
+			return exitcode.GitFailure
+		}
 		fmt.Fprint(d.stdout, diff)
 	}
 	if noPush {
