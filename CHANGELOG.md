@@ -13,6 +13,7 @@ Notable changes to `rgit`. The format follows
 - `rgit doctor` lists fleet clone tags concurrently so the lag checks do not wait on each other.
 - Internal existence probes skip did-you-mean scans; ambiguous names still match Resolve.
 - `rgit find` caches declarations by file content to avoid reparsing unchanged files.
+- `rgit land --dry-run` answers ahead and behind from one `rev-list --left-right --count` instead of also listing `@{u}..HEAD`.
 - `rgit land --dry-run` uses cached upstream refs without fetching.
 - `rgit` streams clean output chunks through without allocating and reuses a scratch buffer when stripping control bytes.
 - `internal/gitx` parses NUL-delimited git output as views into the original bytes instead of copying each full listing.

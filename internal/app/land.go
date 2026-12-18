@@ -478,7 +478,9 @@ type landDeps struct {
 	// fetched is set when catchUp has just fetched origin for the repo landOne is about to read.
 	fetched bool
 	// known is set for the one repo a multi-repo land is working on; nil reads everything from git.
-	known  *landKnown
+	known *landKnown
+	// ab, when set, memoises aheadBehind so a dry run shares one rev-list --left-right --count with pinDeps.
+	ab     *landAB
 	stdout io.Writer
 	stderr io.Writer
 	// branchJSON receives --branch's result line when --json is set.
@@ -2657,12 +2659,44 @@ func branchOrHEAD(repo string, d landDeps) string {
 	return "HEAD"
 }
 
+type landAB struct {
+	mu sync.Mutex
+	m  map[string]struct {
+		ahead, behind int
+		err           error
+	}
+}
+
 func aheadBehind(repo string, d landDeps) (ahead, behind int, err error) {
+	if d.ab != nil {
+		d.ab.mu.Lock()
+		if e, ok := d.ab.m[repo]; ok {
+			d.ab.mu.Unlock()
+			return e.ahead, e.behind, e.err
+		}
+		d.ab.mu.Unlock()
+	}
 	out, err := d.git.run(repo, "rev-list", "--left-right", "--count", "HEAD...@{u}")
 	if err != nil {
-		return 0, 0, err
+		ahead, behind, err = 0, 0, err
+	} else {
+		ahead, behind, err = gitx.ParseAheadBehind(strings.TrimSpace(out))
 	}
-	return gitx.ParseAheadBehind(strings.TrimSpace(out))
+	if d.ab != nil {
+		d.ab.mu.Lock()
+		if d.ab.m == nil {
+			d.ab.m = map[string]struct {
+				ahead, behind int
+				err           error
+			}{}
+		}
+		d.ab.m[repo] = struct {
+			ahead, behind int
+			err           error
+		}{ahead, behind, err}
+		d.ab.mu.Unlock()
+	}
+	return ahead, behind, err
 }
 
 func gitLine(repo string, d landDeps, args ...string) string {

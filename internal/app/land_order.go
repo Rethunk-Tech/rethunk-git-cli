@@ -13,6 +13,16 @@ var pinRE = regexp.MustCompile(`[0-9a-f]{7,40}`)
 func pinDeps(repos []string, d landDeps) map[string][]string {
 	ahead := make(map[string][]string, len(repos))
 	for _, r := range repos {
+		if d.ab != nil {
+			n, _, err := aheadBehind(r, d)
+			if err != nil || n == 0 {
+				continue
+			}
+			if out, err := d.git.run(r, "log", "--format=%H", "@{u}..HEAD"); err == nil {
+				ahead[r] = strings.Fields(out)
+			}
+			continue
+		}
 		if out, err := d.git.run(r, "rev-list", "@{u}..HEAD"); err == nil {
 			ahead[r] = strings.Fields(out)
 		}

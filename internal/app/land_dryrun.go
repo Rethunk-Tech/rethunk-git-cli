@@ -22,6 +22,7 @@ type landDryRunRepo struct {
 // landDryRun prints, in run order, what a land would do to each repo, and changes nothing: no catch-up, gate or push.
 func landDryRun(repos []string, asJSON bool, d landDeps) exitcode.Code {
 	ordered := orderRepos(repos)
+	d.ab = &landAB{}
 	if d.sha == "" {
 		ordered = orderByPins(ordered, pinDeps(ordered, d))
 	}

@@ -71,6 +71,21 @@ func TestLandDryRunDoesNotFetch(t *testing.T) {
 	}
 }
 
+// A dry run answers ahead and behind from one rev-list --left-right --count.
+func TestLandDryRunOneRevList(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	gittest.Write(t, dir, "ahead.txt", "x\n")
+	gittest.Commit(t.Context(), t, dir, "ahead")
+	d, _, _ := landDepsOut(t)
+	git := newCountVerbs(d.git)
+	d.git = git
+	runLandOK(t, d, "", "--dry-run", "--repos", dir)
+	if git.n["rev-list"] != 1 {
+		t.Errorf("rev-list ran %d times; want 1", git.n["rev-list"])
+	}
+}
+
 // A pin on no remote tag must cost one containment query, however many tags the remote lists.
 func TestPinPublishedAsksOnceForAllTags(t *testing.T) {
 	t.Parallel()
