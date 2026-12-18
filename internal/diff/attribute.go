@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unsafe"
 
 	udiff "github.com/aymanbagabas/go-udiff"
 
@@ -755,13 +756,17 @@ func newlyEscalatedContainer(lang resolve.Language, oldByName map[string]resolve
 // free to disagree, and a preview that disagrees with the diff it previews is
 // worse than no preview.
 func LineCounts(oldText, newText []byte) (added, deleted int) {
+	if bytes.Equal(oldText, newText) {
+		return 0, 0
+	}
 	// An extent ends mid-line stream, so its last line has no newline on either
 	// side; without one, a change on that line counts as a rewrite of it twice.
 	if len(oldText) > 0 && len(newText) > 0 && !bytes.HasSuffix(oldText, []byte("\n")) && !bytes.HasSuffix(newText, []byte("\n")) {
 		oldText = append(slices.Clip(oldText), '\n')
 		newText = append(slices.Clip(newText), '\n')
 	}
-	edits := udiff.Lines(string(oldText), string(newText))
+	// The inputs remain immutable while udiff reads these string views.
+	edits := udiff.Lines(unsafe.String(unsafe.SliceData(oldText), len(oldText)), unsafe.String(unsafe.SliceData(newText), len(newText))) //nolint:gosec // immutable views avoid copying each changed extent
 	for _, e := range edits {
 		deleted += countLines(oldText[e.Start:e.End])
 		added += countLines([]byte(e.New))
@@ -772,6 +777,9 @@ func LineCounts(oldText, newText []byte) (added, deleted int) {
 // lineCountsMaybeIgnoringSpace counts as LineCounts does, first normalising
 // whitespace the way git's mode flag does: "-w" drops it, "-b" collapses runs.
 func lineCountsMaybeIgnoringSpace(oldText, newText []byte, ignoreSpace string) (added, deleted int) {
+	if bytes.Equal(oldText, newText) {
+		return 0, 0
+	}
 	switch ignoreSpace {
 	case "-w":
 		oldText, newText = stripSpace(oldText), stripSpace(newText)

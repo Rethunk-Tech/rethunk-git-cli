@@ -10,6 +10,22 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve"
 )
 
+func TestLineCountsUnchangedAllocations(t *testing.T) {
+	old := []byte("func unchanged() {\n\treturn\n}")
+	newText := append([]byte(nil), old...)
+	for _, mode := range []string{"", "-w", "-b"} {
+		allocs := testing.AllocsPerRun(10, func() {
+			added, deleted := lineCountsMaybeIgnoringSpace(old, newText, mode)
+			if added != 0 || deleted != 0 {
+				t.Fatalf("%s: got +%d/-%d", mode, added, deleted)
+			}
+		})
+		if allocs != 0 {
+			t.Errorf("%s: unchanged text allocated %v times", mode, allocs)
+		}
+	}
+}
+
 func TestTopLevelComma(t *testing.T) {
 	t.Parallel()
 	// want is the byte index of the separating comma, or -1 for none. The
