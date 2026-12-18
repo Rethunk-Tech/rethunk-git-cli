@@ -206,6 +206,25 @@ func TestGoEnv(t *testing.T) {
 	qt.Assert(t, qt.Equals(goEnv("RGIT_INSTALL_NOT_A_REAL_GO_ENV_VAR"), ""))
 }
 
+func TestGoEnvMemoOneCall(t *testing.T) {
+	t.Parallel()
+	calls := 0
+	memo := goEnvMemo{run: func() ([]byte, error) {
+		calls++
+		return []byte(`{"GOMOD":"/repo/go.mod","CGO_ENABLED":"1","CC":"gcc","GOBIN":"/bin","GOPATH":"/gopath","CGO_CFLAGS":"-O2 -g"}`), nil
+	}}
+	for _, key := range goEnvKeys {
+		qt.Assert(t, qt.Not(qt.Equals(memo.get(key), "")), qt.Commentf("%s", key))
+	}
+	qt.Assert(t, qt.Equals(memo.get("GOMOD"), "/repo/go.mod"))
+	qt.Assert(t, qt.Equals(memo.get("CGO_ENABLED"), "1"))
+	qt.Assert(t, qt.Equals(memo.get("CC"), "gcc"))
+	qt.Assert(t, qt.Equals(memo.get("GOBIN"), "/bin"))
+	qt.Assert(t, qt.Equals(memo.get("GOPATH"), "/gopath"))
+	qt.Assert(t, qt.Equals(memo.get("CGO_CFLAGS"), "-O2 -g"))
+	qt.Assert(t, qt.Equals(calls, 1))
+}
+
 func TestParseSQLAdapterListing(t *testing.T) {
 	t.Parallel()
 

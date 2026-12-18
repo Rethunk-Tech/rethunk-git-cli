@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/prereq"
@@ -176,11 +177,10 @@ func fatalMessage(format string, args ...any) string {
 // already accounts for GOFLAGS, workspace files, and everything else that
 // can move where "the module" is.
 func resolveRepoRoot() (string, error) {
-	out, err := exec.CommandContext(context.Background(), "go", "env", "GOMOD").Output()
-	if err != nil {
+	if err := processGoEnv.load(); err != nil {
 		return "", fmt.Errorf("go env GOMOD: %w", err)
 	}
-	return parseGOMODOutput(string(out))
+	return parseGOMODOutput(processGoEnv.get("GOMOD"))
 }
 
 // parseGOMODOutput is `go env GOMOD`'s output turned into a repo root, split
@@ -249,12 +249,62 @@ func prereqFatal(goCheck, gitCheck, cgoCheck, ccCheck prereq.Check, cc string) e
 	}
 }
 
-func goEnv(name string) string {
-	out, err := exec.CommandContext(context.Background(), "go", "env", name).Output() //nolint:gosec // name is selected from installer-owned Go environment probes, not user input
-	if err != nil {
-		return ""
+// goEnvKeys is every `go env` name this installer reads. One `go env -json`
+// call fills them; goEnv and resolveRepoRoot then read the cache.
+var goEnvKeys = []string{"GOMOD", "CGO_ENABLED", "CC", "GOBIN", "GOPATH", "CGO_CFLAGS"}
+
+type goEnvMemo struct {
+	run  func() ([]byte, error)
+	mu   sync.Mutex
+	vals map[string]string
+	err  error
+	done bool
+}
+
+func defaultGoEnvJSON() ([]byte, error) {
+	args := append([]string{"env", "-json"}, goEnvKeys...)
+	return exec.CommandContext(context.Background(), "go", args...).Output() //nolint:gosec // keys are installer-owned Go environment names, not user input
+}
+
+func (m *goEnvMemo) runner() func() ([]byte, error) {
+	if m.run != nil {
+		return m.run
 	}
-	return strings.TrimSpace(string(out))
+	return defaultGoEnvJSON
+}
+
+func (m *goEnvMemo) load() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.done {
+		return m.err
+	}
+	m.done = true
+	out, err := m.runner()()
+	if err != nil {
+		m.vals = map[string]string{}
+		m.err = err
+		return err
+	}
+	vals := map[string]string{}
+	if err := json.Unmarshal(out, &vals); err != nil {
+		m.vals = map[string]string{}
+		m.err = err
+		return err
+	}
+	m.vals = vals
+	return nil
+}
+
+func (m *goEnvMemo) get(name string) string {
+	_ = m.load()
+	return m.vals[name]
+}
+
+var processGoEnv goEnvMemo
+
+func goEnv(name string) string {
+	return processGoEnv.get(name)
 }
 
 func firstField(s string) string {
@@ -288,13 +338,40 @@ func firstField(s string) string {
 // never reads, while CgoFiles/Name are still populated from the syntax
 // scan that ran before the embed pattern was resolved.
 func findSQLAdapter(repoRoot string) (dir string, ok bool) {
-	cmd := exec.CommandContext(context.Background(), "go", "list", "-tags", "rgit_sql", "-e", "-json", "./...")
-	cmd.Dir = repoRoot
-	out, err := cmd.Output()
+	out, err := processGoList.output(repoRoot, []string{"list", "-tags", "rgit_sql", "-e", "-json", "./..."})
 	if err != nil {
 		return "", false
 	}
 	return parseSQLAdapterListing(out)
+}
+
+type goListMemo struct {
+	mu   sync.Mutex
+	byKey map[string]goListResult
+}
+
+type goListResult struct {
+	out []byte
+	err error
+}
+
+var processGoList goListMemo
+
+func (m *goListMemo) output(dir string, args []string) ([]byte, error) {
+	key := dir + "\x00" + strings.Join(args, "\x00")
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.byKey == nil {
+		m.byKey = map[string]goListResult{}
+	}
+	if hit, ok := m.byKey[key]; ok {
+		return hit.out, hit.err
+	}
+	cmd := exec.CommandContext(context.Background(), "go", args...) //nolint:gosec // args are installer-owned go list flags, not user input
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	m.byKey[key] = goListResult{out: out, err: err}
+	return out, err
 }
 
 // parseSQLAdapterListing scans `go list -json ./...`'s own output -- a

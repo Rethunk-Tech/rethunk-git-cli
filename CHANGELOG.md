@@ -8,6 +8,7 @@ Notable changes to `rgit`. The format follows
 
 ### Fixed
 
+- `rgit-install` reads GOMOD, CGO_ENABLED, CC, GOBIN, GOPATH and CGO_CFLAGS from one `go env -json` and reuses `go list -tags rgit_sql -e -json ./...` for the same arguments.
 - `rgit land` refuses to push when the gate leaves a new untracked file, as it already did for edited tracked files.
 - LSP `languageId` maps `.mdx` the same as `.md` / `.markdown`.
 - `rgit release` bumps the top-level `package.json` `version`, not a nested key of the same name.
