@@ -8,6 +8,7 @@ Notable changes to `rgit`. The format follows
 
 ### Fixed
 
+- `rgit release` refuses a [release] JSON site whose document does not parse, instead of splicing a truncated file.
 - `rgit release` hook resume refuses a dirty worktree and a remote tag that is not the local release commit.
 - `rgit commit` refuses a path inside a leftover gitlink when `.gitmodules` and `<path>/.git` are absent.
 - `rgit commit` drops resolver indexes after planning so they are not retained through staging.

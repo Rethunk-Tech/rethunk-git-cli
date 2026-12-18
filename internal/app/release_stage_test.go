@@ -270,6 +270,26 @@ func TestReleaseRefusesMissingSiteBeforeChanging(t *testing.T) {
 	}
 }
 
+func TestReleaseRefusesTruncatedJSONSiteBeforeChanging(t *testing.T) {
+	t.Parallel()
+	dir, _ := releaseRepo(t)
+	trunc := `{"version":"0.1.0"`
+	gittest.Write(t, dir, "skills/manifest.json", trunc)
+	gittest.Write(t, dir, ".rgit.toml", "[release]\nsites = [{ path = \"skills/manifest.json\", key = \"version\" }]\n")
+	gittest.Commit(t.Context(), t, dir, "config")
+	head := gittest.Head(t.Context(), t, dir)
+	d, _, stderr := releaseDeps(t)
+	if code := runReleaseWith(t.Context(), dir, []string{"v0.2.0"}, d); code != exitcode.LandSkipped || !strings.Contains(stderr.String(), "[release] sites:") {
+		t.Fatalf("code = %v stderr=%q; want refusal", code, stderr)
+	}
+	if got := gittest.Head(t.Context(), t, dir); got != head {
+		t.Errorf("HEAD moved")
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "skills/manifest.json")); err != nil || string(b) != trunc { //nolint:gosec // test fixture path
+		t.Errorf("site file changed: %q %v", b, err)
+	}
+}
+
 func TestReleaseBumpJSONVersionSkipsNestedVersionBeforeRoot(t *testing.T) {
 	t.Parallel()
 	in := `{
