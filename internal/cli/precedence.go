@@ -279,10 +279,55 @@ type GitPathChecker struct {
 }
 
 func (c *GitPathChecker) prefetch(ctx context.Context, args []string) {
-	if len(args) == 0 {
+	rels, specs := c.prefetchCandidates(args)
+	if len(specs) == 0 {
 		return
 	}
-	var rels, specs []string
+	ignoreCase, err := c.Repo.IgnoreCase(ctx)
+	if err != nil {
+		return
+	}
+	tracked, err := c.prefetchTracked(ctx, rels, specs, ignoreCase)
+	if err != nil {
+		return
+	}
+	trees, ok := c.prefetchTrees(ctx, specs, ignoreCase)
+	if !ok {
+		return
+	}
+	c.askedMu.Lock()
+	defer c.askedMu.Unlock()
+	if c.asked == nil {
+		c.asked = make(map[string]bool)
+	}
+	for _, rel := range rels {
+		match := rel
+		if ignoreCase {
+			match = foldASCII(rel)
+		}
+		found := false
+		for _, path := range tracked {
+			if ignoreCase {
+				path = foldASCII(path)
+			}
+			if path == match || strings.HasPrefix(path, strings.TrimSuffix(match, "/")+"/") {
+				found = true
+				break
+			}
+		}
+		for _, path := range trees {
+			if path == rel || strings.HasPrefix(path, strings.TrimSuffix(rel, "/")+"/") {
+				found = true
+				break
+			}
+		}
+		c.asked[rel+"\x00"+strings.Join(c.ExtraRevs, "\x00")] = found
+	}
+}
+
+// prefetchCandidates lists every colon-prefix of args that is missing from the worktree and not
+// yet answered, as root-relative paths and their literal pathspecs.
+func (c *GitPathChecker) prefetchCandidates(args []string) (rels, specs []string) {
 	for _, arg := range args {
 		for p := arg; p != ""; {
 			rel, err := RootRelative(c.Root, c.Prefix, p)
@@ -303,13 +348,11 @@ func (c *GitPathChecker) prefetch(ctx context.Context, args []string) {
 			p = p[:i]
 		}
 	}
-	if len(specs) == 0 {
-		return
-	}
-	ignoreCase, err := c.Repo.IgnoreCase(ctx)
-	if err != nil {
-		return
-	}
+	return rels, specs
+}
+
+// prefetchTracked lists the index entries (plus HEAD's when case matters) under the candidates.
+func (c *GitPathChecker) prefetchTracked(ctx context.Context, rels, specs []string, ignoreCase bool) ([]string, error) {
 	indexSpecs := specs
 	lsArgs := []string{"--with-tree=HEAD", "--"}
 	if ignoreCase {
@@ -326,19 +369,19 @@ func (c *GitPathChecker) prefetch(ctx context.Context, args []string) {
 			tracked, err = c.Repo.LsFilesTracked(ctx, append([]string{"--"}, indexSpecs...)...)
 		}
 	}
-	if err != nil {
-		return
-	}
-	var trees []string
+	return tracked, err
+}
+
+// prefetchTrees lists the tree paths under the candidates in ExtraRevs, and in HEAD when the
+// index listing was case-folded and so skipped HEAD. ok is false when a lookup failed.
+func (c *GitPathChecker) prefetchTrees(ctx context.Context, specs []string, ignoreCase bool) (trees []string, ok bool) {
 	revs := c.ExtraRevs
 	if ignoreCase {
 		revs = append([]string{"HEAD"}, revs...)
 	}
 	for _, rev := range revs {
-		if rev == "" || rev == "HEAD" {
-			if rev == "" || !ignoreCase {
-				continue
-			}
+		if rev == "" || (rev == "HEAD" && !ignoreCase) {
+			continue
 		}
 		cmd := gitx.Command(ctx, append([]string{"ls-tree", "-r", "-t", "--name-only", "-z", rev, "--"}, specs...)...)
 		cmd.Dir = c.Root
@@ -350,47 +393,22 @@ func (c *GitPathChecker) prefetch(ctx context.Context, args []string) {
 					continue
 				}
 			}
-			return
+			return nil, false
 		}
 		trees = append(trees, strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")...)
 	}
-	c.askedMu.Lock()
-	defer c.askedMu.Unlock()
-	if c.asked == nil {
-		c.asked = make(map[string]bool)
+	return trees, true
+}
+
+// foldASCII lowercases ASCII letters only, as git's core.ignorecase comparison does.
+func foldASCII(s string) string {
+	b := []byte(s)
+	for i, ch := range b {
+		if ch >= 'A' && ch <= 'Z' {
+			b[i] += 'a' - 'A'
+		}
 	}
-	foldASCII := func(s string) string {
-		b := []byte(s)
-		for i, ch := range b {
-			if ch >= 'A' && ch <= 'Z' {
-				b[i] += 'a' - 'A'
-			}
-		}
-		return string(b)
-	}
-	for _, rel := range rels {
-		found := false
-		match := rel
-		if ignoreCase {
-			match = foldASCII(rel)
-		}
-		for _, path := range tracked {
-			if ignoreCase {
-				path = foldASCII(path)
-			}
-			if path == match || strings.HasPrefix(path, strings.TrimSuffix(match, "/")+"/") {
-				found = true
-				break
-			}
-		}
-		for _, path := range trees {
-			if path == rel || strings.HasPrefix(path, strings.TrimSuffix(rel, "/")+"/") {
-				found = true
-				break
-			}
-		}
-		c.asked[rel+"\x00"+strings.Join(c.ExtraRevs, "\x00")] = found
-	}
+	return string(b)
 }
 
 func (c *GitPathChecker) ExistsInWorktreeOrHEAD(ctx context.Context, path string) (bool, error) {
@@ -494,7 +512,7 @@ func (r GitRevisionResolver) batch(ctx context.Context, root string, tokens []st
 	for _, token := range tokens {
 		fullHex := len(token) == 40 || len(token) == 64
 		for _, c := range token {
-			if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
+			if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
 				fullHex = false
 				break
 			}
