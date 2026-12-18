@@ -13,6 +13,7 @@ import (
 	toml "github.com/pelletier/go-toml/v2"
 
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/exitcode"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/util"
 )
 
@@ -198,10 +199,10 @@ func printReleasePrepareDry(top string, prepare []string, d landDeps) {
 // it restores those and the bumped paths so the tree is as before the release.
 func runReleasePrepare(ctx context.Context, top, remote, tag, ver string, prepare, bumped []string, d landDeps) (paths []string, ok bool) {
 	state := func() (tracked, untracked []string) {
-		out, _ := d.git.run(top, "diff", "--name-only", "HEAD")
-		tracked = strings.Fields(out)
-		out, _ = d.git.run(top, "ls-files", "--others", "--exclude-standard")
-		return tracked, strings.Fields(out)
+		out, _ := d.git.run(top, "diff", "-z", "--name-only", "HEAD")
+		tracked = gitx.SplitNUL([]byte(out))
+		out, _ = d.git.run(top, "ls-files", "-z", "--others", "--exclude-standard")
+		return tracked, gitx.SplitNUL([]byte(out))
 	}
 	t0, u0 := state()
 	env := append(os.Environ(),

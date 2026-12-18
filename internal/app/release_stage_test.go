@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -104,6 +105,59 @@ func TestReleasePrepareJoinsCommitAndFailureRestores(t *testing.T) {
 	if strings.Join(files, " ") != "info.txt new.txt package.json" {
 		t.Errorf("release commit files = %v", files)
 	}
+}
+
+func TestReleasePrepareFailureRestoresSpacedAndQuotedPaths(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	gittest.Write(t, dir, "package.json", "{\n  \"version\": \"0.1.0\"\n}\n")
+	gittest.Write(t, dir, "a b.txt", "space\n")
+	gittest.Write(t, dir, "é.txt", "accent\n")
+	gittest.Commit(t.Context(), t, dir, "manifest")
+	before := releaseWorktreeBytes(t, dir)
+
+	d, _, stderr := releaseDeps(t)
+	bad := []string{`printf changed > "a b.txt"; printf changed > "é.txt"`, "exit 3"}
+	if code := commitReleaseBump(t.Context(), dir, "v0.2.0", "0", "0.2.0", bad, nil, nil, "origin", d); code != exitcode.LandRed {
+		t.Fatalf("failing prepare code = %v stderr=%q", code, stderr)
+	}
+	after := releaseWorktreeBytes(t, dir)
+	if after != before {
+		t.Errorf("tree after failed prepare =\n%s\nwant\n%s", after, before)
+	}
+}
+
+func releaseWorktreeBytes(t *testing.T, dir string) string {
+	t.Helper()
+	var b strings.Builder
+	err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
+		}
+		if rel == ".git" || strings.HasPrefix(rel, ".git"+string(os.PathSeparator)) {
+			if info.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if info.IsDir() {
+			return nil
+		}
+		body, err := os.ReadFile(path) //nolint:gosec // test fixture walk
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(&b, "%s\n%s\n", filepath.ToSlash(rel), body)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
 }
 
 func TestReleaseDryRunListsPrepare(t *testing.T) {
