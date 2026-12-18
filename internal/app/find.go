@@ -132,6 +132,13 @@ func runFind(ctx context.Context, dir string, args []string, stdout, stderr io.W
 	}
 	if home, err := os.UserCacheDir(); err == nil {
 		version, _ := ctx.Value(findVersionKey{}).(string)
+		// A dev build keeps its version string across code changes; the binary's
+		// own size and mtime tell rebuilt adapters apart.
+		if exe, err := os.Executable(); err == nil {
+			if fi, err := os.Stat(exe); err == nil {
+				version = fmt.Sprintf("%s\x00%d\x00%d", version, fi.Size(), fi.ModTime().UnixNano())
+			}
+		}
 		ctx = context.WithValue(ctx, findCacheKey{}, &findCache{dir: filepath.Join(home, "rgit", "find"), version: version})
 	}
 

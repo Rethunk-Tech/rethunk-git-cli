@@ -21,7 +21,14 @@ func TestMain(m *testing.M) {
 		settingsCachePeer(settingsCacheRel)
 		os.Exit(0)
 	}
+	// Keep find's declaration cache and other XDG caches out of the developer's own.
+	cache, err := os.MkdirTemp("", "rgit-app-cache-*")
+	if err != nil {
+		panic(err)
+	}
+	_ = os.Setenv("XDG_CACHE_HOME", cache)
 	code := lsptest.RunWithoutManagedDaemon(m)
+	_ = os.RemoveAll(cache)
 	removeFixtures()
 	os.Exit(code)
 }
