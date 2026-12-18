@@ -84,6 +84,26 @@ func TestRun_ContextBriefPrintsBranchAndCounts(t *testing.T) {
 	qt.Assert(t, qt.Not(qt.StringContains(jsonOut, `"type": "C"`)))
 }
 
+func TestRun_ContextBriefUsesStatusOnly(t *testing.T) {
+	dir := tempRepo(t)
+	trace := filepath.Join(t.TempDir(), "git-trace")
+	t.Setenv("GIT_TRACE", trace)
+	writeAppFile(t, dir, "a.go", "package changed\n")
+	gitOut(t, dir, "add", "a.go")
+	writeAppFile(t, dir, "a.go", "package a\n\n// A returns one.\nfunc A() int {\n\treturn 1\n}\n\nfunc B() int {\n\treturn 2\n}\n")
+	writeAppFile(t, dir, "new/one.txt", "one\n")
+	writeAppFile(t, dir, "new/two.txt", "two\n")
+
+	out, stderr, code := runApp(t, "-C", dir, "context", "--brief")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr: %s", stderr))
+	qt.Assert(t, qt.StringContains(out, "\t1\t2\n"))
+	data, err := os.ReadFile(trace) // #nosec G304 -- trace is inside t.TempDir.
+	qt.Assert(t, qt.IsNil(err))
+	for _, command := range []string{" diff ", " cat-file ", " ls-files ", " log "} {
+		qt.Assert(t, qt.Not(qt.StringContains(string(data), command)), qt.Commentf("trace: %s", data))
+	}
+}
+
 // TestRun_ContextLabelsQuotedNameFileAsDirty is the regression for git's
 // C-quoting of a name holding a quote: numstat's newline form quotes it even
 // with core.quotePath=false, so the F row named a file ChangedPaths never

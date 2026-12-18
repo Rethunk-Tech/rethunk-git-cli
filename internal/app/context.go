@@ -153,18 +153,22 @@ func runContext(ctx context.Context, dir string, args []string, stdout, stderr i
 		return code
 	}
 
-	commits, err := repo.RecentCommits(ctx, contextRecentCommitLimit)
-	if err != nil {
-		fmt.Fprintf(stderr, "rgit: %v\n", err)
-		return exitcode.GitFailure
-	}
-
 	status, err := repo.Status(ctx)
 	if err != nil {
 		fmt.Fprintf(stderr, "rgit: %v\n", err)
 		return exitcode.GitFailure
 	}
 	branchRecord, detachedRecord := contextBranchRecords(status)
+
+	if brief {
+		return runContextBrief(ctx, repo, status, branchRecord, detachedRecord, asJSON, stdout, stderr)
+	}
+
+	commits, err := repo.RecentCommits(ctx, contextRecentCommitLimit)
+	if err != nil {
+		fmt.Fprintf(stderr, "rgit: %v\n", err)
+		return exitcode.GitFailure
+	}
 
 	sequencerOp, hasStash, err := repo.OpAndStash(ctx)
 	if err != nil {
@@ -199,23 +203,6 @@ func runContext(ctx context.Context, dir string, args []string, stdout, stderr i
 		fmt.Fprintf(stderr, "[warning] %s\n", w)
 	}
 
-	if brief {
-		dirty, untracked := contextDirtyUntracked(report, staged, unstaged)
-		head := branchRecord
-		if head == "" {
-			head = detachedRecord
-		}
-		if asJSON {
-			if err := writeContextBriefJSON(stdout, head, dirty, untracked); err != nil {
-				fmt.Fprintf(stderr, "rgit: context: %v\n", err)
-				return exitcode.GitFailure
-			}
-			return exitcode.Success
-		}
-		writeContextBrief(stdout, head, dirty, untracked)
-		return exitcode.Success
-	}
-
 	records := assembleContextRecords(report, commits, staged, unstaged, branchRecord, detachedRecord, sequencerOp, sequencerActive, hasStash, sparseCheckout)
 
 	stream := buildContextStream(records, contextByteBudget)
@@ -227,6 +214,37 @@ func runContext(ctx context.Context, dir string, args []string, stdout, stderr i
 		return exitcode.Success
 	}
 	fmt.Fprint(stdout, abbreviateContextCommitHashes(stream))
+	return exitcode.Success
+}
+
+func runContextBrief(ctx context.Context, repo *gitx.Repo, status *gitx.Status, branchRecord, detachedRecord string, asJSON bool, stdout, stderr io.Writer) exitcode.Code {
+	paths, err := repo.DirtyPaths(ctx)
+	if err != nil {
+		fmt.Fprintf(stderr, "rgit: %v\n", err)
+		return exitcode.GitFailure
+	}
+	dirtyPaths := pathSet(status.Staged)
+	for _, path := range status.Unstaged {
+		dirtyPaths[path] = true
+	}
+	untracked := 0
+	for _, path := range paths {
+		if !dirtyPaths[path] {
+			untracked++
+		}
+	}
+	head := branchRecord
+	if head == "" {
+		head = detachedRecord
+	}
+	if asJSON {
+		if err := writeContextBriefJSON(stdout, head, len(dirtyPaths), untracked); err != nil {
+			fmt.Fprintf(stderr, "rgit: context: %v\n", err)
+			return exitcode.GitFailure
+		}
+		return exitcode.Success
+	}
+	writeContextBrief(stdout, head, len(dirtyPaths), untracked)
 	return exitcode.Success
 }
 
@@ -332,20 +350,6 @@ func writeContextJSON(w io.Writer, stream string) error {
 		}
 	}
 	return encodeJSON(w, contextReport{Schema: jsonSchema, Records: records})
-}
-
-// contextDirtyUntracked counts files in the committable report: dirty is
-// staged and/or unstaged, untracked is everything else in the report.
-func contextDirtyUntracked(report *diffpkg.Report, staged, unstaged []string) (dirty, untracked int) {
-	inStaged, inUnstaged := pathSet(staged), pathSet(unstaged)
-	for _, f := range report.Files {
-		if inStaged[f.Path] || inUnstaged[f.Path] {
-			dirty++
-			continue
-		}
-		untracked++
-	}
-	return dirty, untracked
 }
 
 func writeContextBrief(w io.Writer, head string, dirty, untracked int) {
