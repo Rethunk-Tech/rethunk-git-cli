@@ -2316,21 +2316,6 @@ func (r *Repo) FirstGitlink(ctx context.Context, paths []string) (string, error)
 	if len(paths) == 0 {
 		return "", nil
 	}
-	// shortcut: a gitlink with neither .gitmodules nor its .git on disk (an
-	// embedded repository whose .git was deleted) is missed and fails later in
-	// git's own words; read the index once per plan if that case ever matters.
-	if _, err := os.Lstat(filepath.Join(r.root, ".gitmodules")); err != nil {
-		nested := false
-		for _, p := range paths {
-			if _, err := os.Lstat(filepath.Join(r.root, p, ".git")); err == nil {
-				nested = true
-				break
-			}
-		}
-		if !nested {
-			return "", nil
-		}
-	}
 	args := []string{"ls-files", "--stage", "-z", "--"}
 	for _, p := range paths {
 		args = append(args, ":(literal)"+p)

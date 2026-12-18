@@ -315,6 +315,31 @@ func TestRefusalForNamesEachSpecialPathKind(t *testing.T) {
 	}
 }
 
+func TestStage_RefusesPathInsideLeftoverGitlink(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	dir, repo := gittest.New(ctx, t)
+	gittest.Write(t, dir, "keep.go", "package p\n")
+	gittest.Git(ctx, t, dir, "add", "keep.go")
+	gittest.Git(ctx, t, dir, "commit", "-q", "-m", "chore: base")
+	sha := strings.TrimSpace(gittest.Git(ctx, t, dir, "rev-parse", "HEAD"))
+	gittest.Git(ctx, t, dir, "update-index", "--add", "--cacheinfo",
+		"160000,"+sha+",sub")
+	gittest.Write(t, dir, "sub/inside.go", "package inside\n")
+
+	err := stageTargets(ctx, repo, dir, []Target{PathTarget("sub/inside.go")})
+	var pathErr *PathError
+	if !errors.As(err, &pathErr) {
+		t.Fatalf("Stage error = %v (%T); want *PathError", err, err)
+	}
+	if pathErr.Code != exitcode.SpecialPathRefused {
+		t.Errorf("Code = %v; want SpecialPathRefused", pathErr.Code)
+	}
+	if !strings.Contains(pathErr.Reason, "inside submodule sub") {
+		t.Errorf("Reason = %q; want inside submodule refusal", pathErr.Reason)
+	}
+}
+
 func TestStage_RefusesUnmergedSymbol(t *testing.T) {
 	t.Parallel()
 	dir, repo := gittest.RepoWithFile(t.Context(), t, "conflict.go", "package p\n\nfunc Keep() {}\n", "chore: add conflict fixture")
