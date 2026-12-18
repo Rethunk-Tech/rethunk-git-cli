@@ -1,6 +1,9 @@
 package lsp_test
 
 import (
+	"fmt"
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/lsp"
@@ -67,4 +70,158 @@ func TestServersMap_CoversEveryResolveLanguage(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestNeverWired_MatchesLimitationAndInstallDocs(t *testing.T) {
+	t.Parallel()
+
+	lim, err := os.ReadFile("../../docs/LIMITATIONS.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inst, err := os.ReadFile("../../docs/INSTALL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := neverWiredDocDrift(neverWired, string(lim), string(inst)); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestNeverWiredDocDrift_FixtureDetectsMissingDocs(t *testing.T) {
+	t.Parallel()
+
+	matchingLim := "HTML. TOML, SQL, and JSON5 are\npermanently `[ts-only]`:"
+	matchingInst := "**TOML, SQL, JSON5 stay\n`[ts-only]`** — see LIMITATIONS."
+	base := map[string]string{
+		"toml":  "x",
+		"sql":   "x",
+		"json5": "x",
+	}
+
+	tests := []struct {
+		name    string
+		wired   map[string]string
+		lim     string
+		inst    string
+		wantErr bool
+	}{
+		{
+			name:  "docs match neverWired",
+			wired: base,
+			lim:   matchingLim,
+			inst:  matchingInst,
+		},
+		{
+			name: "neverWired key absent from both docs",
+			wired: map[string]string{
+				"toml":  "x",
+				"sql":   "x",
+				"json5": "x",
+				"yaml":  "added without docs",
+			},
+			lim:     matchingLim,
+			inst:    matchingInst,
+			wantErr: true,
+		},
+		{
+			name:    "limitations omits a neverWired key",
+			wired:   base,
+			lim:     "HTML. TOML and SQL are\npermanently `[ts-only]`:",
+			inst:    matchingInst,
+			wantErr: true,
+		},
+		{
+			name:    "install names an extra language",
+			wired:   base,
+			lim:     matchingLim,
+			inst:    "**TOML, SQL, JSON5, YAML stay `[ts-only]`** — see LIMITATIONS.",
+			wantErr: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			err := neverWiredDocDrift(tt.wired, tt.lim, tt.inst)
+			if tt.wantErr {
+				if err == nil {
+					t.Fatal("expected drift, got none")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func neverWiredDocDrift(wired map[string]string, limitations, install string) error {
+	want := map[string]struct{}{}
+	for name := range wired {
+		want[strings.ToLower(name)] = struct{}{}
+	}
+	lim, err := langsBeforeTSOnly(limitations, "permanently `[ts-only]`")
+	if err != nil {
+		return fmt.Errorf("docs/LIMITATIONS.md: %w", err)
+	}
+	inst, err := langsBeforeTSOnly(install, "stay")
+	if err != nil {
+		return fmt.Errorf("docs/INSTALL.md: %w", err)
+	}
+	stay := strings.Index(install, "stay")
+	if stay < 0 || !strings.Contains(install[stay:], "`[ts-only]`") {
+		return fmt.Errorf("docs/INSTALL.md: sentence does not name languages that stay `[ts-only]`")
+	}
+	if err := sameLangSet("docs/LIMITATIONS.md", lim, want); err != nil {
+		return err
+	}
+	return sameLangSet("docs/INSTALL.md", inst, want)
+}
+
+func langsBeforeTSOnly(body, marker string) (map[string]struct{}, error) {
+	i := strings.Index(body, marker)
+	if i < 0 {
+		return nil, fmt.Errorf("%q not found", marker)
+	}
+	head := strings.TrimSpace(body[:i])
+	head = strings.ReplaceAll(head, "\n", " ")
+	head = strings.ReplaceAll(head, "**", "")
+	if j := strings.LastIndex(head, ". "); j >= 0 {
+		head = strings.TrimSpace(head[j+2:])
+	}
+	head = strings.TrimSpace(head)
+	for _, suf := range []string{" are", " stay"} {
+		if strings.HasSuffix(head, suf) {
+			head = strings.TrimSpace(head[:len(head)-len(suf)])
+			break
+		}
+	}
+	head = strings.ReplaceAll(head, " and ", ", ")
+	out := map[string]struct{}{}
+	for _, p := range strings.Split(head, ",") {
+		p = strings.ToLower(strings.TrimSpace(p))
+		if p == "" {
+			continue
+		}
+		out[p] = struct{}{}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("no language names before %q", marker)
+	}
+	return out, nil
+}
+
+func sameLangSet(src string, got, want map[string]struct{}) error {
+	for name := range want {
+		if _, ok := got[name]; !ok {
+			return fmt.Errorf("%s omits permanently [ts-only] language %q", src, name)
+		}
+	}
+	for name := range got {
+		if _, ok := want[name]; !ok {
+			return fmt.Errorf("%s names %q, which is not in neverWired", src, name)
+		}
+	}
+	return nil
 }
