@@ -38,7 +38,13 @@ func (fp *filePlan) classify(anchor string) (op editOp, unchanged bool, err erro
 		workRes, workErr = fp.workFile.Resolve(anchor)
 	}
 	if fp.headExists {
-		headRes, headErr = fp.headFile.Probe(anchor)
+		// HEAD's miss is only reported when the worktree file is gone, so only
+		// then does it need did-you-mean candidates.
+		if fp.workExists {
+			headRes, headErr = fp.headFile.Probe(anchor)
+		} else {
+			headRes, headErr = fp.headFile.Resolve(anchor)
+		}
 	}
 
 	// A non-ResolveError means tree-sitter or the language adapter

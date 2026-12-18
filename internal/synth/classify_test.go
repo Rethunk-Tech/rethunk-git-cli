@@ -2,6 +2,8 @@ package synth
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -253,6 +255,15 @@ func TestClassify_MissingAnchorKeepsDidYouMean(t *testing.T) {
 	qt.Assert(t, qt.ErrorAs(err, &rerr))
 	qt.Assert(t, qt.Equals(rerr.Code, exitcode.AnchorUnresolvable))
 	qt.Assert(t, qt.Equals(rerr.Anchor, "Know"))
+	qt.Assert(t, qt.IsTrue(strings.Contains(strings.Join(rerr.Candidates, ","), "Known")))
+
+	// A deleted worktree file leaves HEAD's miss as the answer, candidates included.
+	qt.Assert(t, qt.IsNil(os.Remove(filepath.Join(dir, "a.go"))))
+	fp2, err := openFilePlan(t.Context(), repo, dir, "a.go")
+	qt.Assert(t, qt.IsNil(err))
+	defer fp2.close()
+	_, _, err = fp2.classify("Know")
+	qt.Assert(t, qt.ErrorAs(err, &rerr))
 	qt.Assert(t, qt.IsTrue(strings.Contains(strings.Join(rerr.Candidates, ","), "Known")))
 }
 
