@@ -1150,8 +1150,9 @@ func parseNumstat(out []byte) ([]NumstatEntry, error) {
 }
 
 func cutNUL(b []byte) (field, rest []byte, terminated bool) {
-	if i := bytes.IndexByte(b, 0); i >= 0 {
-		return b[:i], b[i+1:], true
+	field, rest, terminated = bytes.Cut(b, []byte{0})
+	if terminated {
+		return field, rest, true
 	}
 	return b, nil, false
 }
@@ -1162,6 +1163,7 @@ func bytesString(b []byte) string {
 	if len(b) == 0 {
 		return ""
 	}
+	// #nosec G103 -- b is immutable git output retained by the returned string.
 	return unsafe.String(unsafe.SliceData(b), len(b))
 }
 

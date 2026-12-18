@@ -1,6 +1,7 @@
 package gitx
 
 import (
+	"bytes"
 	"slices"
 	"strings"
 	"testing"
@@ -162,7 +163,7 @@ func TestNULParsersReturnViewsIntoInput(t *testing.T) {
 
 	names := []byte("\x00first\x00second\x00")
 	gotNames := SplitNUL(names)
-	if len(gotNames) != 2 || unsafe.StringData(gotNames[0]) != &names[1] {
+	if len(gotNames) != 2 || parserStringData(gotNames[0]) != &names[1] {
 		t.Fatalf("SplitNUL(%q) = %q; want fields backed by the input", names, gotNames)
 	}
 
@@ -171,10 +172,15 @@ func TestNULParsersReturnViewsIntoInput(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseNumstat: %v", err)
 	}
-	path := strings.Index(string(numstat), "file.go")
-	if len(gotEntries) != 1 || unsafe.StringData(gotEntries[0].Path) != &numstat[path] {
+	path := bytes.Index(numstat, []byte("file.go"))
+	if len(gotEntries) != 1 || parserStringData(gotEntries[0].Path) != &numstat[path] {
 		t.Fatalf("parseNumstat(%q) = %+v; want path backed by the input", numstat, gotEntries)
 	}
+}
+
+func parserStringData(s string) *byte {
+	// #nosec G103 -- this observes the parser's zero-copy backing address without mutation.
+	return unsafe.StringData(s)
 }
 
 func TestParseCommitSummaries(t *testing.T) {

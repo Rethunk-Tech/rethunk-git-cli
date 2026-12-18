@@ -1279,10 +1279,10 @@ func stripControlInPlace(b []byte) []byte {
 // 0xc2 or CR is held until the next byte says whether it starts a C1 control
 // or a CRLF; flush settles the held byte once output is done.
 type controlWriter struct {
-	w         io.Writer
-	pending   [1]byte
+	w          io.Writer
+	pending    [1]byte
 	hasPending bool
-	scratch   []byte
+	scratch    []byte
 }
 
 func (c *controlWriter) Write(p []byte) (int, error) {
