@@ -49,6 +49,9 @@ type Repo struct {
 	fileModeOnce   sync.Once
 	fileMode       bool
 	fileModeErr    error
+	autocrlfOnce   sync.Once
+	autocrlf       string
+	autocrlfErr    error
 	// headLive is set while an OnlyIndex seeded from a real HEAD commit is
 	// open: rgit commits are serialized, so CommittableBase need not probe.
 	headLive atomic.Bool
@@ -2244,11 +2247,13 @@ func (r *Repo) CleansCRLF(ctx context.Context, path string) (bool, error) {
 	case attr == "text" || strings.HasPrefix(attr, "text "):
 		return true, nil
 	case attr == "":
-		autocrlf, _, err := r.optionalLine(ctx, "config", "--get", "core.autocrlf")
-		if err != nil {
-			return false, err
+		r.autocrlfOnce.Do(func() {
+			r.autocrlf, _, r.autocrlfErr = r.optionalLine(ctx, "config", "--get", "core.autocrlf")
+		})
+		if r.autocrlfErr != nil {
+			return false, r.autocrlfErr
 		}
-		if autocrlf != "input" && autocrlf != "true" {
+		if r.autocrlf != "input" && r.autocrlf != "true" {
 			return false, nil
 		}
 	}
