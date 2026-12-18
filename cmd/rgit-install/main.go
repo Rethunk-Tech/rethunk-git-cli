@@ -338,40 +338,13 @@ func firstField(s string) string {
 // never reads, while CgoFiles/Name are still populated from the syntax
 // scan that ran before the embed pattern was resolved.
 func findSQLAdapter(repoRoot string) (dir string, ok bool) {
-	out, err := processGoList.output(repoRoot, []string{"list", "-tags", "rgit_sql", "-e", "-json", "./..."})
+	cmd := exec.CommandContext(context.Background(), "go", "list", "-tags", "rgit_sql", "-e", "-json", "./...")
+	cmd.Dir = repoRoot
+	out, err := cmd.Output()
 	if err != nil {
 		return "", false
 	}
 	return parseSQLAdapterListing(out)
-}
-
-type goListMemo struct {
-	mu   sync.Mutex
-	byKey map[string]goListResult
-}
-
-type goListResult struct {
-	out []byte
-	err error
-}
-
-var processGoList goListMemo
-
-func (m *goListMemo) output(dir string, args []string) ([]byte, error) {
-	key := dir + "\x00" + strings.Join(args, "\x00")
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.byKey == nil {
-		m.byKey = map[string]goListResult{}
-	}
-	if hit, ok := m.byKey[key]; ok {
-		return hit.out, hit.err
-	}
-	cmd := exec.CommandContext(context.Background(), "go", args...) //nolint:gosec // args are installer-owned go list flags, not user input
-	cmd.Dir = dir
-	out, err := cmd.Output()
-	m.byKey[key] = goListResult{out: out, err: err}
-	return out, err
 }
 
 // parseSQLAdapterListing scans `go list -json ./...`'s own output -- a
