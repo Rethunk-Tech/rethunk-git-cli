@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -768,7 +769,9 @@ func openFilePlanFrom(ctx context.Context, repo *gitx.Repo, root, path, base str
 type planReads struct {
 	ignored map[string]bool
 	tags    []gitx.IndexTag
-	hasTags bool
+	// tagsByPath is tags sorted by Path, built once for indexState.
+	tagsByPath []gitx.IndexTag
+	hasTags    bool
 	rev     string
 	blobs   map[string]gitx.BatchCatFileResult
 
@@ -838,12 +841,6 @@ func prefetchPlanReads(ctx context.Context, repo *gitx.Repo, targets []Target, b
 	return reads
 }
 
-// covers reports whether a literal pathspec for path matches entry: the path
-// itself, or anything below it when path names a directory.
-func covers(path, entry string) bool {
-	return entry == path || strings.HasPrefix(entry, strings.TrimSuffix(path, "/")+"/")
-}
-
 func (r *planReads) checkIgnore(ctx context.Context, repo *gitx.Repo, path string) (bool, error) {
 	if r == nil || r.ignored == nil {
 		return repo.CheckIgnore(ctx, path)
@@ -856,14 +853,42 @@ func (r *planReads) indexState(path string) (skip, assume, unmerged, found, ok b
 	if r == nil || !r.hasTags {
 		return false, false, false, false, false
 	}
-	var under []gitx.IndexTag
-	for _, t := range r.tags {
-		if covers(path, t.Path) {
-			under = append(under, t)
-		}
-	}
-	skip, assume, unmerged, found = gitx.FoldIndexTags(under)
+	r.ensureTagsByPath()
+	skip, assume, unmerged, found = gitx.FoldIndexTags(tagsUnder(r.tagsByPath, path))
 	return skip, assume, unmerged, found, true
+}
+
+func (r *planReads) ensureTagsByPath() {
+	if r.tagsByPath != nil {
+		return
+	}
+	sorted := slices.Clone(r.tags)
+	slices.SortFunc(sorted, func(a, b gitx.IndexTag) int {
+		return cmp.Compare(a.Path, b.Path)
+	})
+	if sorted == nil {
+		sorted = []gitx.IndexTag{}
+	}
+	r.tagsByPath = sorted
+}
+
+// tagsUnder returns exact path and anything beneath it from a Path-sorted slice.
+func tagsUnder(sorted []gitx.IndexTag, path string) []gitx.IndexTag {
+	path = strings.TrimSuffix(path, "/")
+	n := len(sorted)
+	i := sort.Search(n, func(i int) bool { return sorted[i].Path >= path })
+	prefix := path + "/"
+	var under []gitx.IndexTag
+	for i < n && sorted[i].Path == path {
+		under = append(under, sorted[i])
+		i++
+	}
+	j := sort.Search(n, func(j int) bool { return sorted[j].Path >= prefix })
+	for j < n && strings.HasPrefix(sorted[j].Path, prefix) {
+		under = append(under, sorted[j])
+		j++
+	}
+	return under
 }
 
 func (r *planReads) state(ctx context.Context, repo *gitx.Repo, path string) (skip, assume, unmerged, found bool, err error) {
