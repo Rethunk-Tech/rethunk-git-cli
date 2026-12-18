@@ -350,3 +350,24 @@ func TestFile_CloseNil(t *testing.T) {
 	var f *File
 	f.Close()
 }
+
+func TestFile_CloseDropsIndex(t *testing.T) {
+	t.Parallel()
+	src := []byte("package p\n\nfunc F() {}\n")
+	f, err := Open(goLang(t), src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := f.Resolve("F")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	if f.idx != nil {
+		t.Fatal("Close left the resolver index live")
+	}
+	if string(src[res.Extent.Start:res.Extent.End]) != "func F() {}" {
+		t.Fatalf("Close invalidated a prior Resolution: %q", src[res.Extent.Start:res.Extent.End])
+	}
+	f.Close()
+}

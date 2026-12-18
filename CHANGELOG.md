@@ -10,6 +10,7 @@ Notable changes to `rgit`. The format follows
 
 - `rgit release` hook resume refuses a dirty worktree and a remote tag that is not the local release commit.
 - `rgit commit` refuses a path inside a leftover gitlink when `.gitmodules` and `<path>/.git` are absent.
+- `rgit commit` drops resolver indexes after planning so they are not retained through staging.
 - INSTALL.md's language-server table lists TSX for `vtsls`, matching `Servers()`.
 - `rgit-install` reads GOMOD, CGO_ENABLED, CC, GOBIN, GOPATH and CGO_CFLAGS from one `go env -json`.
 - `rgit land` refuses to push when the gate leaves a new untracked file, as it already did for edited tracked files.

@@ -115,11 +115,14 @@ func OpenContext(ctx context.Context, lang Language, src []byte) (*File, error) 
 // Close releases the parse tree. A Resolution carries byte offsets and
 // strings only, never a node, so results already handed out stay valid.
 func (f *File) Close() {
-	if f == nil || f.tree == nil {
+	if f == nil {
 		return
 	}
-	f.tree.Close()
-	f.tree = nil
+	if f.tree != nil {
+		f.tree.Close()
+		f.tree = nil
+	}
+	f.idx = nil
 }
 
 // Resolve answers one anchor against the already-parsed source.

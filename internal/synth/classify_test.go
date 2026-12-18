@@ -18,6 +18,23 @@ import (
 // Planning lists a file's declarations once, not once per anchor: the cgo
 // calls an extra anchor costs stay far below one pass over the file. Not
 // parallel, since the counter is process-wide.
+func TestPlanStage_DropsResolutionIndexesAfterPlan(t *testing.T) {
+	t.Parallel()
+	dir, repo := gittest.RepoWithFile(t.Context(), t, "a.go", "package p\n\nfunc A() int { return 1 }\n", "chore: fixture")
+	gittest.Write(t, dir, "a.go", "package p\n\nfunc A() int { return 2 }\n")
+
+	plan, err := PlanStage(t.Context(), repo, dir, []Target{AnchorTarget("a.go", "A")})
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.Equals(len(plan.files), 1))
+	fp := plan.files[0]
+	qt.Assert(t, qt.IsNil(fp.headFile))
+	qt.Assert(t, qt.IsNil(fp.workFile))
+	qt.Assert(t, qt.IsNil(fp.declsByExtent))
+	qt.Assert(t, qt.IsNil(fp.pendingCrossCheck))
+	qt.Assert(t, qt.IsNil(fp.workOrder))
+	qt.Assert(t, qt.Equals(len(fp.ops), 1))
+}
+
 func TestPlanStage_ExtraAnchorDoesNotRelistDeclarations(t *testing.T) {
 	const decls = 2000
 	var head, work strings.Builder

@@ -909,11 +909,17 @@ func unsupportedLanguageReason(path, ext string, shebangSniffed bool) string {
 	return fmt.Sprintf("no grammar registered for %s (extension %q, %s)", path, ext, shebang)
 }
 
-// close releases both parse trees. Extents already resolved out of them are
+// close releases both parse trees and drops resolution-only indexes so they
+// do not stay live through Apply. Extents already resolved out of them are
 // plain byte offsets, so anything the plan is holding stays valid.
 func (fp *filePlan) close() {
 	fp.headFile.Close()
 	fp.workFile.Close()
+	fp.headFile = nil
+	fp.workFile = nil
+	fp.declsByExtent = nil
+	fp.pendingCrossCheck = nil
+	fp.workOrder = nil
 }
 
 // Apply is the plan's only side-effecting step: pathspecs delegate to one
