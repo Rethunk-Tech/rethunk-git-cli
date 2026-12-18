@@ -104,6 +104,42 @@ func decodeReleaseSpec(table any) (releaseSpec, error) {
 	return spec, nil
 }
 
+// remoteTagCommit is the peeled commit named by ls-remote --tags for tag, or the object
+// itself when the remote has no peeled line.
+func remoteTagCommit(out, tag string) string {
+	want := "refs/tags/" + tag
+	direct, peeled := "", ""
+	for line := range strings.SplitSeq(out, "\n") {
+		sha, ref, ok := strings.Cut(strings.TrimSpace(line), "\t")
+		if !ok {
+			continue
+		}
+		switch ref {
+		case want + "^{}":
+			peeled = sha
+		case want:
+			direct = sha
+		}
+	}
+	if peeled != "" {
+		return peeled
+	}
+	return direct
+}
+
+// remoteTagPointsAt is true when ls-remote names commit, either peeled or as a tag object we can peel.
+func remoteTagPointsAt(top, out, tag, commit string, d landDeps) bool {
+	obj := remoteTagCommit(out, tag)
+	if obj == "" {
+		return false
+	}
+	if obj == commit {
+		return true
+	}
+	peeled, err := d.git.run(top, "rev-parse", "-q", "--verify", obj+"^{commit}")
+	return err == nil && strings.TrimSpace(peeled) == commit
+}
+
 // releaseHooksResume finds where a rerun with hooks picks up: tagOut when the tag is on the
 // remote and locally at the pushed chore(release) commit (go straight to the hooks); untagged
 // when that commit is pushed with no tag anywhere (the PR route: tag it, then hooks).
@@ -114,7 +150,7 @@ func releaseHooksResume(top, remote, tag string, d landDeps) (sha string, tagOut
 			return "", false, false
 		}
 		out, err := d.git.run(top, "ls-remote", "--tags", remote, "refs/tags/"+tag)
-		if err == nil && strings.TrimSpace(out) != "" {
+		if err == nil && remoteTagPointsAt(top, out, tag, s, d) {
 			return s, true, false
 		}
 		return "", false, false

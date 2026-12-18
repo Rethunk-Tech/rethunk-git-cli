@@ -163,6 +163,10 @@ func runReleaseWith(ctx context.Context, dir string, args []string, d landDeps) 
 	if len(hooks) > 0 && !noPush {
 		remote := upstreamRemote(top, def, d)
 		if sha, tagOut, untagged := releaseHooksResume(top, remote, tag, d); tagOut || untagged {
+			if names := dirtyTracked(top, d); len(names) > 0 {
+				fmt.Fprintln(d.stderr, "rgit release: refused: "+dirtySkipLine(top, names))
+				return exitcode.LandSkipped
+			}
 			return resumeAtHooks(ctx, top, landTarget, def, remote, tag, ver, sha, tagOut, hooks, paths, dry, d)
 		}
 	}

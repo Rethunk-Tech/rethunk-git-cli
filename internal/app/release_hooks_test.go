@@ -129,6 +129,54 @@ func TestReleaseHookFailureThenResumeRunsHooksOnly(t *testing.T) {
 	}
 }
 
+func TestReleaseHookResumeRefusesDirtyTracked(t *testing.T) {
+	t.Parallel()
+	dir, _ := hookRepo(t, `test -f marker || { touch marker; exit 1; }; echo ran > hook.out`)
+	gittest.Write(t, dir, ".git/info/exclude", "marker\nhook.out\n")
+	d, _, stderr := releaseDeps(t)
+	if code := runReleaseWith(t.Context(), dir, []string{"v0.2.0"}, d); code != exitcode.LandRed {
+		t.Fatalf("first code = %v stderr=%q", code, stderr)
+	}
+	want := "{\n  \"version\": \"9.9.9\"\n}\n"
+	gittest.Write(t, dir, "package.json", want)
+	d2, _, stderr2 := releaseDeps(t)
+	if code := runReleaseWith(t.Context(), dir, []string{"v0.2.0"}, d2); code != exitcode.LandSkipped {
+		t.Fatalf("resume code = %v stderr=%q; want LandSkipped", code, stderr2)
+	}
+	if !strings.Contains(stderr2.String(), "refused") {
+		t.Errorf("stderr = %q", stderr2)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "package.json")) //nolint:gosec // test fixture path
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Errorf("package.json changed: %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "hook.out")); err == nil {
+		t.Error("hook ran on dirty resume")
+	}
+}
+
+func TestReleaseHookResumeRefusesRemoteTagAtOtherCommit(t *testing.T) {
+	t.Parallel()
+	dir, bare := hookRepo(t, `test -f marker || { touch marker; exit 1; }; echo ran > hook.out`)
+	gittest.Write(t, dir, ".git/info/exclude", "marker\nhook.out\n")
+	d, _, stderr := releaseDeps(t)
+	if code := runReleaseWith(t.Context(), dir, []string{"v0.2.0"}, d); code != exitcode.LandRed {
+		t.Fatalf("first code = %v stderr=%q", code, stderr)
+	}
+	other := strings.TrimSpace(gitOut(t, bare, "rev-parse", "HEAD~1"))
+	gitOut(t, bare, "update-ref", "refs/tags/v0.2.0", other)
+	d2, _, stderr2 := releaseDeps(t)
+	if code := runReleaseWith(t.Context(), dir, []string{"v0.2.0"}, d2); code != exitcode.LandSkipped {
+		t.Fatalf("resume code = %v stderr=%q; want LandSkipped", code, stderr2)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "hook.out")); err == nil {
+		t.Error("hook ran with remote tag at another commit")
+	}
+}
+
 func TestReleasePushedCommitWithoutTagIsTaggedThenHooksRun(t *testing.T) {
 	t.Parallel()
 	dir, bare := hookRepo(t, "touch ran && echo $RGIT_RELEASE_SHA > ran")
