@@ -6,10 +6,6 @@ Notable changes to `rgit`. The format follows
 
 ## [Unreleased]
 
-### Changed
-
-- Tests fail if LIMITATIONS.md or INSTALL.md omit a permanently `[ts-only]` language listed in `neverWired`.
-
 ### Fixed
 
 - `rgit release` refuses a [release] JSON site whose document does not parse, instead of splicing a truncated file.
