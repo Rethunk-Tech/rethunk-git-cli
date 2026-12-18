@@ -249,17 +249,14 @@ func newTargetFlagSet(name string, syms, files *[]string) *pflag.FlagSet {
 // directory rgit was invoked from (the -C directory, or "" for the process's),
 // not to the repository root git itself runs from.
 func invocationPath(dir, path string) (string, error) {
-	if filepath.IsAbs(path) {
-		return path, nil
-	}
-	if dir == "" {
+	if dir == "" && !filepath.IsAbs(path) {
 		cwd, err := os.Getwd()
 		if err != nil {
 			return "", err
 		}
 		dir = cwd
 	}
-	return filepath.Join(dir, path), nil
+	return underDir(dir, path), nil
 }
 
 // underDir joins p onto dir when p is relative, and leaves an absolute p
