@@ -5,8 +5,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -18,6 +16,7 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/synth"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/util"
 )
 
 // symPatchWriter returns the -p writer for a symbol-filtered diff: the patch
@@ -200,11 +199,7 @@ func (sides symSides) collect(ctx context.Context, repo *gitx.Repo, root string,
 
 func (sides symSides) read(ctx context.Context, repo *gitx.Repo, root, path string, newSide bool) ([]byte, bool, error) {
 	if newSide && sides.newWorktree {
-		b, err := os.ReadFile(filepath.Join(root, path)) //nolint:gosec // an anchor file diffpkg.Run already resolved inside the repo
-		if os.IsNotExist(err) {
-			return nil, false, nil
-		}
-		return b, err == nil, err
+		return util.ReadFileIfExists(root, path)
 	}
 	rev := sides.oldRev
 	if newSide {
