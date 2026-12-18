@@ -279,7 +279,7 @@ func TestReleaseRefusesTruncatedJSONSiteBeforeChanging(t *testing.T) {
 	gittest.Commit(t.Context(), t, dir, "config")
 	head := gittest.Head(t.Context(), t, dir)
 	d, _, stderr := releaseDeps(t)
-	if code := runReleaseWith(t.Context(), dir, []string{"v0.2.0"}, d); code != exitcode.LandSkipped || !strings.Contains(stderr.String(), "[release] sites:") {
+	if code := runReleaseWith(t.Context(), dir, []string{"v0.2.0"}, d); code != exitcode.LandSkipped || !strings.Contains(stderr.String(), "is not valid JSON") {
 		t.Fatalf("code = %v stderr=%q; want refusal", code, stderr)
 	}
 	if got := gittest.Head(t.Context(), t, dir); got != head {

@@ -112,9 +112,6 @@ func applySites(repo string, sites []releaseSite, ver string) (labels, paths []s
 // jsonStringSpan is the byte range, inside the quotes, of the string value at the key path of the
 // JSON document s, or -1 when the path is absent or not a string.
 func jsonStringSpan(s string, keys []string) (lo, hi int) {
-	if !json.Valid([]byte(s)) {
-		return -1, -1
-	}
 	dec := json.NewDecoder(strings.NewReader(s))
 	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
 		return -1, -1
@@ -164,6 +161,9 @@ func siteSpan(rel, s string, st releaseSite, re *regexp.Regexp) (lo, hi int, err
 			lo, hi = m[2], m[3]
 		}
 	} else {
+		if !json.Valid([]byte(s)) {
+			return 0, 0, fmt.Errorf("[release] sites: %s is not valid JSON", rel)
+		}
 		lo, hi = jsonStringSpan(s, strings.Split(st.Key, "."))
 	}
 	if lo < 0 {
