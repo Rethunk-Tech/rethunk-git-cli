@@ -13,7 +13,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -195,9 +194,7 @@ func liveBrokers(dir string) int {
 	pidFiles, _ := filepath.Glob(filepath.Join(dir, brokerSockPrefix+"*.sock.pid"))
 	n := 0
 	for _, pf := range pidFiles {
-		data, err := os.ReadFile(pf) //nolint:gosec // a pidfile inside rgit's own verified private directory
-		pid, convErr := strconv.Atoi(strings.TrimSpace(string(data)))
-		if err == nil && convErr == nil && pid > 0 && !pidDead(pid) {
+		if pid, ok := readPID(pf); ok && !pidDead(pid) {
 			n++
 			continue
 		}
@@ -224,9 +221,8 @@ func evictLRUBroker(dir string) bool {
 		return false
 	}
 	sockPath := strings.TrimSuffix(oldest, ".pid")
-	data, err := os.ReadFile(oldest) //nolint:gosec // a pidfile inside rgit's own verified private directory
-	pid, convErr := strconv.Atoi(strings.TrimSpace(string(data)))
-	if err != nil || convErr != nil || pid <= 0 {
+	pid, ok := readPID(oldest)
+	if !ok {
 		return false
 	}
 	isBroker := func() bool {
