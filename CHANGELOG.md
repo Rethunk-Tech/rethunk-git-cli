@@ -8,6 +8,7 @@ Notable changes to `rgit`. The format follows
 
 ### Fixed
 
+- `rgit land` refuses to push when the gate leaves a new untracked file, as it already did for edited tracked files.
 - LSP `languageId` maps `.mdx` the same as `.md` / `.markdown`.
 - `rgit release` bumps the top-level `package.json` `version`, not a nested key of the same name.
 - `rgit release run` counts commits from the newest local or remote tag, so a tag that exists only on the remote is not treated as unreleased.
