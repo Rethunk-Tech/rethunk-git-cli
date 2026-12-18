@@ -7,19 +7,17 @@ import (
 )
 
 func TestIndexState_ExactPathAndDirectoryPrefix(t *testing.T) {
-	reads := &planReads{
-		hasTags: true,
-		tags: []gitx.IndexTag{
-			{Tag: 'H', Path: "z.go"},
-			{Tag: 'S', Path: "dir/skip.go"},
-			{Tag: 'H', Path: "dir/keep.go"},
-			{Tag: 'M', Path: "conflict.go"},
-			{Tag: 'M', Path: "conflict.go"},
-			{Tag: 'M', Path: "conflict.go"},
-			{Tag: 'H', Path: "dirx/other.go"},
-			{Tag: 'h', Path: "assume.go"},
-		},
-	}
+	reads := &planReads{}
+	reads.setTags([]gitx.IndexTag{
+		{Tag: 'H', Path: "z.go"},
+		{Tag: 'S', Path: "dir/skip.go"},
+		{Tag: 'H', Path: "dir/keep.go"},
+		{Tag: 'M', Path: "conflict.go"},
+		{Tag: 'M', Path: "conflict.go"},
+		{Tag: 'M', Path: "conflict.go"},
+		{Tag: 'H', Path: "dirx/other.go"},
+		{Tag: 'h', Path: "assume.go"},
+	})
 
 	skip, assume, unmerged, found, ok := reads.indexState("z.go")
 	if !ok || skip || assume || unmerged || !found {

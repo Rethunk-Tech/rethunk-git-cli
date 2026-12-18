@@ -768,10 +768,9 @@ func openFilePlanFrom(ctx context.Context, repo *gitx.Repo, root, path, base str
 // one bad path then fails on its own target, as it does unbatched.
 type planReads struct {
 	ignored map[string]bool
+	// tags is sorted by Path (setTags) so indexState can binary-search it.
 	tags    []gitx.IndexTag
-	// tagsByPath is tags sorted by Path, built once for indexState.
-	tagsByPath []gitx.IndexTag
-	hasTags    bool
+	hasTags bool
 	rev     string
 	blobs   map[string]gitx.BatchCatFileResult
 
@@ -825,7 +824,7 @@ func prefetchPlanReads(ctx context.Context, repo *gitx.Repo, targets []Target, b
 	}
 	if size <= maxBatchedPathArgs {
 		if tags, err := repo.IndexWorktreeTags(ctx, paths); err == nil {
-			reads.tags, reads.hasTags = tags, true
+			reads.setTags(tags)
 		}
 	}
 	requests := make([]gitx.BatchCatFileRequest, len(paths))
@@ -853,23 +852,14 @@ func (r *planReads) indexState(path string) (skip, assume, unmerged, found, ok b
 	if r == nil || !r.hasTags {
 		return false, false, false, false, false
 	}
-	r.ensureTagsByPath()
-	skip, assume, unmerged, found = gitx.FoldIndexTags(tagsUnder(r.tagsByPath, path))
+	skip, assume, unmerged, found = gitx.FoldIndexTags(tagsUnder(r.tags, path))
 	return skip, assume, unmerged, found, true
 }
 
-func (r *planReads) ensureTagsByPath() {
-	if r.tagsByPath != nil {
-		return
-	}
-	sorted := slices.Clone(r.tags)
-	slices.SortFunc(sorted, func(a, b gitx.IndexTag) int {
-		return cmp.Compare(a.Path, b.Path)
-	})
-	if sorted == nil {
-		sorted = []gitx.IndexTag{}
-	}
-	r.tagsByPath = sorted
+// setTags sorts tags once, before any concurrent indexState reader sees them.
+func (r *planReads) setTags(tags []gitx.IndexTag) {
+	slices.SortFunc(tags, func(a, b gitx.IndexTag) int { return cmp.Compare(a.Path, b.Path) })
+	r.tags, r.hasTags = tags, true
 }
 
 // tagsUnder returns exact path and anything beneath it from a Path-sorted slice.

@@ -31,7 +31,8 @@ func benchmarkIndexState(b *testing.B, nFiles, nPaths int) {
 
 	b.ReportAllocs()
 	for b.Loop() {
-		reads := &planReads{tags: tags, hasTags: true}
+		reads := &planReads{}
+		reads.setTags(tags)
 		for _, p := range paths {
 			_, _, _, _, _ = reads.indexState(p)
 		}

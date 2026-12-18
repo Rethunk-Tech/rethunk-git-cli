@@ -74,7 +74,7 @@ type PathClassifier struct {
 func NewPathClassifier(ctx context.Context, repo *gitx.Repo, root string) *PathClassifier {
 	reads := &planReads{}
 	if tags, err := repo.AllIndexWorktreeTags(ctx); err == nil {
-		reads.tags, reads.hasTags = tags, true
+		reads.setTags(tags)
 	}
 	return &PathClassifier{repo: repo, root: root, reads: reads}
 }
