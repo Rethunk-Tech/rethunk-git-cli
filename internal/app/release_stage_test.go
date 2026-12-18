@@ -220,6 +220,41 @@ func TestReleaseExtraSites(t *testing.T) {
 	}
 }
 
+func TestReleaseExtraSitesTwoKeysAndPatternsInOneFile(t *testing.T) {
+	t.Parallel()
+	dir, _ := repoWithOrigin(t)
+	gittest.Write(t, dir, "plugin.json", "{\"version\":\"0.1.0\",\"meta\":{\"version\":\"0.1.0\"}}\n")
+	gittest.Write(t, dir, "plugin.txt", "name: x\nversion: 0.1.0\nbuild: 0.1.0\n")
+	gittest.Commit(t.Context(), t, dir, "sites")
+	d, _, _ := releaseDeps(t)
+	changed, paths, err := bumpScoped(t.Context(), dir, nil, []releaseSite{
+		{Path: "plugin.json", Key: "version"},
+		{Path: "plugin.json", Key: "meta.version"},
+	}, d, "0", "0.2.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(changed) != 1 || len(paths) != 1 || paths[0] != "plugin.json" {
+		t.Fatalf("json sites changed=%v paths=%v; want one plugin.json", changed, paths)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "plugin.json")); string(b) != "{\"version\":\"0.2.0\",\"meta\":{\"version\":\"0.2.0\"}}\n" { //nolint:gosec // test fixture path
+		t.Errorf("plugin.json = %q", b)
+	}
+	changed, paths, err = bumpScoped(t.Context(), dir, nil, []releaseSite{
+		{Path: "plugin.txt", Pattern: `(?m)^version:\s*"?([^"\s]*)`},
+		{Path: "plugin.txt", Pattern: `(?m)^build:\s*"?([^"\s]*)`},
+	}, d, "0", "0.2.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(changed) != 1 || len(paths) != 1 || paths[0] != "plugin.txt" {
+		t.Fatalf("pattern sites changed=%v paths=%v; want one plugin.txt", changed, paths)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "plugin.txt")); string(b) != "name: x\nversion: 0.2.0\nbuild: 0.2.0\n" { //nolint:gosec // test fixture path
+		t.Errorf("plugin.txt = %q", b)
+	}
+}
+
 func TestReleaseRefusesMissingSiteBeforeChanging(t *testing.T) {
 	t.Parallel()
 	dir, _ := releaseRepo(t)

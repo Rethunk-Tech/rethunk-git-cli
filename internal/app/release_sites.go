@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/util"
@@ -25,7 +26,12 @@ type siteEdit struct{ rel, out string }
 // planSites resolves every site against repo and returns the rewritten files without writing any,
 // so a missing path, key or match refuses the release before anything changes.
 func planSites(repo string, sites []releaseSite, ver string) ([]siteEdit, error) {
-	var edits []siteEdit
+	type filePlan struct {
+		s     string
+		spans [][2]int
+	}
+	byRel := make(map[string]*filePlan)
+	var order []string
 	for _, st := range sites {
 		if st.Path == "" || (st.Key == "") == (st.Pattern == "") {
 			return nil, fmt.Errorf("[release] sites: each entry needs path and exactly one of key or pattern (%+v)", st)
@@ -47,16 +53,33 @@ func planSites(repo string, sites []releaseSite, ver string) ([]siteEdit, error)
 				return nil, err
 			}
 			rel = filepath.ToSlash(rel)
-			b, err := util.ReadFileInRoot(repo, rel)
-			if err != nil {
-				return nil, fmt.Errorf("[release] sites: %s: %w", rel, err)
+			fp, ok := byRel[rel]
+			if !ok {
+				b, err := util.ReadFileInRoot(repo, rel)
+				if err != nil {
+					return nil, fmt.Errorf("[release] sites: %s: %w", rel, err)
+				}
+				fp = &filePlan{s: string(b)}
+				byRel[rel] = fp
+				order = append(order, rel)
 			}
-			out, err := siteContent(rel, string(b), st, re, ver)
+			lo, hi, err := siteSpan(rel, fp.s, st, re)
 			if err != nil {
 				return nil, err
 			}
-			edits = append(edits, siteEdit{rel, out})
+			fp.spans = append(fp.spans, [2]int{lo, hi})
 		}
+	}
+	edits := make([]siteEdit, 0, len(order))
+	for _, rel := range order {
+		fp := byRel[rel]
+		spans := fp.spans
+		sort.Slice(spans, func(i, j int) bool { return spans[i][0] > spans[j][0] })
+		out := fp.s
+		for _, sp := range spans {
+			out = out[:sp[0]] + ver + out[sp[1]:]
+		}
+		edits = append(edits, siteEdit{rel, out})
 	}
 	return edits, nil
 }
@@ -131,9 +154,8 @@ func jsonStringSpan(s string, keys []string) (lo, hi int) {
 	return -1, -1
 }
 
-// siteContent is s with the version of one site replaced.
-func siteContent(rel, s string, st releaseSite, re *regexp.Regexp, ver string) (string, error) {
-	lo, hi := -1, -1
+func siteSpan(rel, s string, st releaseSite, re *regexp.Regexp) (lo, hi int, err error) {
+	lo, hi = -1, -1
 	if re != nil {
 		if m := re.FindStringSubmatchIndex(s); m != nil {
 			lo, hi = m[2], m[3]
@@ -142,7 +164,7 @@ func siteContent(rel, s string, st releaseSite, re *regexp.Regexp, ver string) (
 		lo, hi = jsonStringSpan(s, strings.Split(st.Key, "."))
 	}
 	if lo < 0 {
-		return "", fmt.Errorf("[release] sites: %s has no %s", rel, orStr(st.Key, st.Pattern))
+		return 0, 0, fmt.Errorf("[release] sites: %s has no %s", rel, orStr(st.Key, st.Pattern))
 	}
-	return s[:lo] + ver + s[hi:], nil
+	return lo, hi, nil
 }

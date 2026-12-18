@@ -9,6 +9,7 @@ Notable changes to `rgit`. The format follows
 ### Fixed
 
 - `rgit release` restore after a failed prepare keeps paths that git quotes or that contain spaces.
+- `rgit release` applies every extra site in the same file in one rewrite so a second key or pattern cannot drop the first.
 - `rgit blame` reuses repository discovery and parsed files across anchors.
 - `rgit context` skips a second HEAD rev-parse on a born branch and reads core.ignorecase, core.filemode and core.sparseCheckout in one git config call.
 - `rgit doctor` lists fleet clone tags concurrently so the lag checks do not wait on each other.
