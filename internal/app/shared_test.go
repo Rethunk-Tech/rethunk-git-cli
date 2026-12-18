@@ -26,7 +26,6 @@ func TestStripControl(t *testing.T) {
 }
 
 func TestControlWriterCleanChunkDoesNotAllocate(t *testing.T) {
-	t.Parallel()
 	input := bytes.Repeat([]byte("x"), 32*1024)
 	var buf bytes.Buffer
 	buf.Grow(len(input))
