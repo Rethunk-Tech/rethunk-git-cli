@@ -1105,6 +1105,9 @@ func bumpGoModuleMajor(repo, major, goFiles string) ([]string, []string, error) 
 	files = append(files, gitx.SplitNUL([]byte(goFiles))...)
 	var wrote []string
 	for _, f := range files {
+		if skipReleaseGoPath(f) {
+			continue
+		}
 		ok, err := rewriteFile(repo, f, swap)
 		if err != nil {
 			return nil, nil, err

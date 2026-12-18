@@ -8,6 +8,7 @@ Notable changes to `rgit`. The format follows
 
 ### Fixed
 
+- `rgit release` leaves vendor/, testdata/ and third_party/ Go files unchanged when rewriting a module path for a major bump.
 - `rgit release` refuses a [release] JSON site whose document does not parse, instead of splicing a truncated file.
 - LSP stdio scratch dirs whose owner pid was recycled by a non-`rgit` process are swept after a day idle.
 - `rgit commit` cleans up abandoned temporary index copies without removing live ones.

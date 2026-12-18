@@ -4845,6 +4845,45 @@ func TestReleaseGoModuleMajor(t *testing.T) {
 	}
 }
 
+func TestReleaseGoModuleMajorSkipsExcludedPaths(t *testing.T) {
+	t.Parallel()
+	const (
+		mod     = "module example.com/mod/v2\n\ngo 1.22\n"
+		src     = "package mod\n\nimport \"example.com/mod/v2\"\n"
+		oldPath = "example.com/mod/v2"
+		newPath = "example.com/mod/v3"
+	)
+	dir, _ := gittest.RepoWithFile(t.Context(), t, "go.mod", mod, "mod")
+	gittest.Write(t, dir, "mod.go", src)
+	gittest.Write(t, dir, "vendor/mod.go", src)
+	gittest.Write(t, dir, "testdata/mod.go", src)
+	gittest.Write(t, dir, "third_party/mod.go", src)
+	gittest.Commit(t.Context(), t, dir, "src")
+	d := testLandDeps(t)
+	if _, _, err := bumpVersionSites(t.Context(), dir, d, "3", "3.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	read := func(f string) string {
+		b, err := os.ReadFile(filepath.Join(dir, f)) //nolint:gosec // fixture path
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	gotMod, gotSrc := read("go.mod"), read("mod.go")
+	if !strings.Contains(gotMod, newPath) || strings.Contains(gotMod, oldPath) {
+		t.Errorf("go.mod = %q", gotMod)
+	}
+	if !strings.Contains(gotSrc, newPath) || strings.Contains(gotSrc, oldPath) {
+		t.Errorf("mod.go = %q", gotSrc)
+	}
+	for _, f := range []string{"vendor/mod.go", "testdata/mod.go", "third_party/mod.go"} {
+		if got := read(f); got != src {
+			t.Errorf("%s = %q; want excluded path left as %q", f, got, src)
+		}
+	}
+}
+
 func TestReleaseCargoRelock(t *testing.T) {
 	dir, _ := gittest.RepoWithFile(t.Context(), t, "Cargo.toml", "[package]\nname = \"demo\"\nversion = \"1.2.3\"\n", "cargo")
 	gittest.Write(t, dir, "Cargo.lock", "# lock\n")
