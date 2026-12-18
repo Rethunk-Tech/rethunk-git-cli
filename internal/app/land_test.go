@@ -186,7 +186,7 @@ func TestLandPlainGate(t *testing.T) {
 		{"gate leaves untracked file", func(dir string) (string, error) {
 			gittest.Write(t, dir, "coverage.out", "x\n")
 			return "", nil
-		}, exitcode.Success, true, ": pushed "},
+		}, 1, false, "untracked files appeared during the gate (coverage.out)"},
 		{"moved", func(dir string) (string, error) {
 			gittest.Write(t, dir, "more.txt", "m\n")
 			gitOut(t, dir, "add", "more.txt")
