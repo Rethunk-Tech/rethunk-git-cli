@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -107,4 +108,32 @@ exit 0
 	gateFlagProbe.Lock()
 	gateFlagProbe.known, gateFlagProbe.has = false, false
 	gateFlagProbe.Unlock()
+}
+
+// TestScanGateWaitSkipsLongLinesAndDrains pins that a gate line longer than
+// any buffer neither stops the scan (a later wait line still re-arms) nor
+// leaves the pipe unread, which would block the gate's own stderr writes.
+func TestScanGateWaitSkipsLongLinesAndDrains(t *testing.T) {
+	t.Parallel()
+	pr, pw := io.Pipe()
+	d := newGateDeadline(func() {})
+	t.Cleanup(func() { d.timer.Stop() })
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		scanGateWait(pr, d)
+	}()
+	long := strings.Repeat("x", 200<<10) + "\n"
+	for _, s := range []string{long, "gate: waiting for another gate\n", long, "tail without newline"} {
+		if _, err := io.WriteString(pw, s); err != nil {
+			t.Fatalf("write failed: %v", err)
+		}
+	}
+	_ = pw.Close()
+	<-done
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.kind != "gate wait" {
+		t.Fatalf("kind = %q; the wait line after a long line must re-arm", d.kind)
+	}
 }

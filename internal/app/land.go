@@ -319,16 +319,30 @@ func (d *gateDeadline) finish(parent context.Context, out []byte, err error) (st
 	return string(out) + "\n" + hitErr.Error() + "\n", hitErr
 }
 
+// scanGateWait reads r to EOF: r is the read end of an io.Pipe the gate's
+// stderr writes into, so stopping early would block the gate itself.
 func scanGateWait(r io.Reader, d *gateDeadline) {
-	sc := bufio.NewScanner(r)
-	for sc.Scan() {
-		line := sc.Text()
-		if strings.HasPrefix(line, "gate: waiting for another gate") {
-			d.arm("gate wait", gateWaitTimeout)
+	br := bufio.NewReader(r)
+	for {
+		raw, err := br.ReadSlice('\n')
+		if errors.Is(err, bufio.ErrBufferFull) {
+			// A line longer than the buffer is not one of gate's wait lines.
+			for errors.Is(err, bufio.ErrBufferFull) {
+				_, err = br.ReadSlice('\n')
+			}
+			if err != nil {
+				return
+			}
 			continue
 		}
-		if strings.HasPrefix(line, "gate: waited ") && strings.Contains(line, " for another gate") {
+		line := strings.TrimRight(string(raw), "\r\n")
+		if strings.HasPrefix(line, "gate: waiting for another gate") {
+			d.arm("gate wait", gateWaitTimeout)
+		} else if strings.HasPrefix(line, "gate: waited ") && strings.Contains(line, " for another gate") {
 			d.arm("gate", gateTimeout)
+		}
+		if err != nil {
+			return
 		}
 	}
 }
