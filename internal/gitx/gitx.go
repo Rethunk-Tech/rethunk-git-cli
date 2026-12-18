@@ -33,6 +33,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unsafe"
 
 	"golang.org/x/term"
 )
@@ -1117,33 +1118,51 @@ func (r *Repo) DiffPatchTo(ctx context.Context, w io.Writer, extra ...string) er
 // entry: a caller computing a total from a silently shortened list would
 // underreport it with nothing to say why.
 func parseNumstat(out []byte) ([]NumstatEntry, error) {
-	fields := strings.Split(string(out), "\x00")
-	entries := make([]NumstatEntry, 0, len(fields)/2)
-	for i := 0; i < len(fields); i++ {
-		// Every record ends with a NUL, so the final split element is empty
-		// (as is the only element of an empty output).
-		if fields[i] == "" {
+	entries := make([]NumstatEntry, 0, bytes.Count(out, []byte{0})/2)
+	for len(out) > 0 {
+		record, rest, _ := cutNUL(out)
+		out = rest
+		if len(record) == 0 {
 			continue
 		}
-		parts := strings.SplitN(fields[i], "\t", 3)
-		if len(parts) != 3 {
-			return nil, fmt.Errorf("gitx: malformed numstat record %q", fields[i])
+		added, rest, ok := bytes.Cut(record, []byte{'\t'})
+		deleted, path, found := bytes.Cut(rest, []byte{'\t'})
+		if !ok || !found {
+			return nil, fmt.Errorf("gitx: malformed numstat record %q", record)
 		}
-		entry := NumstatEntry{Added: parts[0], Deleted: parts[1], Path: parts[2]}
-		if entry.Path == "" {
+		entry := NumstatEntry{Added: bytesString(added), Deleted: bytesString(deleted), Path: bytesString(path)}
+		if len(path) == 0 {
 			// A rename: the record carries no name of its own, and the next
 			// two fields are the source and the destination. Both are real
 			// names, so neither can be the empty field that terminates the
 			// output.
-			if i+2 >= len(fields) || fields[i+1] == "" || fields[i+2] == "" {
-				return nil, fmt.Errorf("gitx: rename numstat record %q names no pair of paths", fields[i])
+			oldPath, next, terminated := cutNUL(out)
+			newPath, next, _ := cutNUL(next)
+			if !terminated || len(oldPath) == 0 || len(newPath) == 0 {
+				return nil, fmt.Errorf("gitx: rename numstat record %q names no pair of paths", record)
 			}
-			entry.OldPath, entry.Path = fields[i+1], fields[i+2]
-			i += 2
+			entry.OldPath, entry.Path = bytesString(oldPath), bytesString(newPath)
+			out = next
 		}
 		entries = append(entries, entry)
 	}
 	return entries, nil
+}
+
+func cutNUL(b []byte) (field, rest []byte, terminated bool) {
+	if i := bytes.IndexByte(b, 0); i >= 0 {
+		return b[:i], b[i+1:], true
+	}
+	return b, nil, false
+}
+
+// bytesString returns an immutable view of git's output. Callers must not
+// modify the source bytes while the returned string is in use.
+func bytesString(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(unsafe.SliceData(b), len(b))
 }
 
 // CheckIgnore answers whether path is gitignored, via `git check-ignore
@@ -2583,9 +2602,24 @@ func (r *Repo) RootAndPrefix(ctx context.Context) (root, prefix string, err erro
 // SplitNUL splits NUL-delimited `-z` output into its fields; empty output is
 // nil, and leading or trailing NULs add no empty field.
 func SplitNUL(out []byte) []string {
-	trimmed := bytes.Trim(out, "\x00")
-	if len(trimmed) == 0 {
+	start, end := 0, len(out)
+	for start < end && out[start] == 0 {
+		start++
+	}
+	for end > start && out[end-1] == 0 {
+		end--
+	}
+	if start == end {
 		return nil
 	}
-	return strings.Split(string(trimmed), "\x00")
+	trimmed := out[start:end]
+	fields := make([]string, 0, bytes.Count(trimmed, []byte{0})+1)
+	for len(trimmed) > 0 {
+		field, rest, _ := cutNUL(trimmed)
+		if len(field) > 0 {
+			fields = append(fields, bytesString(field))
+		}
+		trimmed = rest
+	}
+	return fields
 }

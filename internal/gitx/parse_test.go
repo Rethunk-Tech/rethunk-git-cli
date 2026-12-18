@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unsafe"
 )
 
 func TestParseLsTreeLine(t *testing.T) {
@@ -153,6 +154,26 @@ func TestParseNumstat(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestNULParsersReturnViewsIntoInput(t *testing.T) {
+	t.Parallel()
+
+	names := []byte("\x00first\x00second\x00")
+	gotNames := SplitNUL(names)
+	if len(gotNames) != 2 || unsafe.StringData(gotNames[0]) != &names[1] {
+		t.Fatalf("SplitNUL(%q) = %q; want fields backed by the input", names, gotNames)
+	}
+
+	numstat := []byte("1\t2\tfile.go\x00")
+	gotEntries, err := parseNumstat(numstat)
+	if err != nil {
+		t.Fatalf("parseNumstat: %v", err)
+	}
+	path := strings.Index(string(numstat), "file.go")
+	if len(gotEntries) != 1 || unsafe.StringData(gotEntries[0].Path) != &numstat[path] {
+		t.Fatalf("parseNumstat(%q) = %+v; want path backed by the input", numstat, gotEntries)
 	}
 }
 
