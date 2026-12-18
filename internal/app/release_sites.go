@@ -23,6 +23,15 @@ type releaseSite struct {
 // siteEdit is one file's rewritten content.
 type siteEdit struct{ rel, out string }
 
+// sitePattern compiles a site pattern, which must capture the version.
+func sitePattern(pattern string) (*regexp.Regexp, error) {
+	re, err := regexp.Compile(pattern)
+	if err != nil || re.NumSubexp() < 1 {
+		return nil, fmt.Errorf("[release] sites: pattern %q needs a capture group around the version", pattern)
+	}
+	return re, nil
+}
+
 // planSites resolves every site against repo and returns the rewritten files without writing any,
 // so a missing path, key or match refuses the release before anything changes.
 func planSites(repo string, sites []releaseSite, ver string) ([]siteEdit, error) {
@@ -39,8 +48,8 @@ func planSites(repo string, sites []releaseSite, ver string) ([]siteEdit, error)
 		var re *regexp.Regexp
 		if st.Pattern != "" {
 			var err error
-			if re, err = regexp.Compile(st.Pattern); err != nil || re.NumSubexp() < 1 {
-				return nil, fmt.Errorf("[release] sites: pattern %q needs a capture group around the version", st.Pattern)
+			if re, err = sitePattern(st.Pattern); err != nil {
+				return nil, err
 			}
 		}
 		rels, err := filepath.Glob(filepath.Join(repo, filepath.FromSlash(st.Path)))

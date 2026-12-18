@@ -15,6 +15,24 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve"
 )
 
+// resolveSides resolves anchor in the worktree and HEAD copies that exist.
+func (fp *filePlan) resolveSides(anchor string) (workRes *resolve.Resolution, workErr error, headRes *resolve.Resolution, headErr error) {
+	if fp.workExists {
+		workRes, workErr = fp.workFile.Resolve(anchor)
+	}
+	if !fp.headExists {
+		return workRes, workErr, nil, nil
+	}
+	// HEAD's miss is only reported when the worktree file is gone, so only
+	// then does it need did-you-mean candidates.
+	if fp.workExists {
+		headRes, headErr = fp.headFile.Probe(anchor)
+	} else {
+		headRes, headErr = fp.headFile.Resolve(anchor)
+	}
+	return workRes, workErr, headRes, headErr
+}
+
 // classify resolves one anchor against a file's already-loaded HEAD and
 // worktree content and reports what to do about it. It performs no
 // mutating I/O and no LSP round trip of its own -- a symbol that needs
@@ -32,20 +50,7 @@ import (
 // changes" warning, which the caller (not classify) turns into a message
 // and folds into the exit-11 rule.
 func (fp *filePlan) classify(anchor string) (op editOp, unchanged bool, err error) {
-	var workRes, headRes *resolve.Resolution
-	var workErr, headErr error
-	if fp.workExists {
-		workRes, workErr = fp.workFile.Resolve(anchor)
-	}
-	if fp.headExists {
-		// HEAD's miss is only reported when the worktree file is gone, so only
-		// then does it need did-you-mean candidates.
-		if fp.workExists {
-			headRes, headErr = fp.headFile.Probe(anchor)
-		} else {
-			headRes, headErr = fp.headFile.Resolve(anchor)
-		}
-	}
+	workRes, workErr, headRes, headErr := fp.resolveSides(anchor)
 
 	// A non-ResolveError means tree-sitter or the language adapter
 	// itself failed (e.g. SetLanguage), not "anchor not found" -- that
