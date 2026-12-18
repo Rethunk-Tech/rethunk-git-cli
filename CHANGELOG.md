@@ -15,6 +15,7 @@ Notable changes to `rgit`. The format follows
 - `rgit find` caches declarations by file content to avoid reparsing unchanged files.
 - `rgit land --dry-run` answers ahead and behind from one `rev-list --left-right --count` instead of also listing `@{u}..HEAD`.
 - `rgit commit` looks up prefetched index tags by path instead of scanning the whole listing for each target.
+- `rgit` batches anchor classification lookups instead of spawning git for each target.
 - `rgit land --dry-run` uses cached upstream refs without fetching.
 - `rgit` streams clean output chunks through without allocating and reuses a scratch buffer when stripping control bytes.
 - `internal/gitx` parses NUL-delimited git output as views into the original bytes instead of copying each full listing.

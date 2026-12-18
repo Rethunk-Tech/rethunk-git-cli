@@ -6,6 +6,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -88,6 +89,24 @@ func (e *UnresolvedArgError) Error() string {
 //     name is a symbol anchor.
 //  6. Otherwise, an *UnresolvedArgError listing every rule considered.
 func ClassifyArgs(ctx context.Context, args []string, allowRevisions bool, paths *GitPathChecker, revs GitRevisionResolver) ([]Classification, error) {
+	var candidates []string
+	for _, a := range args {
+		if a == "--" {
+			break
+		}
+		if !strings.HasPrefix(a, ":") {
+			candidates = append(candidates, a)
+		}
+	}
+	if allowRevisions {
+		if revs.Memo == nil {
+			revs.Memo = make(map[string]bool)
+		}
+		if err := revs.batch(ctx, paths.Root, candidates); err != nil {
+			return nil, err
+		}
+	}
+	paths.prefetch(ctx, candidates)
 	out := make([]Classification, 0, len(args))
 	seenDoubleDash := false
 	for _, a := range args {
@@ -252,6 +271,121 @@ type GitPathChecker struct {
 	askedMu sync.Mutex
 }
 
+func (c *GitPathChecker) prefetch(ctx context.Context, args []string) {
+	if len(args) == 0 {
+		return
+	}
+	var rels, specs []string
+	for _, arg := range args {
+		for p := arg; p != ""; {
+			rel, err := RootRelative(c.Root, c.Prefix, p)
+			if err == nil {
+				_, statErr := os.Lstat(filepath.Join(c.Root, rel))
+				c.askedMu.Lock()
+				_, cached := c.asked[rel+"\x00"+strings.Join(c.ExtraRevs, "\x00")]
+				c.askedMu.Unlock()
+				if os.IsNotExist(statErr) && !cached {
+					rels = append(rels, rel)
+					specs = append(specs, ":(literal)"+rel)
+				}
+			}
+			i := strings.LastIndexByte(p, ':')
+			if i <= 0 {
+				break
+			}
+			p = p[:i]
+		}
+	}
+	if len(specs) == 0 {
+		return
+	}
+	ignoreCase, err := c.Repo.IgnoreCase(ctx)
+	if err != nil {
+		return
+	}
+	indexSpecs := specs
+	lsArgs := []string{"--with-tree=HEAD", "--"}
+	if ignoreCase {
+		indexSpecs = make([]string, len(rels))
+		for i, rel := range rels {
+			indexSpecs[i] = ":(literal,icase)" + rel
+		}
+		lsArgs = []string{"--"}
+	}
+	tracked, err := c.Repo.LsFilesTracked(ctx, append(lsArgs, indexSpecs...)...)
+	if err != nil && !ignoreCase {
+		_, headExists, verifyErr := c.Repo.RevParseVerify(ctx, "HEAD")
+		if verifyErr == nil && !headExists {
+			tracked, err = c.Repo.LsFilesTracked(ctx, append([]string{"--"}, indexSpecs...)...)
+		}
+	}
+	if err != nil {
+		return
+	}
+	var trees []string
+	revs := c.ExtraRevs
+	if ignoreCase {
+		revs = append([]string{"HEAD"}, revs...)
+	}
+	for _, rev := range revs {
+		if rev == "" || rev == "HEAD" {
+			if rev == "" || !ignoreCase {
+				continue
+			}
+		}
+		cmd := gitx.Command(ctx, append([]string{"ls-tree", "-r", "-t", "--name-only", "-z", rev, "--"}, specs...)...)
+		cmd.Dir = c.Root
+		out, err := cmd.Output()
+		if err != nil {
+			if rev == "HEAD" {
+				_, exists, verifyErr := c.Repo.RevParseVerify(ctx, "HEAD")
+				if verifyErr == nil && !exists {
+					continue
+				}
+			}
+			return
+		}
+		trees = append(trees, strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")...)
+	}
+	c.askedMu.Lock()
+	defer c.askedMu.Unlock()
+	if c.asked == nil {
+		c.asked = make(map[string]bool)
+	}
+	foldASCII := func(s string) string {
+		b := []byte(s)
+		for i, ch := range b {
+			if ch >= 'A' && ch <= 'Z' {
+				b[i] += 'a' - 'A'
+			}
+		}
+		return string(b)
+	}
+	for _, rel := range rels {
+		found := false
+		match := rel
+		if ignoreCase {
+			match = foldASCII(rel)
+		}
+		for _, path := range tracked {
+			if ignoreCase {
+				path = foldASCII(path)
+			}
+			if path == match || strings.HasPrefix(path, strings.TrimSuffix(match, "/")+"/") {
+				found = true
+				break
+			}
+		}
+		for _, path := range trees {
+			if path == rel || strings.HasPrefix(path, strings.TrimSuffix(rel, "/")+"/") {
+				found = true
+				break
+			}
+		}
+		c.asked[rel+"\x00"+strings.Join(c.ExtraRevs, "\x00")] = found
+	}
+}
+
 func (c *GitPathChecker) ExistsInWorktreeOrHEAD(ctx context.Context, path string) (bool, error) {
 	rel, err := RootRelative(c.Root, c.Prefix, path)
 	if err != nil {
@@ -346,6 +480,43 @@ type GitRevisionResolver struct {
 	// about the same token before and during classification. It is not safe
 	// for concurrent use.
 	Memo map[string]bool
+}
+
+func (r GitRevisionResolver) batch(ctx context.Context, root string, tokens []string) error {
+	var pending []string
+	for _, token := range tokens {
+		fullHex := len(token) == 40 || len(token) == 64
+		for _, c := range token {
+			if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
+				fullHex = false
+				break
+			}
+		}
+		if _, ok := r.Memo[token]; ok || strings.ContainsAny(token, "\r\n") || fullHex {
+			continue
+		}
+		pending = append(pending, token)
+	}
+	if len(pending) == 0 {
+		return nil
+	}
+	cmd := gitx.Command(ctx, "cat-file", "--batch-check=%(objectname)")
+	cmd.Dir = root
+	cmd.Stdin = strings.NewReader(strings.Join(pending, "\n") + "\n")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return fmt.Errorf("git cat-file --batch-check: %w: %s", err, stderr.String())
+	}
+	lines := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
+	if len(lines) != len(pending) {
+		return fmt.Errorf("git cat-file --batch-check: unexpected response")
+	}
+	for i, line := range lines {
+		r.Memo[pending[i]] = !strings.HasSuffix(line, " missing") && !strings.HasSuffix(line, " ambiguous")
+	}
+	return nil
 }
 
 func (r GitRevisionResolver) ResolvesAsRevision(ctx context.Context, token string) (bool, error) {

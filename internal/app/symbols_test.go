@@ -11,8 +11,10 @@ import (
 
 	"github.com/go-quicktest/qt"
 
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/cli"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/exitcode"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gittest"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve"
 )
 
@@ -668,4 +670,39 @@ func TestRunSymbolsClassifiesManyFilesFromOneListing(t *testing.T) {
 	gittest.Git(t.Context(), t, dir, "update-index", "--skip-worktree", "s.go")
 	_, stderr, code = runApp(t, "-C", dir, "symbols", "a.go", "s.go")
 	qt.Assert(t, qt.Equals(code, exitcode.SpecialPathRefused), qt.Commentf("stderr = %q", stderr))
+}
+
+func TestClassifyAnchorSpawnCount(t *testing.T) {
+	dir, _ := gittest.New(t.Context(), t)
+	gittest.Write(t, dir, "a.go", "package a\n")
+	gittest.Commit(t.Context(), t, dir, "fixture")
+	gittest.Write(t, dir, "HEAD/a.go", "package a\n")
+	bin, countFile := gittest.CountingGit(t, "")
+	t.Setenv("PATH", bin)
+	for _, revisions := range []bool{false, true} {
+		var counts []int
+		for _, n := range []int{1, 10} {
+			_ = os.Remove(countFile)
+			repo := gitx.New(dir)
+			checker := &cli.GitPathChecker{Root: dir, Repo: repo}
+			checker.ExtraRevs = []string{"HEAD^0"}
+			args := make([]string, n)
+			for i := range args {
+				args[i] = fmt.Sprintf("a.go:Symbol%029d", i)
+			}
+			got, err := cli.ClassifyArgs(t.Context(), args, revisions, checker, cli.GitRevisionResolver{Repo: repo})
+			qt.Assert(t, qt.IsNil(err))
+			qt.Assert(t, qt.Equals(len(got), n))
+			count, err := os.ReadFile(countFile)
+			qt.Assert(t, qt.IsNil(err))
+			counts = append(counts, len(count))
+		}
+		if counts[0] != counts[1] {
+			t.Errorf("revisions=%v: git spawns for 1 and 10 anchors = %v", revisions, counts)
+		}
+	}
+	repo := gitx.New(dir)
+	got, err := cli.ClassifyArgs(t.Context(), []string{"HEAD:a.go"}, true, &cli.GitPathChecker{Root: dir, Repo: repo}, cli.GitRevisionResolver{Repo: repo})
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.Equals(got[0].Kind, cli.KindRevPath))
 }
