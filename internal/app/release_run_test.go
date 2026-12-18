@@ -41,6 +41,26 @@ func fakeRepoOps(t *testing.T) string {
 	return log
 }
 
+func TestReleaseRunSkipsWhenNewestTagIsRemoteOnly(t *testing.T) { //nolint:paralleltest // t.Setenv
+	leaf := fleetRepo(t, "module example.com/org/leaf\n")
+	fakeRepoOps(t)
+	gitOut(t, leaf, "tag", "v0.0.1")
+	gitOut(t, leaf, "push", "origin", "v0.0.1")
+	gitOut(t, leaf, "tag", "-d", "v0.0.1")
+
+	d, stdout, stderr := releaseDeps(t)
+	if code := runReleaseWith(t.Context(), "", []string{"run", "--dry-run", leaf}, d); code != exitcode.Success {
+		t.Fatalf("code = %v stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	out := stdout.String()
+	if !strings.Contains(out, "skip "+filepath.Base(leaf)) {
+		t.Errorf("stdout = %q, want skip of unchanged repo", out)
+	}
+	if strings.Contains(out, "release ") {
+		t.Errorf("released despite remote-only tag: %q", out)
+	}
+}
+
 func TestReleaseRunChainsLayersAndPushesLeafFirst(t *testing.T) { //nolint:paralleltest // t.Setenv
 	leaf, mid, top := fleet(t)
 	log := fakeRepoOps(t)

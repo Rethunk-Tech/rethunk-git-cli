@@ -28,6 +28,7 @@ type planRepo struct {
 	name, top, module, pkg string
 	deps                   map[string]string // dependency name or module -> pinned spec
 	local, remote          string            // newest vX.Y.Z tags; "" when none
+	remoteObj              string            // object of remote, when ls-remote named it
 	resolved               map[string]string // other repo name -> pinned spec
 }
 
@@ -115,12 +116,15 @@ func loadPlanRepo(repo string, d landDeps) (*planRepo, error) {
 	remote := upstreamRemote(top, def, d)
 	if out, err := d.git.run(top, "ls-remote", "--tags", "--refs", remote); err == nil {
 		var tags []string
+		sha := map[string]string{}
 		for line := range strings.SplitSeq(out, "\n") {
-			if _, ref, ok := strings.Cut(strings.TrimSpace(line), "\trefs/tags/"); ok {
+			if obj, ref, ok := strings.Cut(strings.TrimSpace(line), "\trefs/tags/"); ok {
 				tags = append(tags, ref)
+				sha[ref] = obj
 			}
 		}
 		p.remote = newestTag(tags)
+		p.remoteObj = sha[p.remote]
 	}
 	return p, nil
 }

@@ -58,11 +58,18 @@ func nextTag(p *planRepo, minor bool) string {
 	return fmt.Sprintf("v%d.%d.%d", v[0], v[1], v[2]+1)
 }
 
-// commitsSinceTag counts commits after the newest local tag; with no tag every commit counts.
+// commitsSinceTag counts commits after the newest local or remote tag; with no tag every commit counts.
+// A remote-only tag whose object is missing locally is not counted from root (needs fetch).
 func commitsSinceTag(p *planRepo, d landDeps) int {
 	rng := "HEAD"
-	if t := newestTag([]string{p.local}); t != "" {
+	if t := newestTag([]string{p.local, p.remote}); t != "" {
 		rng = t + "..HEAD"
+		if t != p.local && p.remoteObj != "" {
+			if _, err := d.git.run(p.top, "merge-base", "--is-ancestor", p.remoteObj, "HEAD"); err != nil {
+				return 0
+			}
+			rng = p.remoteObj + "..HEAD"
+		}
 	}
 	out, err := d.git.run(p.top, "rev-list", "--count", rng)
 	n, _ := strconv.Atoi(strings.TrimSpace(out))
