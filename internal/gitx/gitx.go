@@ -1554,12 +1554,8 @@ func sweepTempIndexes(index, gitDir string) {
 	if err != nil {
 		return
 	}
-	locks, err := os.ReadDir(dir)
-	if err != nil {
-		return
-	}
 	legacySafe := dir == gitDir
-	for _, entry := range locks {
+	for _, entry := range entries {
 		if strings.HasSuffix(entry.Name(), ".lock") && entry.Name() != "rgit-commit.lock" {
 			legacySafe = false
 		}
