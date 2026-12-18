@@ -5,6 +5,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/go-quicktest/qt"
@@ -226,6 +227,21 @@ func TestRun_BlameBoundsToTheSymbolExtent(t *testing.T) {
 	qt.Assert(t, qt.Not(qt.StringContains(stdout, "return 1")))
 }
 
+func TestRun_BlameReusesRepository(t *testing.T) {
+	dir := tempRepo(t)
+	trace := filepath.Join(t.TempDir(), "git-trace")
+	t.Setenv("GIT_TRACE", trace)
+	_, stderr, code := runApp(t, "-C", dir, "blame", "a.go:A", "a.go:B", "a.go:A")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	data, err := os.ReadFile(trace)
+	qt.Assert(t, qt.IsNil(err))
+	for _, command := range []string{"rev-parse --show-toplevel", "config --bool --get core.ignorecase", "ls-files -v"} {
+		if count := strings.Count(string(data), command); count > 1 {
+			t.Errorf("%s ran %d times:\n%s", command, count, data)
+		}
+	}
+}
+
 // TestRun_BlameSourceRevisionBlamesThatExtent pins --source to the revision's
 // own extent: the worktree has moved the symbol onto lines that, at HEAD~1,
 // belong to its sibling. A range taken from the worktree would blame that
@@ -288,6 +304,11 @@ func TestRun_BlameDeletedWorktreeUsesHEAD(t *testing.T) {
 	qt.Assert(t, qt.Equals(stderr, ""))
 	qt.Assert(t, qt.StringContains(stdout, "return 1"))
 	qt.Assert(t, qt.Not(qt.StringContains(stdout, "return 2")))
+
+	multiple, stderr, code := runApp(t, "-C", dir, "blame", "gone.go:Gone", "gone.go:Other")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("%s", stderr))
+	qt.Assert(t, qt.StringContains(multiple, "return 1"))
+	qt.Assert(t, qt.StringContains(multiple, "return 2"))
 }
 
 // TestRun_BlamePorcelainReachesGit pins that --porcelain is not swallowed:

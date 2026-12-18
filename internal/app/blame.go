@@ -109,8 +109,18 @@ func runBlame(ctx context.Context, dir string, args []string, stdout, stderr io.
 	if porcelain {
 		extra = append([]string{"--porcelain"}, extra...)
 	}
+	var opened *openedRepo
+	defer func() { opened.closeFiles() }()
+	headOnlyFiles := make(map[string]bool)
 	for _, positional := range positionals {
-		if code := blameAnchor(ctx, dir, positional, source, followRename, extra, stdout, stderr); code != exitcode.Success {
+		if opened == nil {
+			opened, code = openAnchorRepo(ctx, dir, stderr, "blame", positional)
+			if code != exitcode.Success {
+				return code
+			}
+			opened.files = map[string]*anchorFile{}
+		}
+		if code := blameAnchor(ctx, dir, opened, headOnlyFiles, positional, source, followRename, extra, stdout, stderr); code != exitcode.Success {
 			return code
 		}
 	}
@@ -118,13 +128,17 @@ func runBlame(ctx context.Context, dir string, args []string, stdout, stderr io.
 }
 
 // blameAnchor blames one anchor's extent with extra passed to git blame.
-func blameAnchor(ctx context.Context, dir, positional, source string, followRename bool, extra []string, stdout, stderr io.Writer) exitcode.Code {
-	headOnly := false
-	fetch := blameSource(followRename, &headOnly)
+func blameAnchor(ctx context.Context, dir string, opened *openedRepo, headOnlyFiles map[string]bool, positional, source string, followRename bool, extra []string, stdout, stderr io.Writer) exitcode.Code {
+	fetch := func(ctx context.Context, repo *gitx.Repo, root, file string) ([]byte, string, bool, error) {
+		headOnly := false
+		src, detail, ok, err := blameSource(followRename, &headOnly)(ctx, repo, root, file)
+		headOnlyFiles[file] = headOnly
+		return src, detail, ok, err
+	}
 	if source != "" {
 		fetch = showSource(source)
 	}
-	repo, file, src, res, anchorName, code := resolveAnchorExtent(ctx, dir, stderr, nil, positional, source, "blame", blameHelp, fetch)
+	repo, file, src, res, anchorName, code := resolveAnchorExtent(ctx, dir, stderr, opened, positional, source, "blame", blameHelp, fetch)
 	if code != exitcode.Success {
 		return code
 	}
@@ -142,7 +156,7 @@ func blameAnchor(ctx context.Context, dir, positional, source string, followRena
 
 	var out []byte
 	var err error
-	if source != "" || headOnly {
+	if source != "" || headOnlyFiles[file] {
 		rev := source
 		if rev == "" {
 			rev = "HEAD"
