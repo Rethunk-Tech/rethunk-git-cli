@@ -43,3 +43,38 @@ func TestFleetLagChecks(t *testing.T) {
 		t.Errorf("current tool warned: %+v", got)
 	}
 }
+
+func TestDoctorFleetLagChecksOrder(t *testing.T) {
+	root := t.TempDir()
+	bin := t.TempDir()
+	tools := []fleetTool{
+		{"tool-b", "Org", "b", ""},
+		{"tool-a", "Org", "a", ""},
+		{"tool-c", "Org", "c", ""},
+	}
+	for _, tool := range tools {
+		clone := filepath.Join(root, tool.org, tool.repo)
+		if err := os.MkdirAll(clone, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		gitOut(t, clone, "init", "-q")
+		gittest.Write(t, clone, "a", "1\n")
+		gittest.Commit(t.Context(), t, clone, "init")
+		gitOut(t, clone, "tag", "v2.0.0")
+		script := "#!/bin/sh\necho '" + tool.bin + " v1.0.0'\n"
+		if err := os.WriteFile(filepath.Join(bin, tool.bin), []byte(script), 0o700); err != nil { //nolint:gosec // test script must be executable
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	got := fleetLagChecks(t.Context(), root, tools)
+	if len(got) != 3 {
+		t.Fatalf("checks = %+v; want 3", got)
+	}
+	for i, tool := range tools {
+		if got[i].Name != tool.bin+" (lags clone)" {
+			t.Errorf("checks[%d].Name = %q; want %s (lags clone)", i, got[i].Name, tool.bin)
+		}
+	}
+}

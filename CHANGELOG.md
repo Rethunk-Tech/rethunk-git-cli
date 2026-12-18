@@ -10,6 +10,7 @@ Notable changes to `rgit`. The format follows
 
 - `rgit blame` reuses repository discovery and parsed files across anchors.
 - `rgit context` skips a second HEAD rev-parse on a born branch and reads core.ignorecase, core.filemode and core.sparseCheckout in one git config call.
+- `rgit doctor` lists fleet clone tags concurrently so the lag checks do not wait on each other.
 - `rgit land --dry-run` uses cached upstream refs without fetching.
 - `rgit` streams clean output chunks through without allocating and reuses a scratch buffer when stripping control bytes.
 - `internal/gitx` parses NUL-delimited git output as views into the original bytes instead of copying each full listing.
