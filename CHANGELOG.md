@@ -37,7 +37,6 @@ Notable changes to `rgit`. The format follows
 
 ### Added
 
-- `rgit languages` docs in USAGE.md and ANCHORS.md are pinned to `Languages()` by a drift test.
 - `rgit release run [--push] [--dry-run] [--minor REPO]... REPO...` releases the named repos in `rgit release plan` order: `release --no-push` per layer, `repo-ops apply --local-tags` in the dependents between layers, stop at the first red step, and with `--push` push leaf-first.
 - `rgit doctor` warns when an installed rgit, repo-ops, gate, canon or bosun lags its clone's newest `v*` tag, naming the reinstall command where documented.
 - `rgit release` accepts a local tag placed after the unpushed `chore(release)` commit when only dependency bumps lie between, and pushes it as is.
