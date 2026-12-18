@@ -2699,7 +2699,7 @@ func aheadBehind(repo string, d landDeps) (ahead, behind int, err error) {
 	}
 	out, err := d.git.run(repo, "rev-list", "--left-right", "--count", "HEAD...@{u}")
 	if err != nil {
-		ahead, behind, err = 0, 0, err
+		ahead, behind = 0, 0
 	} else {
 		ahead, behind, err = gitx.ParseAheadBehind(strings.TrimSpace(out))
 	}
