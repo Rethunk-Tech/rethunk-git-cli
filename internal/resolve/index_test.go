@@ -21,6 +21,45 @@ type B struct{}
 func (b *B) Get() int { return 2 }
 `
 
+// TestProbe_AmbiguousMatchesResolve pins that an internal existence probe
+// reports the same AnchorAmbiguous candidates Resolve does, without running
+// did-you-mean on a miss.
+func TestProbe_AmbiguousMatchesResolve(t *testing.T) {
+	t.Parallel()
+	lang := goLang(t)
+	f, err := Open(lang, []byte(goTwoGetters))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+
+	_, resolveErr := f.Resolve("Get")
+	_, probeErr := f.Probe("Get")
+	want, ok := AsAmbiguous(resolveErr)
+	if !ok {
+		t.Fatalf("Resolve(Get) error = %v; want ambiguous", resolveErr)
+	}
+	got, ok := AsAmbiguous(probeErr)
+	if !ok {
+		t.Fatalf("Probe(Get) error = %v; want ambiguous", probeErr)
+	}
+	if strings.Join(got.Candidates, ",") != strings.Join(want.Candidates, ",") {
+		t.Errorf("Probe candidates = %q; want %q (same as Resolve)", got.Candidates, want.Candidates)
+	}
+
+	_, miss := f.Probe("noSuchSymbol")
+	rerr, ok := AsResolveError(miss)
+	if !ok {
+		t.Fatalf("Probe(noSuchSymbol) error = %v; want *ResolveError", miss)
+	}
+	if rerr.Code != exitcode.AnchorUnresolvable {
+		t.Errorf("Probe(noSuchSymbol) code = %v; want %v", rerr.Code, exitcode.AnchorUnresolvable)
+	}
+	if len(rerr.Candidates) != 0 {
+		t.Errorf("Probe(noSuchSymbol) candidates = %q; want none", rerr.Candidates)
+	}
+}
+
 // TestResolve_BareNameMatchingSeveralContainersIsAmbiguous pins the exit-4
 // answer for a bare name that exists only inside containers. Reporting it as
 // absent instead would send the caller looking for a spelling that does not

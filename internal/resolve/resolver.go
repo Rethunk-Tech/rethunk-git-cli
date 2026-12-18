@@ -124,10 +124,28 @@ func (f *File) Close() {
 
 // Resolve answers one anchor against the already-parsed source.
 func (f *File) Resolve(anchor string) (*Resolution, error) {
+	return f.lookup(anchor, true)
+}
+
+// Probe is Resolve for internal existence checks: the same found and
+// ambiguous answers, without computing did-you-mean Candidates on a miss.
+func (f *File) Probe(anchor string) (*Resolution, error) {
+	return f.lookup(anchor, false)
+}
+
+func (f *File) lookup(anchor string, suggest bool) (*Resolution, error) {
 	if isPseudoAnchor(anchor) {
 		return resolvePseudo(f.lang, f.src, f.tree.RootNode(), f.idx, anchor)
 	}
-	sym, err := f.idx.resolve(anchor)
+	var (
+		sym *Symbol
+		err error
+	)
+	if suggest {
+		sym, err = f.idx.resolve(anchor)
+	} else {
+		sym, err = f.idx.probe(anchor)
+	}
 	if err != nil {
 		return nil, err
 	}

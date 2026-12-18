@@ -362,6 +362,16 @@ func rawHeadingFallback(anchor string) (string, bool) {
 // the caller should use: AnchorAmbiguous when a bare name matches more than
 // one symbol, AnchorUnresolvable otherwise.
 func (idx *index) resolve(anchor string) (*Symbol, error) {
+	return idx.lookup(anchor, true)
+}
+
+// probe is resolve without did-you-mean work: found and ambiguous answers
+// match resolve, and a miss is still AnchorUnresolvable, with no Candidates.
+func (idx *index) probe(anchor string) (*Symbol, error) {
+	return idx.lookup(anchor, false)
+}
+
+func (idx *index) lookup(anchor string, suggest bool) (*Symbol, error) {
 	// A declared name wins over the receiver rewrite: a JSON key "(a)" is not
 	// the receiver spelling of "a".
 	_, rawQualified := idx.byQualified[anchor]
@@ -403,7 +413,7 @@ func (idx *index) resolve(anchor string) (*Symbol, error) {
 	// not a raw "Container.Raw Text" combination.
 	if idx.allowRawHeading {
 		if slug, ok := rawHeadingFallback(anchor); ok {
-			if s, err := idx.resolve(slug); err == nil {
+			if s, err := idx.lookup(slug, suggest); err == nil {
 				return s, nil
 			} else if rerr, ok := AsAmbiguous(err); ok {
 				return nil, rerr
@@ -411,10 +421,14 @@ func (idx *index) resolve(anchor string) (*Symbol, error) {
 		}
 	}
 
+	var cands []string
+	if suggest {
+		cands = idx.suggest(anchor)
+	}
 	return nil, &ResolveError{
 		Code:       exitcode.AnchorUnresolvable,
 		Anchor:     anchor,
-		Candidates: idx.suggest(anchor),
+		Candidates: cands,
 	}
 }
 

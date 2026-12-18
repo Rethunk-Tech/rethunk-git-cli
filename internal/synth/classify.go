@@ -38,7 +38,7 @@ func (fp *filePlan) classify(anchor string) (op editOp, unchanged bool, err erro
 		workRes, workErr = fp.workFile.Resolve(anchor)
 	}
 	if fp.headExists {
-		headRes, headErr = fp.headFile.Resolve(anchor)
+		headRes, headErr = fp.headFile.Probe(anchor)
 	}
 
 	// A non-ResolveError means tree-sitter or the language adapter
@@ -145,9 +145,9 @@ func (fp *filePlan) classify(anchor string) (op editOp, unchanged bool, err erro
 	default:
 		// Both sides came back nil, which can only be an AnchorUnresolvable
 		// ResolveError -- a hard error or an ambiguity would already have
-		// returned above. workErr and headErr carry the "did you mean"
-		// Candidates idx.suggest computed; a fresh ResolveError here would
-		// silently drop them, leaving the caller with a bare exit 3.
+		// returned above. workErr carries the "did you mean" Candidates
+		// idx.suggest computed; a fresh ResolveError here would silently
+		// drop them, leaving the caller with a bare exit 3.
 		if rerr, ok := resolve.AsResolveError(workErr); ok {
 			return editOp{}, false, rerr
 		}
@@ -228,12 +228,12 @@ func (fp *filePlan) classifyMoved(workRes, headRes *resolve.Resolution) (op edit
 // follows. Both kept their order, so HEAD has them on the same sides.
 func (fp *filePlan) movedTo(mv diff.Move) (pos uint, ok bool) {
 	if mv.Prev != "" {
-		if sib, err := fp.headFile.Resolve(mv.Prev); err == nil {
+		if sib, err := fp.headFile.Probe(mv.Prev); err == nil {
 			return sib.Extent.End, true
 		}
 	}
 	if mv.Next != "" {
-		if sib, err := fp.headFile.Resolve(mv.Next); err == nil {
+		if sib, err := fp.headFile.Probe(mv.Next); err == nil {
 			return lineStartOf(fp.headSrc, sib.Extent.Start), true
 		}
 	}
@@ -422,7 +422,7 @@ func (fp *filePlan) escalateToContainer(member *resolve.Resolution) (res *resolv
 	}
 	container := member.EnclosingName()
 
-	outer, werr := fp.workFile.Resolve(container)
+	outer, werr := fp.workFile.Probe(container)
 	if werr != nil {
 		if rerr, ok := resolve.AsResolveError(werr); ok && rerr.Code == exitcode.AnchorUnresolvable {
 			return member, false, nil
@@ -437,7 +437,7 @@ func (fp *filePlan) escalateToContainer(member *resolve.Resolution) (res *resolv
 	// inside the container that is already there, and the new member sits
 	// flush against it -- exactly as it already does in the worktree.
 	if fp.headExists {
-		if _, err := fp.headFile.Resolve(container); err == nil {
+		if _, err := fp.headFile.Probe(container); err == nil {
 			return member, true, nil
 		}
 	}
@@ -463,7 +463,7 @@ func (fp *filePlan) escalateToContainer(member *resolve.Resolution) (res *resolv
 // sibling". Containment is read from the worktree because that is the tree
 // both anchors were resolved against; HEAD may not have res at all.
 func (fp *filePlan) enclosesInWork(anchor string, res *resolve.Resolution) bool {
-	outer, err := fp.workFile.Resolve(anchor)
+	outer, err := fp.workFile.Probe(anchor)
 	if err != nil {
 		return false
 	}
@@ -531,7 +531,7 @@ func (fp *filePlan) insertionPoint(res *resolve.Resolution) (pos uint, seq int) 
 		// sibling's boundary.
 		idx = len(fp.workOrder)
 		for i, name := range fp.workOrder {
-			sib, err := fp.workFile.Resolve(name)
+			sib, err := fp.workFile.Probe(name)
 			if err != nil {
 				continue
 			}
@@ -545,7 +545,7 @@ func (fp *filePlan) insertionPoint(res *resolve.Resolution) (pos uint, seq int) 
 		return 0, seq
 	}
 	for i := idx - 1; i >= 0; i-- {
-		sib, err := fp.headFile.Resolve(fp.workOrder[i])
+		sib, err := fp.headFile.Probe(fp.workOrder[i])
 		if err != nil {
 			continue
 		}
@@ -561,7 +561,7 @@ func (fp *filePlan) insertionPoint(res *resolve.Resolution) (pos uint, seq int) 
 			// Prefer a member HEAD does have, so the new one keeps its
 			// worktree position relative to it.
 			for j := idx + 1; j < len(fp.workOrder); j++ {
-				after, aerr := fp.headFile.Resolve(fp.workOrder[j])
+				after, aerr := fp.headFile.Probe(fp.workOrder[j])
 				if aerr != nil {
 					continue
 				}
@@ -578,7 +578,7 @@ func (fp *filePlan) insertionPoint(res *resolve.Resolution) (pos uint, seq int) 
 		return sib.Extent.End, seq
 	}
 	for i := idx + 1; i < len(fp.workOrder); i++ {
-		if sib, err := fp.headFile.Resolve(fp.workOrder[i]); err == nil {
+		if sib, err := fp.headFile.Probe(fp.workOrder[i]); err == nil {
 			return sib.Extent.Start, seq
 		}
 	}
@@ -607,7 +607,7 @@ func (fp *filePlan) referencedNewSiblings(op editOp) []string {
 		if !isIdentifier(name) || !referencesIdentifier(text, name) {
 			continue
 		}
-		res, err := fp.workFile.Resolve(name)
+		res, err := fp.workFile.Probe(name)
 		if err != nil || res.Container != "" {
 			continue // a member is reachable only through its container
 		}
@@ -631,7 +631,7 @@ func (fp *filePlan) absentFromHead(name string) bool {
 	if !fp.headExists {
 		return true
 	}
-	_, err := fp.headFile.Resolve(name)
+	_, err := fp.headFile.Probe(name)
 	rerr, ok := resolve.AsResolveError(err)
 	return ok && rerr.Code == exitcode.AnchorUnresolvable
 }
