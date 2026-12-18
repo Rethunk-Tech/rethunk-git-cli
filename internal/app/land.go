@@ -2197,9 +2197,11 @@ func linkIgnoredEnvFiles(repo, wt string, d landDeps) []string {
 			continue
 		}
 		if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
+			fmt.Fprintf(d.stderr, "warning: gate runs without %s: %v\n", rel, err)
 			continue
 		}
 		if err := os.Symlink(filepath.Join(repo, filepath.FromSlash(rel)), dst); err != nil {
+			fmt.Fprintf(d.stderr, "warning: gate runs without %s: %v\n", rel, err)
 			continue
 		}
 		made = append(made, dst)
