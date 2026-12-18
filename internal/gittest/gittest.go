@@ -346,7 +346,7 @@ func PathWithGitOnly(t *testing.T, extra ...string) string {
 // "a rejected commit rolls staging back to its pre-commit state, index-only
 // with no worktree writes" rule against a real hook rather than something
 // rgit only believes git does with one.
-func InstallHook(ctx context.Context, t testing.TB, dir, name, script string) {
+func InstallHook(t testing.TB, dir, name, script string) {
 	t.Helper()
 	path := filepath.Join(dir, ".git", "hooks", name)
 	if err := os.WriteFile(path, []byte(script), 0o700); err != nil { //nolint:gosec // this fixture's git hooks must retain owner execute permission

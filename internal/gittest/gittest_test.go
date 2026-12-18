@@ -53,7 +53,7 @@ func TestNewCarriesTemplateSettings(t *testing.T) {
 
 	// A template replaces the hooks git would otherwise copy in, so the
 	// directory InstallHook writes real hooks into has to exist.
-	InstallHook(t.Context(), t, dir, "pre-commit", "#!/bin/sh\nexit 0\n")
+	InstallHook(t, dir, "pre-commit", "#!/bin/sh\nexit 0\n")
 }
 
 // TestTemplateLeavesOneFixedEntry pins the leak fix: however many times a

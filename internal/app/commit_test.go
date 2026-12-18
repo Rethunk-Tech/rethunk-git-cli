@@ -233,7 +233,7 @@ func TestCommit_HookFailureRestoresPrestagedState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gittest.InstallHook(t.Context(), t, dir, "pre-commit", "#!/bin/sh\nexit 1\n")
+	gittest.InstallHook(t, dir, "pre-commit", "#!/bin/sh\nexit 1\n")
 
 	var stdout, stderr strings.Builder
 	code := runCommit(t.Context(), dir, []string{"-i", "-m", "fix(a): update A", "a.go:A"}, &stdout, &stderr)
@@ -276,7 +276,7 @@ func TestCommit_HookFailureRollsBackWhenRepositoryHadNoIndex(t *testing.T) {
 	t.Parallel()
 	dir, _ := gittest.New(t.Context(), t)
 	gittest.Write(t, dir, "a.go", "package a\n\nfunc A() int {\n\treturn 1\n}\n")
-	gittest.InstallHook(t.Context(), t, dir, "pre-commit", "#!/bin/sh\nexit 1\n")
+	gittest.InstallHook(t, dir, "pre-commit", "#!/bin/sh\nexit 1\n")
 
 	var stdout, stderr strings.Builder
 	code := runCommit(t.Context(), dir, []string{"-i", "-m", "feat: A", "a.go:A"}, &stdout, &stderr)
@@ -298,7 +298,7 @@ func TestCommit_HookFailureShowsHookOutputOnEveryAttempt(t *testing.T) {
 	gittest.Commit(t.Context(), t, dir, "chore: initial")
 	gittest.Write(t, dir, "a.txt", "changed\n")
 	gittest.Write(t, dir, "new.txt", "new\n")
-	gittest.InstallHook(t.Context(), t, dir, "pre-commit", "#!/bin/sh\necho 'LINT-FAILED' >&2\necho 'LINT-STDOUT'\nexit 1\n")
+	gittest.InstallHook(t, dir, "pre-commit", "#!/bin/sh\necho 'LINT-FAILED' >&2\necho 'LINT-STDOUT'\nexit 1\n")
 
 	for attempt := 1; attempt <= 2; attempt++ {
 		var stdout, stderr strings.Builder
@@ -321,7 +321,7 @@ func TestCommit_HooksSilentOnSuccessUnlessVerbose(t *testing.T) {
 	gittest.Commit(t.Context(), t, dir, "chore: initial")
 	gittest.Write(t, dir, "a.go", "package a\n\nfunc A() int {\n\treturn 2\n}\n")
 	const banner = "HOOK-BANNER"
-	gittest.InstallHook(t.Context(), t, dir, "pre-commit", "#!/bin/sh\necho "+banner+" >&2\necho "+banner+"-out\nexit 0\n")
+	gittest.InstallHook(t, dir, "pre-commit", "#!/bin/sh\necho "+banner+" >&2\necho "+banner+"-out\nexit 0\n")
 
 	var stdout, stderr strings.Builder
 	code := runCommit(t.Context(), dir, []string{"-m", "fix(a): update A", "a.go:A"}, &stdout, &stderr)
@@ -349,7 +349,7 @@ func TestCommit_HooksSilentOnSuccessUnlessVerbose(t *testing.T) {
 	stdout.Reset()
 	stderr.Reset()
 	gittest.Write(t, dir, "a.go", "package a\n\nfunc A() int {\n\treturn 4\n}\n")
-	gittest.InstallHook(t.Context(), t, dir, "pre-commit", "#!/bin/sh\necho "+banner+" >&2\nexit 1\n")
+	gittest.InstallHook(t, dir, "pre-commit", "#!/bin/sh\necho "+banner+" >&2\nexit 1\n")
 	code = runCommit(t.Context(), dir, []string{"-m", "fix(a): rejected", "a.go:A"}, &stdout, &stderr)
 	if code != exitcode.GitFailure {
 		t.Fatalf("runCommit rejected = %v; want GitFailure; stderr: %s", code, stderr.String())

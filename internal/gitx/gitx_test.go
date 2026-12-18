@@ -946,7 +946,7 @@ func TestCommitOnlySyncsHookStagedPathsToIndex(t *testing.T) {
 	gittest.Write(t, dir, "version.txt", "1\n")
 	gittest.Write(t, dir, "staged.txt", "staged before\n")
 	gittest.Commit(t.Context(), t, dir, "chore: initial")
-	gittest.InstallHook(t.Context(), t, dir, "pre-commit", "#!/bin/sh\necho 2 > version.txt\ngit add version.txt\n")
+	gittest.InstallHook(t, dir, "pre-commit", "#!/bin/sh\necho 2 > version.txt\ngit add version.txt\n")
 	gittest.Write(t, dir, "a.txt", "a after\n")
 	gittest.Write(t, dir, "staged.txt", "staged after\n")
 	gittest.Git(t.Context(), t, dir, "add", "a.txt", "staged.txt")
@@ -969,7 +969,7 @@ func TestCommitOnlySyncsHookStagedPathsToIndex(t *testing.T) {
 func TestCommitOnlyHookSeesItsOwnPath(t *testing.T) {
 	t.Parallel()
 	dir, repo := gittest.RepoWithFile(t.Context(), t, "a.txt", "a before\n", "chore: initial")
-	gittest.InstallHook(t.Context(), t, dir, "pre-commit", "#!/bin/sh\ncase \"$0\" in */.git/hooks/pre-commit) ;; *) exit 1 ;; esac\n")
+	gittest.InstallHook(t, dir, "pre-commit", "#!/bin/sh\ncase \"$0\" in */.git/hooks/pre-commit) ;; *) exit 1 ;; esac\n")
 	gittest.Write(t, dir, "a.txt", "a after\n")
 	if err := commitOnly(t, repo, []string{"a.txt"}, gitx.CommitOptions{Messages: []string{"feat: a"}}); err != nil {
 		t.Fatalf("Commit(Only): %v", err)
@@ -982,7 +982,7 @@ func TestCommitOnlyHookSeesItsOwnPath(t *testing.T) {
 func TestCommitOnlyWaitsOutABusyIndexLock(t *testing.T) {
 	t.Parallel()
 	dir, repo := gittest.RepoWithFile(t.Context(), t, "a.txt", "a before\n", "chore: initial")
-	gittest.InstallHook(t.Context(), t, dir, "post-commit", "#!/bin/sh\ntouch .git/index.lock\n(sleep 0.3; rm -f .git/index.lock) >/dev/null 2>&1 &\n")
+	gittest.InstallHook(t, dir, "post-commit", "#!/bin/sh\ntouch .git/index.lock\n(sleep 0.3; rm -f .git/index.lock) >/dev/null 2>&1 &\n")
 	gittest.Write(t, dir, "a.txt", "a after\n")
 
 	if err := commitOnly(t, repo, []string{"a.txt"}, gitx.CommitOptions{
@@ -1458,7 +1458,7 @@ func TestCommitOnlyInterruptedAfterLandingSyncsIndex(t *testing.T) {
 	ignoreConfigDefinedHooks(t)
 	dir, repo := gittest.RepoWithFile(t.Context(), t, "a.txt", "a before\n", "chore: initial")
 	marker := filepath.Join(t.TempDir(), "landed")
-	gittest.InstallHook(t.Context(), t, dir, "post-commit", "#!/bin/sh\nexec >/dev/null 2>&1\ntouch "+gitx.ShellQuote(marker)+"\nsleep 5\n")
+	gittest.InstallHook(t, dir, "post-commit", "#!/bin/sh\nexec >/dev/null 2>&1\ntouch "+gitx.ShellQuote(marker)+"\nsleep 5\n")
 	gittest.Write(t, dir, "a.txt", "a after\n")
 	only, err := repo.NewOnlyIndex(t.Context())
 	if err != nil {

@@ -634,7 +634,7 @@ func TestCommit_HappyPath(t *testing.T) {
 	t.Parallel()
 	repo := initRepoWithFile(t, "auth.go", commitHappyV1)
 	marker := filepath.Join(repo, "hook-ran")
-	gittest.InstallHook(t.Context(), t, repo, "pre-commit", "#!/bin/sh\ntouch \""+marker+"\"\n")
+	gittest.InstallHook(t, repo, "pre-commit", "#!/bin/sh\ntouch \""+marker+"\"\n")
 
 	gittest.Write(t, repo, "auth.go", commitHappyV2)
 
@@ -671,7 +671,7 @@ func TestCommit_HookRejectionRestoresStaging(t *testing.T) {
 	t.Parallel()
 	repo := initRepoWithFile(t, "auth.go", commitHappyV1)
 	gittest.Write(t, repo, "auth.go", commitHappyV2)
-	gittest.InstallHook(t.Context(), t, repo, "pre-commit", "#!/bin/sh\nexit 1\n")
+	gittest.InstallHook(t, repo, "pre-commit", "#!/bin/sh\nexit 1\n")
 
 	got := runRgit(t, repo, "commit", "auth.go:A", "-m", "feat(auth): update A")
 	qt.Assert(t, qt.Equals(got.ExitCode, int(exitcode.GitFailure)))

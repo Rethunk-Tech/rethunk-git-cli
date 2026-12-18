@@ -3123,7 +3123,7 @@ func TestLandBranchPushHookReusesGatePass(t *testing.T) {
 	gitOut(t, dir, "commit", "-q", "-m", "gate config")
 	gitOut(t, dir, "push", "-q")
 	hookLog := filepath.Join(t.TempDir(), "hook.log")
-	gittest.InstallHook(t.Context(), t, dir, "pre-push", "#!/bin/sh\ngate >"+hookLog+" 2>&1\n")
+	gittest.InstallHook(t, dir, "pre-push", "#!/bin/sh\ngate >"+hookLog+" 2>&1\n")
 	_, _ = featWorktree(t, dir)
 
 	d, _, _ := landDepsOut(t)

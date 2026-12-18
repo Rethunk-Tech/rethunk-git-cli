@@ -282,7 +282,7 @@ func TestRun_HookRejectionRestoresStaging(t *testing.T) {
 	writeAppFile(t, dir, "a.go", "package a\n\n// A returns one.\nfunc A() int {\n\treturn 111\n}\n\nfunc B() int {\n\treturn 222\n}\n")
 	workA, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "a.go")))
 	qt.Assert(t, qt.IsNil(err))
-	gittest.InstallHook(t.Context(), t, dir, "pre-commit", "#!/bin/sh\nexit 1\n")
+	gittest.InstallHook(t, dir, "pre-commit", "#!/bin/sh\nexit 1\n")
 
 	_, _, code := runApp(t, "-C", dir, "commit", "-m", "feat(a): update A", "a.go:A")
 	qt.Assert(t, qt.Equals(code, exitcode.GitFailure))
@@ -312,7 +312,7 @@ func TestRun_HookRejectionRestoresStagingWithNoIndexFile(t *testing.T) {
 	dir := t.TempDir()
 	gittest.Git(t.Context(), t, dir, "init")
 	gittest.Write(t, dir, "a.txt", "one\n")
-	gittest.InstallHook(t.Context(), t, dir, "pre-commit", "#!/bin/sh\nexit 1\n")
+	gittest.InstallHook(t, dir, "pre-commit", "#!/bin/sh\nexit 1\n")
 	// A repository with no index file at all: `git init` plus a worktree file,
 	// nothing ever added. That absence is the state this case is about.
 	qt.Assert(t, qt.IsTrue(os.IsNotExist(func() error { _, err := os.Stat(filepath.Join(dir, ".git", "index")); return err }())))
@@ -331,7 +331,7 @@ func TestRun_HookRejectionKeepsConcurrentStaging(t *testing.T) {
 	dir := tempRepo(t)
 	writeAppFile(t, dir, "a.go", "package a\n\n// A returns one.\nfunc A() int {\n\treturn 111\n}\n\nfunc B() int {\n\treturn 2\n}\n")
 	writeAppFile(t, dir, "c.txt", "other\n")
-	gittest.InstallHook(t.Context(), t, dir, "pre-commit", "#!/bin/sh\ngit add c.txt\nexit 1\n")
+	gittest.InstallHook(t, dir, "pre-commit", "#!/bin/sh\ngit add c.txt\nexit 1\n")
 
 	_, _, code := runApp(t, "-C", dir, "commit", "-i", "-m", "feat(a): update A", "a.go:A")
 	qt.Assert(t, qt.Equals(code, exitcode.GitFailure))
@@ -346,7 +346,7 @@ func TestRun_HookAddedFileIsCommitted(t *testing.T) {
 	dir := tempRepo(t)
 	writeAppFile(t, dir, "a.go", "package a\n\n// A returns one.\nfunc A() int {\n\treturn 111\n}\n\nfunc B() int {\n\treturn 2\n}\n")
 	writeAppFile(t, dir, "c.txt", "other\n")
-	gittest.InstallHook(t.Context(), t, dir, "pre-commit", "#!/bin/sh\ngit add c.txt\n")
+	gittest.InstallHook(t, dir, "pre-commit", "#!/bin/sh\ngit add c.txt\n")
 
 	_, _, code := runApp(t, "-C", dir, "commit", "-m", "feat(a): update A", "a.go:A")
 	qt.Assert(t, qt.Equals(code, exitcode.Success))
