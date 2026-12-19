@@ -4,6 +4,7 @@ version: "2"
 linters:
   # canon go-golangci-lint-00002
   default: standard
+  disable: []
   enable:
     - asasalint
     - bidichk
@@ -58,21 +59,26 @@ linters:
     - zerologlint
   # canon go-golangci-lint-00014
   exclusions:
-    rules:
-      - path: _test\.go
-        linters: [gocognit]
-      # G703's taint walk crosses packages, so golangci-lint's per-package cache reports it on a cold run and
-      # drops it on a warm one, which also makes a //nolint read as unused. land.go's paths come from git
-      # (rev-parse, hook and log paths) and gate's own output in the repo being landed, never from a remote.
-      - path: internal/app/land\.go
-        linters: [gosec]
-        text: G703
     generated: lax
+    rules:
+      # canon go-golangci-lint-00017
+      - path: _test\.go
+        linters:
+          - gocognit
+          - gosec
+      # canon go-golangci-lint-00018
+      - path: ^[^/]+\.go$
+        linters:
+          - gosec
+        text: ^G703
+      # G703's taint walk crosses packages, so golangci-lint's per-package cache reports it on a cold run and
+      # drops it on a warm one, which also makes a //nolint read as unused. land.go's paths come from git and
+      # gate's own output in the repo being landed, never from a remote.
+      - path: internal/app/land\.go
+        linters:
+          - gosec
+        text: G703
   settings:
-    # canon go-golangci-lint-00016
-    usetesting:
-      context-background: true
-      context-todo: true
     # canon go-golangci-lint-00008
     govet:
       enable-all: true
@@ -95,8 +101,11 @@ linters:
     # canon go-golangci-lint-00011
     gomoddirectives:
       replace-local: true
+      replace-allow-list:
+        - github.com/wailsapp/wails/v3
     # canon go-golangci-lint-00009
     gocritic:
+      disabled-checks: []
       disabled-tags:
         - experimental
         - opinionated
@@ -108,9 +117,15 @@ linters:
         - fmt.Fprint
         - fmt.Fprintf
         - fmt.Fprintln
+        - (*database/sql.Tx).Rollback
+        - (github.com/jackc/pgx/v5.Tx).Rollback
     # canon go-golangci-lint-00017
     gocognit:
       min-complexity: 30
+    # canon go-golangci-lint-00016
+    usetesting:
+      context-background: true
+      context-todo: true
     # canon go-golangci-lint-00005
     staticcheck:
       checks: ["all"]
@@ -118,6 +133,10 @@ linters:
     nolintlint:
       require-explanation: true
       require-specific: true
+
+# canon go-golangci-lint-00002
+run:
+  tests: true
 
 # canon go-golangci-lint-00003
 issues:
