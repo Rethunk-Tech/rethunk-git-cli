@@ -103,7 +103,7 @@ func templateIn() (string, error) {
 	if err := checkTemplateOwner(dir); err != nil {
 		return "", err
 	}
-	got, err := os.ReadFile(filepath.Join(dir, "config")) //nolint:gosec // dir is the per-user template under os.TempDir, owner-checked above
+	got, err := os.ReadFile(filepath.Join(dir, "config"))
 	if err != nil {
 		return "", err
 	}
@@ -176,7 +176,7 @@ func GitErr(ctx context.Context, t testing.TB, dir string, args ...string) (stri
 	if len(args) > 0 && args[0] == "init" {
 		args = withFixtureTemplate(t, args)
 	}
-	cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // fixture arguments go directly to the real git binary, never through a shell
+	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	return string(out), err
@@ -229,7 +229,7 @@ func withFixtureTemplate(t testing.TB, args []string) []string {
 // input format is more precise than a sequence of command-line arguments.
 func GitInput(ctx context.Context, t testing.TB, dir, input string, args ...string) string {
 	t.Helper()
-	cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // fixture arguments go directly to the real git binary, never through a shell
+	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader(input)
 	out, err := cmd.CombinedOutput()
@@ -293,7 +293,7 @@ func Commit(ctx context.Context, t testing.TB, dir, message string) {
 func CommitAt(ctx context.Context, t testing.TB, dir, message, date string) {
 	t.Helper()
 	Git(ctx, t, dir, "add", "-A")
-	cmd := exec.CommandContext(ctx, "git", "commit", "-q", "-m", message) //nolint:gosec // fixed arguments to the real git binary
+	cmd := exec.CommandContext(ctx, "git", "commit", "-q", "-m", message)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date)
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -334,7 +334,7 @@ func PathWithGitOnly(t *testing.T, extra ...string) string {
 		t.Fatal(err)
 	}
 	for _, name := range extra {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil { //nolint:gosec // executable test helper
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -349,7 +349,7 @@ func PathWithGitOnly(t *testing.T, extra ...string) string {
 func InstallHook(t testing.TB, dir, name, script string) {
 	t.Helper()
 	path := filepath.Join(dir, ".git", "hooks", name)
-	if err := os.WriteFile(path, []byte(script), 0o700); err != nil { //nolint:gosec // this fixture's git hooks must retain owner execute permission
+	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -370,7 +370,7 @@ func GitShim(t *testing.T, body string) (bin string) {
 	}
 	bin = t.TempDir()
 	script := "#!/bin/sh\n" + body + "\nexec " + gitx.ShellQuote(gitPath) + " \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil { //nolint:gosec // executable git shim is the behavior under test
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return bin

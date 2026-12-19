@@ -24,11 +24,11 @@ func RunWithoutManagedDaemon(m *testing.M) int {
 		return 1
 	}
 	untrusted := filepath.Join(dir, fmt.Sprintf("rgit-%d", os.Getuid()))
-	if err := os.MkdirAll(untrusted, 0o755); err != nil { //nolint:gosec // fixture intentionally creates an untrusted world-readable runtime directory
+	if err := os.MkdirAll(untrusted, 0o755); err != nil {
 		fmt.Fprintln(os.Stderr, "lsptest:", err)
 		return 1
 	}
-	if err := os.Chmod(untrusted, 0o755); err != nil { //nolint:gosec // fixture must remain world-readable to exercise fail-closed trust checks
+	if err := os.Chmod(untrusted, 0o755); err != nil {
 		fmt.Fprintln(os.Stderr, "lsptest:", err)
 		return 1
 	}
@@ -47,7 +47,7 @@ func RunWithoutManagedDaemon(m *testing.M) int {
 		}
 		defer func() { _ = os.RemoveAll(stubs) }()
 		for _, name := range ServerBinaries {
-			if err := os.WriteFile(filepath.Join(stubs, name), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil { //nolint:gosec // executable test stub
+			if err := os.WriteFile(filepath.Join(stubs, name), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
 				fmt.Fprintln(os.Stderr, "lsptest:", err)
 				return 1
 			}
