@@ -1,2 +1,2 @@
 [deviations]
-'go-golangci-lint-00014 rules:internal/app/land\.go:gosec' = "gosec G703's taint walk crosses packages, so the per-package lint cache reports it cold and drops it warm (a //nolint then reads as unused); land.go's paths come from git and gate output in the repo being landed"
+'go-golangci-lint-00014 rules:internal/app/land\.go:gosec' = "land.go's paths come from git and gate output"
