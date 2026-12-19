@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -258,7 +259,7 @@ func TestDialStdio_CloseLeavesNothingInTMPDIR(t *testing.T) {
 // (returns the same path, still trusted).
 func TestPrivateSocketDir_CreatesPrivateDirectory(t *testing.T) {
 	// cannot Parallel because t.Setenv("XDG_RUNTIME_DIR", ...) below
-	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	t.Setenv("XDG_RUNTIME_DIR", shortBase(t))
 
 	dir, ok := privateSocketDir()
 	if !ok {
@@ -294,6 +295,7 @@ func TestPrivateSocketDir_CreatesPrivateDirectory(t *testing.T) {
 func TestRuntimeDir_EmptyXDGFallsBackToTempDir(t *testing.T) {
 	// cannot Parallel because t.Setenv("XDG_RUNTIME_DIR", ...) below
 	t.Setenv("XDG_RUNTIME_DIR", "")
+	t.Setenv("TMPDIR", shortBase(t))
 
 	dir, ok := privateSocketDir()
 	if !ok {
@@ -314,7 +316,7 @@ func TestRuntimeDir_EmptyXDGFallsBackToTempDir(t *testing.T) {
 // this loose is rejected before ownership even needs checking.
 func TestPrivateSocketDir_RejectsLoosePermissions(t *testing.T) {
 	// cannot Parallel because t.Setenv("XDG_RUNTIME_DIR", ...) below
-	base := t.TempDir()
+	base := shortBase(t)
 	t.Setenv("XDG_RUNTIME_DIR", base)
 	dir := filepath.Join(base, fmt.Sprintf("rgit-%d", os.Getuid()))
 	if err := os.Mkdir(dir, 0o750); err != nil {
@@ -331,7 +333,7 @@ func TestPrivateSocketDir_RejectsLoosePermissions(t *testing.T) {
 // of what it points at or that path's own permissions.
 func TestPrivateSocketDir_RejectsSymlink(t *testing.T) {
 	// cannot Parallel because t.Setenv("XDG_RUNTIME_DIR", ...) below
-	base := t.TempDir()
+	base := shortBase(t)
 	t.Setenv("XDG_RUNTIME_DIR", base)
 	dir := filepath.Join(base, fmt.Sprintf("rgit-%d", os.Getuid()))
 	realDir := filepath.Join(base, "elsewhere")
@@ -351,7 +353,7 @@ func TestPrivateSocketDir_RejectsSymlink(t *testing.T) {
 // expected path.
 func TestPrivateSocketDir_RejectsNonDirectory(t *testing.T) {
 	// cannot Parallel because t.Setenv("XDG_RUNTIME_DIR", ...) below
-	base := t.TempDir()
+	base := shortBase(t)
 	t.Setenv("XDG_RUNTIME_DIR", base)
 	dir := filepath.Join(base, fmt.Sprintf("rgit-%d", os.Getuid()))
 	if err := os.WriteFile(dir, nil, 0o600); err != nil {
@@ -370,7 +372,7 @@ func TestPrivateSocketDir_RejectsNonDirectory(t *testing.T) {
 // throughout.
 func TestPrivateSocketDir_BaseMissingFailsClosed(t *testing.T) {
 	// cannot Parallel because t.Setenv("XDG_RUNTIME_DIR", ...) below
-	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(t.TempDir(), "does-not-exist"))
+	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(shortBase(t), "x"))
 
 	if _, ok := privateSocketDir(); ok {
 		t.Error("privateSocketDir() ok = true with a missing base directory; want false (fail closed)")
@@ -453,4 +455,32 @@ func TestDialCallerSocket(t *testing.T) {
 	if _, err := os.Stat(bad); err != nil {
 		t.Errorf("caller socket = %v; want left in place", err)
 	}
+}
+
+func TestPrivateSocketDir_LongRuntimeDirFallsBackToBindablePath(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(t.TempDir(), strings.Repeat("x", 120)))
+	dir, ok := privateSocketDir()
+	if !ok {
+		t.Fatal("privateSocketDir failed")
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	sock := brokerSocketPath(dir, "vscode-json-language-server", "/r")
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", sock)
+	if err != nil {
+		t.Fatalf("bind %s (%d bytes): %v", sock, len(sock), err)
+	}
+	_ = ln.Close()
+	_ = os.Remove(sock)
+}
+
+// shortBase is a fresh directory under /tmp, short enough that privateSocketDir
+// keeps its subdirectory beside it instead of falling back.
+func shortBase(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "t") //nolint:usetesting // t.TempDir lives under the long gate TMPDIR
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
 }

@@ -2,6 +2,8 @@ package lsp
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net"
@@ -45,7 +47,14 @@ func Dial(ctx context.Context, lang, repoRoot string) (client *Client, degraded 
 // their own listener there and read every file rgit sends it over
 // textDocument/didOpen.
 func privateSocketDir() (dir string, ok bool) {
-	dir = filepath.Join(runtimeDir(), fmt.Sprintf("rgit-%d", os.Getuid()))
+	name := fmt.Sprintf("rgit-%d", os.Getuid())
+	dir = filepath.Join(runtimeDir(), name)
+	if len(dir) > maxSocketDirLen {
+		// A bind path past sun_path (108 bytes) fails with EINVAL; /tmp is
+		// short and gets the same private-dir verification below.
+		sum := sha256.Sum256([]byte(dir))
+		dir = filepath.Join("/tmp", name+"-"+hex.EncodeToString(sum[:4]))
+	}
 	if err := os.Mkdir(dir, 0o700); err != nil && !os.IsExist(err) {
 		return "", false
 	}
@@ -83,6 +92,10 @@ func verifyPrivateDir(dir string) bool {
 	}
 	return info.Mode().IsDir() && info.Mode().Perm()&0o077 == 0 && sameOwner(info)
 }
+
+// maxSocketDirLen leaves room under sun_path's 107 usable bytes for the
+// longest socket name: "/rgit-broker-<server>-<16 hex>.sock".
+const maxSocketDirLen = 44
 
 func runtimeDir() string {
 	if d := os.Getenv("XDG_RUNTIME_DIR"); d != "" {

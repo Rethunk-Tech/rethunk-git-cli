@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"go.lsp.dev/jsonrpc2"
 	"go.lsp.dev/protocol"
@@ -103,7 +104,8 @@ func newClient(handshakeCtx context.Context, rwc io.ReadWriteCloser, root string
 		return nil, fmt.Errorf("lsp: initialized: %w", err)
 	}
 
-	return &Client{conn: conn, server: server, closeFn: rwc.Close}, nil
+	closeRWC := sync.OnceValue(rwc.Close)
+	return &Client{conn: conn, server: server, closeFn: closeRWC}, nil
 }
 
 // Close tears down the client's transport per the rules described on
