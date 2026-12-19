@@ -14,7 +14,7 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve"
 )
 
-func resolverGoLang(t *testing.T) resolve.Language { //nolint:ireturn // resolve.ForExtension's own concrete type is unexported; this forwards its interface value to resolve.Resolve
+func resolverGoLang(t *testing.T) resolve.Language {
 	t.Helper()
 	lang, ok := resolve.ForExtension(".go")
 	if !ok {

@@ -1,2 +1,3 @@
 [deviations]
 'go-golangci-lint-00014 rules:internal/app/land\.go:gosec' = "land.go's paths come from git and gate output"
+"go-golangci-lint-00013 ireturn.allow:github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve.Language" = "the language registry returns the Language adapter chosen by extension or content"
