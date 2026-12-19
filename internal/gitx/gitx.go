@@ -1190,7 +1190,7 @@ func bytesString(b []byte) string {
 	if len(b) == 0 {
 		return ""
 	}
-	// #nosec G103 -- b is immutable git output retained by the returned string.
+	//nolint:gosec // b is immutable git output retained by the returned string.
 	return unsafe.String(unsafe.SliceData(b), len(b))
 }
 

@@ -179,7 +179,6 @@ func TestNULParsersReturnViewsIntoInput(t *testing.T) {
 }
 
 func parserStringData(s string) *byte {
-	// #nosec G103 -- this observes the parser's zero-copy backing address without mutation.
 	return unsafe.StringData(s)
 }
 

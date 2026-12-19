@@ -75,7 +75,7 @@ linters:
       - path: _(windows|linux)\.go$
         linters:
           - gosec
-        text: ^G(103|115)
+        text: ^G103
       # G703's taint walk crosses packages, so golangci-lint's per-package cache reports it on a cold run and
       # drops it on a warm one, which also makes a //nolint read as unused. land.go's paths come from git and
       # gate's own output in the repo being landed, never from a remote.
@@ -128,6 +128,16 @@ linters:
     # canon go-golangci-lint-00017
     gocognit:
       min-complexity: 30
+    gosec:
+      # canon go-golangci-lint-00021
+      excludes:
+        - G115
+      config:
+        # canon go-golangci-lint-00023
+        global:
+          nosec: true
+        # canon go-golangci-lint-00022
+        G301: "0755"
     # canon go-golangci-lint-00016
     usetesting:
       context-background: true

@@ -65,7 +65,7 @@ func newClient(handshakeCtx context.Context, rwc io.ReadWriteCloser, root string
 		_ = conn.Close()
 		return nil, fmt.Errorf("lsp: process id %d exceeds LSP int32 range", pidValue)
 	}
-	pid := int32(pidValue) //nolint:gosec // range check above rejects values outside LSP's int32 ProcessID field
+	pid := int32(pidValue)
 	// The workspace is announced through workspaceFolders, not the rootUri
 	// the LSP spec deprecates in its favour. The two are not interchangeable
 	// on the wire: a server only reads workspaceFolders if the client says it

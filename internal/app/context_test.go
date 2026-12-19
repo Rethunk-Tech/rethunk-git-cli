@@ -97,7 +97,7 @@ func TestRun_ContextBriefUsesStatusOnly(t *testing.T) {
 	out, stderr, code := runApp(t, "-C", dir, "context", "--brief")
 	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr: %s", stderr))
 	qt.Assert(t, qt.StringContains(out, "\t1\t2\n"))
-	data, err := os.ReadFile(trace) // #nosec G304 -- trace is inside t.TempDir.
+	data, err := os.ReadFile(trace)
 	qt.Assert(t, qt.IsNil(err))
 	for _, command := range []string{" diff ", " cat-file ", " ls-files ", " log "} {
 		qt.Assert(t, qt.Not(qt.StringContains(string(data), command)), qt.Commentf("trace: %s", data))
@@ -113,7 +113,7 @@ func TestRun_ContextBornRepoSkipsDuplicateProbes(t *testing.T) {
 	t.Setenv("GIT_TRACE", trace)
 	_, stderr, code := runApp(t, "-C", dir, "context")
 	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr: %s", stderr))
-	data, err := os.ReadFile(trace) // #nosec G304 -- trace is inside t.TempDir.
+	data, err := os.ReadFile(trace)
 	qt.Assert(t, qt.IsNil(err))
 	got := string(data)
 	for _, command := range []string{
