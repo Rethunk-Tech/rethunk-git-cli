@@ -1526,7 +1526,7 @@ func TestNew_DisablesCredentialPromptWithoutTerminal(t *testing.T) {
 			if _, err := repo.IgnoreCase(t.Context()); err != nil {
 				t.Fatal(err)
 			}
-			raw, err := os.ReadFile(log) //nolint:gosec // log is under the test's temp dir
+			raw, err := os.ReadFile(log)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1548,7 +1548,7 @@ func TestHookRunnable(t *testing.T) {
 		t.Fatal(err)
 	}
 	exe := filepath.Join(dir, "commit-msg")
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o700); err != nil { //nolint:gosec // executable hook is the behavior under test
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	stat := func(p string) os.FileInfo {
@@ -1637,7 +1637,7 @@ func TestSweepTempIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	unlock()
-	if data, err := os.ReadFile(indexLock); err != nil || string(data) != "other writer" { //nolint:gosec // lock under the test repo
+	if data, err := os.ReadFile(indexLock); err != nil || string(data) != "other writer" {
 		t.Fatalf("index lock changed: %q, %v", data, err)
 	}
 	if _, err := os.Stat(stale); err != nil {

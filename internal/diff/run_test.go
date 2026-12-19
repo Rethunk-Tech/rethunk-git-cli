@@ -1521,7 +1521,7 @@ func TestRun_ZeroCountChangeIsNotAModeRow(t *testing.T) {
 	t.Run("a real mode change keeps its MODE row", func(t *testing.T) {
 		t.Parallel()
 		dir, repo := gittest.RepoWithFile(t.Context(), t, "script.sh", "#!/bin/sh\n", "chore: initial")
-		if err := os.Chmod(filepath.Join(dir, "script.sh"), 0o755); err != nil { //nolint:gosec // executable mode is the behavior under test
+		if err := os.Chmod(filepath.Join(dir, "script.sh"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		gittest.Git(t.Context(), t, dir, "add", "script.sh")

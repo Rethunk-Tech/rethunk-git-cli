@@ -27,7 +27,7 @@ func standInArgs(ignoreTERM bool, sockPath string) []string {
 
 func startStandIn(t *testing.T, ignoreTERM bool, sockPath string) *exec.Cmd {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), "sh", standInArgs(ignoreTERM, sockPath)...) //nolint:gosec // test uses the internal stand-in server spec with a fixture socket
+	cmd := exec.CommandContext(t.Context(), "sh", standInArgs(ignoreTERM, sockPath)...)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}

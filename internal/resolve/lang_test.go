@@ -17,7 +17,7 @@ func TestPeekShebangLine(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
 		path := filepath.Join(dir, "script.sh")
-		if err := os.WriteFile(path, []byte("#!/bin/sh\necho hi\n"), 0o755); err != nil { //nolint:gosec // executable mode is the behavior under test
+		if err := os.WriteFile(path, []byte("#!/bin/sh\necho hi\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		line, exists, ok := peekShebangLine(dir, "script.sh")
@@ -377,7 +377,7 @@ func TestLanguageForPath_UsesHEADWhenWorktreeIsAbsent(t *testing.T) {
 		t.Errorf("HEAD sample calls = %d; want 1", calls)
 	}
 
-	if err := os.WriteFile(filepath.Join(root, "hook"), []byte("#!/usr/bin/perl\n"), 0o755); err != nil { //nolint:gosec // executable mode is the behavior under test
+	if err := os.WriteFile(filepath.Join(root, "hook"), []byte("#!/usr/bin/perl\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	calls = 0
@@ -397,7 +397,7 @@ func TestLanguageForPathFolding_SelectedSampleIgnoresWorktree(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "hook"), []byte("#!/usr/bin/perl\n"), 0o755); err != nil { //nolint:gosec // executable mode is the behavior under test
+	if err := os.WriteFile(filepath.Join(root, "hook"), []byte("#!/usr/bin/perl\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	lang, ok, peeked, err := LanguageForPathFolding(root, "hook", false, func() ([]byte, bool, error) {

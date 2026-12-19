@@ -709,7 +709,7 @@ func TestRun_DiffUntrackedFileAndModeChange(t *testing.T) {
 	dir := tempRepo(t)
 	writeAppFile(t, dir, "untracked.go", "package a\n\nfunc U() int { return 1 }\n")
 
-	if err := os.Chmod(filepath.Join(dir, "a.go"), 0o755); err != nil { //nolint:gosec // executable mode is the behavior under test
+	if err := os.Chmod(filepath.Join(dir, "a.go"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 

@@ -151,7 +151,7 @@ func TestRunCommit_CountingWarningsReachStderr(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := os.Chmod(full, 0o644); err != nil { //nolint:gosec // restore the test fixture mode
+		if err := os.Chmod(full, 0o644); err != nil {
 			t.Errorf("restore test fixture mode: %v", err)
 		}
 	})
@@ -597,7 +597,7 @@ func TestCommit_StageOnlyResolvesUnmergedPathMatchingHEAD(t *testing.T) {
 	gittest.Commit(ctx, t, dir, "chore: topic")
 
 	gittest.Git(ctx, t, dir, "checkout", "upstream")
-	cmd := exec.CommandContext(ctx, "git", "-C", dir, "merge", "topic") //nolint:gosec // fixed test arguments; the conflict is by design
+	cmd := exec.CommandContext(ctx, "git", "-C", dir, "merge", "topic")
 	if err := cmd.Run(); err == nil {
 		t.Fatal("git merge topic succeeded; want an unmerged path")
 	}

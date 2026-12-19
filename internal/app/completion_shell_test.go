@@ -20,7 +20,7 @@ func runCompletionShell(t *testing.T, shell, script, body string) string {
 	dir := t.TempDir()
 	repo := filepath.Join(dir, "repo")
 	stub := "#!/bin/sh\ndir=\"\"\nif [ \"$1\" = -C ]; then dir=$2; shift 2; fi\n[ \"$dir\" = \"" + repo + "\" ] || exit 0\n[ \"$1\" = symbols ] || exit 0\ncase \"$2\" in *.css) printf 'a:hover\\nbody\\n';; *.ts) printf 'describe:p.it:adds two\\nother\\n';; *.js) printf '%s\\n' '$(echo INJECTED)' safe;; *) printf 'Bar\\nBaz\\n';; esac\nexit 0\n"
-	if err := os.WriteFile(filepath.Join(dir, "rgit"), []byte(stub), 0o700); err != nil { //nolint:gosec // executable test stub
+	if err := os.WriteFile(filepath.Join(dir, "rgit"), []byte(stub), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	scriptPath := filepath.Join(dir, "completion")
@@ -28,7 +28,7 @@ func runCompletionShell(t *testing.T, shell, script, body string) string {
 		t.Fatal(err)
 	}
 	full := strings.NewReplacer("@SCRIPT@", scriptPath, "@REPO@", repo).Replace(body)
-	cmd := exec.CommandContext(t.Context(), path, "-c", full) //nolint:gosec // fixed shell binary, test-built script
+	cmd := exec.CommandContext(t.Context(), path, "-c", full)
 	cmd.Env = append(os.Environ(), "HOME="+dir, "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	out, err := cmd.CombinedOutput()
 	if err != nil {

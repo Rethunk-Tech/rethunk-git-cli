@@ -158,7 +158,7 @@ func TestResolveMode_InheritsFromIndexThenHead(t *testing.T) {
 	ctx := t.Context()
 
 	gittest.Write(t, dir, "run.sh", "#!/bin/sh\n")
-	if err := os.Chmod(filepath.Join(dir, "run.sh"), 0o755); err != nil { //nolint:gosec // executable mode is the behavior under test
+	if err := os.Chmod(filepath.Join(dir, "run.sh"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	gittest.Write(t, dir, "plain.txt", "plain\n")
@@ -198,16 +198,16 @@ func TestResolveMode_FileModeFalseKeepsRecordedMode(t *testing.T) {
 	ctx := t.Context()
 
 	gittest.Write(t, dir, "run.sh", "#!/bin/sh\n")
-	if err := os.Chmod(filepath.Join(dir, "run.sh"), 0o755); err != nil { //nolint:gosec // executable mode is the behavior under test
+	if err := os.Chmod(filepath.Join(dir, "run.sh"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	gittest.Commit(ctx, t, dir, "chore: initial")
 	gittest.Git(ctx, t, dir, "config", "core.fileMode", "false")
-	if err := os.Chmod(filepath.Join(dir, "run.sh"), 0o644); err != nil { //nolint:gosec // dropping the bit is the behavior under test
+	if err := os.Chmod(filepath.Join(dir, "run.sh"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	gittest.Write(t, dir, "new.sh", "x\n")
-	if err := os.Chmod(filepath.Join(dir, "new.sh"), 0o755); err != nil { //nolint:gosec // executable bit is untrusted when fileMode=false
+	if err := os.Chmod(filepath.Join(dir, "new.sh"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 

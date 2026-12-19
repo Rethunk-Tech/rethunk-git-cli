@@ -70,7 +70,7 @@ func TestApplyEdits_IdentitySpliceIsByteIdentical(t *testing.T) {
 func identityCorpus(t *testing.T) []string {
 	t.Helper()
 	if list := os.Getenv("SYNTH_CORPUS"); list != "" {
-		data, err := os.ReadFile(list) //nolint:gosec // SYNTH_CORPUS is an explicit test-only fixture list
+		data, err := os.ReadFile(list)
 		if err != nil {
 			t.Fatalf("read SYNTH_CORPUS %s: %v", list, err)
 		}

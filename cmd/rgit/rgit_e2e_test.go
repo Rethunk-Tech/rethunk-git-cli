@@ -115,7 +115,7 @@ func buildRgit() (bin string, cleanup func(), err error) {
 	// (lsp.Session: "not safe for concurrent use"). The concurrency worth
 	// checking is the jsonrpc2 read goroutine and the daemon spawn lock,
 	// both in-process: `go test -race ./...` reaches them and this does not.
-	cmd := exec.CommandContext(context.Background(), "go", "build", "-cover", "-o", bin, ".") //nolint:gosec // e2e builds this checkout with fixed arguments and a test-temp output
+	cmd := exec.CommandContext(context.Background(), "go", "build", "-cover", "-o", bin, ".")
 	// Compile scratch (GOTMPDIR) dies with cleanup. GOCACHE is left as
 	// the process environment so this build reuses the user's grammar
 	// cache instead of copying ~300MB into TMPDIR on every run.
@@ -137,7 +137,7 @@ type rgitResult struct {
 func runRgit(t *testing.T, repoDir string, args ...string) rgitResult {
 	t.Helper()
 	requireBinary(t)
-	cmd := exec.CommandContext(t.Context(), rgitBin, args...) //nolint:gosec // e2e invokes the test-built binary directly with fixture CLI arguments
+	cmd := exec.CommandContext(t.Context(), rgitBin, args...)
 	cmd.Dir = repoDir
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -567,7 +567,7 @@ func TestDiff_ModeRowOnChmod(t *testing.T) {
 	t.Parallel()
 	repo := initRepoWithFile(t, "script.sh", "#!/bin/sh\necho hi\n")
 
-	if err := os.Chmod(filepath.Join(repo, "script.sh"), 0o755); err != nil { //nolint:gosec // executable mode is the behavior under test
+	if err := os.Chmod(filepath.Join(repo, "script.sh"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1071,7 +1071,7 @@ func TestCommit_PorcelainEmitsRecords(t *testing.T) {
 // uses, without needing an interactive terminal to drive it.
 func runShellDriver(t *testing.T, shell, shellPath string, args []string, repo, driver string) []byte {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), shellPath, append(args, driver)...) //nolint:gosec // completion tests intentionally execute the discovered shell with generated input
+	cmd := exec.CommandContext(t.Context(), shellPath, append(args, driver)...)
 	cmd.Dir = repo
 	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(rgitBin)+string(os.PathListSeparator)+os.Getenv("PATH"), "RGIT_TEST_BASE="+filepath.Dir(repo))
 	out, err := cmd.CombinedOutput()
@@ -1553,9 +1553,9 @@ func TestGitChildRunsWithDefaultSIGPIPE(t *testing.T) {
 	bin := t.TempDir()
 	out := filepath.Join(bin, "sigign")
 	gittest.Write(t, bin, "git", "#!/bin/sh\ngrep '^SigIgn' /proc/$$/status >"+out+"\nexec "+realGit+" \"$@\"\n")
-	qt.Assert(t, qt.IsNil(os.Chmod(filepath.Join(bin, "git"), 0o700))) //nolint:gosec // a test-temp executable stub
+	qt.Assert(t, qt.IsNil(os.Chmod(filepath.Join(bin, "git"), 0o700)))
 	// `go test` ignores SIGPIPE, which its children inherit; env restores the default so rgit alone decides.
-	cmd := exec.CommandContext(t.Context(), "env", "--default-signal=PIPE", "PATH="+bin+":"+os.Getenv("PATH"), rgitBin, "diff") //nolint:gosec // e2e invokes the test-built binary with fixed arguments
+	cmd := exec.CommandContext(t.Context(), "env", "--default-signal=PIPE", "PATH="+bin+":"+os.Getenv("PATH"), rgitBin, "diff")
 	cmd.Dir = repo
 	o, err := cmd.CombinedOutput()
 	qt.Assert(t, qt.IsNil(err), qt.Commentf("%s", o))

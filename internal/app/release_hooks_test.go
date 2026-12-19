@@ -146,7 +146,7 @@ func TestReleaseHookResumeRefusesDirtyTracked(t *testing.T) {
 	if !strings.Contains(stderr2.String(), "refused") {
 		t.Errorf("stderr = %q", stderr2)
 	}
-	got, err := os.ReadFile(filepath.Join(dir, "package.json")) //nolint:gosec // test fixture path
+	got, err := os.ReadFile(filepath.Join(dir, "package.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestReleasePushedCommitWithoutTagIsTaggedThenHooksRun(t *testing.T) {
 	if got := strings.TrimSpace(gitOut(t, bare, "rev-parse", "v0.2.0^{commit}")); got != head {
 		t.Errorf("tag at %s; want %s", got, head)
 	}
-	if b, err := os.ReadFile(filepath.Join(dir, "ran")); err != nil || strings.TrimSpace(string(b)) != head { //nolint:gosec // test fixture path
+	if b, err := os.ReadFile(filepath.Join(dir, "ran")); err != nil || strings.TrimSpace(string(b)) != head {
 		t.Errorf("hook did not run with the tagged sha: %q %v", b, err)
 	}
 }
@@ -250,7 +250,7 @@ func TestReleaseComponentTagsWithPrefixAndBumpsOnlyItsPaths(t *testing.T) {
 	if got := gitOut(t, bare, "tag", "-l", "--format=%(contents)", "cli-v0.2.0"); !strings.Contains(got, "a cli change") {
 		t.Errorf("tag message = %q", got)
 	}
-	out, err := os.ReadFile(filepath.Join(dir, "hook.out")) //nolint:gosec // a fixture path under t.TempDir
+	out, err := os.ReadFile(filepath.Join(dir, "hook.out"))
 	if err != nil || strings.TrimSpace(string(out)) != "cli-v0.2.0 0.2.0" {
 		t.Errorf("hook.out = %q (%v)", out, err)
 	}

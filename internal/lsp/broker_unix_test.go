@@ -45,7 +45,7 @@ func newBrokerFixture(t *testing.T) brokerFixture {
 	t.Cleanup(func() {
 		pidFiles, _ := filepath.Glob(filepath.Join(dir, "*.pid"))
 		for _, pf := range pidFiles {
-			data, _ := os.ReadFile(pf) //nolint:gosec // pidfile in the test's own runtime dir
+			data, _ := os.ReadFile(pf)
 			if pid, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil && pid > 0 {
 				_ = syscall.Kill(pid, syscall.SIGKILL)
 			}
@@ -227,7 +227,7 @@ func TestBroker_StaleSocketIsReplaced(t *testing.T) {
 func TestBroker_UntrustedRuntimeDirSpawnsNoBroker(t *testing.T) {
 	fx := newBrokerFixture(t)
 	dir := filepath.Dir(fx.sockPath)
-	if err := os.Chmod(dir, 0o755); err != nil { //nolint:gosec // the untrusted mode is the case under test
+	if err := os.Chmod(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	client := fx.dial(t)

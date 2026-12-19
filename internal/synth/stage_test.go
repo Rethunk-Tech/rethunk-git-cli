@@ -149,7 +149,7 @@ func TestPathspecFileCounts_UnreadableUntrackedFileWarns(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := os.Chmod(full, 0o644); err != nil { //nolint:gosec // restore the test fixture mode
+		if err := os.Chmod(full, 0o644); err != nil {
 			t.Errorf("restore test fixture mode: %v", err)
 		}
 	})

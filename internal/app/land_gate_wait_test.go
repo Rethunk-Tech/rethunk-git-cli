@@ -99,7 +99,7 @@ fi
 sleep "${FAKE_GATE_RUN:-0}"
 exit 0
 `
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil { //nolint:gosec // fake gate on PATH must be executable
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))

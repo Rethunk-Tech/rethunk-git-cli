@@ -74,7 +74,7 @@ func TestStage_RoundTripsWorktreeForEveryDeclaration(t *testing.T) {
 					t.Parallel()
 					repo := initRepoWithFile(t, name, string(src))
 					path := filepath.Join(repo, name)
-					if err := os.WriteFile(path, worktree, 0o600); err != nil { //nolint:gosec // corpus filenames are written under a test temp directory
+					if err := os.WriteFile(path, worktree, 0o600); err != nil {
 						t.Fatalf("write worktree %s: %v", name, err)
 					}
 

@@ -259,7 +259,7 @@ func TestLandInstallAfterDirectPush(t *testing.T) {
 	if !strings.Contains(out, dir+": installed test-bin\n") {
 		t.Errorf("missing installed line: %q", out)
 	}
-	body, err := os.ReadFile(filepath.Join(dir, "installed.marker")) //nolint:gosec // test fixture path
+	body, err := os.ReadFile(filepath.Join(dir, "installed.marker"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -383,7 +383,7 @@ func TestFastForwardDefaultLeavesDirtyDefault(t *testing.T) {
 	if got != before {
 		t.Errorf("dirty HEAD moved %s -> %s", before, got)
 	}
-	body, err := os.ReadFile(filepath.Join(dir, "base.txt")) //nolint:gosec // test fixture path
+	body, err := os.ReadFile(filepath.Join(dir, "base.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -545,7 +545,7 @@ func TestFFLandBranchMergesGatedShaNotMovedBranch(t *testing.T) {
 // A hung child is killed at its bound, so the caller holding rgit-land.lock gets control back.
 func TestLandChildTimeoutKillsHungChild(t *testing.T) {
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\nsleep 60\n"), 0o755); err != nil { //nolint:gosec // executable gh stub
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\nsleep 60\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -840,7 +840,7 @@ func TestLandBranchDirtyMainLeavesMain(t *testing.T) {
 	if got := gittest.Head(t.Context(), t, dir); got != before {
 		t.Errorf("dirty main moved HEAD %s -> %s", before, got)
 	}
-	body, err := os.ReadFile(filepath.Join(dir, "base.txt")) //nolint:gosec // test fixture path
+	body, err := os.ReadFile(filepath.Join(dir, "base.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1091,7 +1091,7 @@ func TestExecGitParsedOutputIgnoresStderrWarning(t *testing.T) {
 	if err := os.Chmod(locked, 0); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) }) //nolint:gosec // a directory needs its search bit back
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
 	d := landDeps{git: execGit{}}
 	if got, err := untrackedNames(dir, d); err != nil || got != "" {
 		t.Errorf("untrackedNames = %q, %v; want none", got, err)
@@ -1395,7 +1395,7 @@ func TestGateLandBranchLinksIgnoredEnvLocal(t *testing.T) {
 
 	d := testLandDeps(t)
 	d.gate = func(gateDir string, _ bool) (string, error) {
-		if _, err := os.ReadFile(filepath.Join(gateDir, "apps", "web", ".env.local")); err != nil { //nolint:gosec // test reads the linked path, not the secret
+		if _, err := os.ReadFile(filepath.Join(gateDir, "apps", "web", ".env.local")); err != nil {
 			return "missing env", err
 		}
 		return "ok\n", nil
@@ -1432,7 +1432,7 @@ func TestGateLandBranchLeavesExistingEnvLocal(t *testing.T) {
 
 	d := testLandDeps(t)
 	d.gate = func(gateDir string, _ bool) (string, error) {
-		body, err := os.ReadFile(filepath.Join(gateDir, "apps", "web", ".env.local")) //nolint:gosec // test fixture path
+		body, err := os.ReadFile(filepath.Join(gateDir, "apps", "web", ".env.local"))
 		if err != nil {
 			return "missing env", err
 		}
@@ -1452,7 +1452,7 @@ func TestGateLandBranchLeavesExistingEnvLocal(t *testing.T) {
 	if fi.Mode()&os.ModeSymlink != 0 {
 		t.Error("existing worktree env file was replaced with a symlink")
 	}
-	body, err := os.ReadFile(wtEnv) //nolint:gosec // test fixture path
+	body, err := os.ReadFile(wtEnv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1873,7 +1873,7 @@ func TestRunGHRunsInDir(t *testing.T) {
 	}
 	bin := t.TempDir()
 	script := filepath.Join(bin, "gh")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\npwd\n"), 0o700); err != nil { //nolint:gosec // test fixture executable
+	if err := os.WriteFile(script, []byte("#!/bin/sh\npwd\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
@@ -2291,7 +2291,7 @@ func TestLandBranchLocalDirtyUnrelatedFileLands(t *testing.T) {
 	if got := gittest.Head(t.Context(), t, bare); got != originBefore {
 		t.Errorf("origin moved %s -> %s", originBefore, got)
 	}
-	body, err := os.ReadFile(filepath.Join(dir, "base.txt")) //nolint:gosec // test fixture path
+	body, err := os.ReadFile(filepath.Join(dir, "base.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2332,7 +2332,7 @@ func TestLandBranchLocalDirtyOverlapExitsDirtyOverlap(t *testing.T) {
 	if got := gittest.Head(t.Context(), t, bare); got != originBefore {
 		t.Errorf("origin moved %s -> %s", originBefore, got)
 	}
-	body, err := os.ReadFile(filepath.Join(dir, "base.txt")) //nolint:gosec // test fixture path
+	body, err := os.ReadFile(filepath.Join(dir, "base.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3152,7 +3152,7 @@ func TestLandBranchPushHookReusesGatePass(t *testing.T) {
 		return out, err
 	}
 	runLandOK(t, d, dir, "--branch", "feat", "--push")
-	b, err := os.ReadFile(hookLog) //nolint:gosec // path from t.TempDir
+	b, err := os.ReadFile(hookLog)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3210,14 +3210,14 @@ func TestLandSIGINTDuringGateExits130(t *testing.T) {
 	bin := t.TempDir()
 	// It hangs on every call, the --help probe included, so whichever gate child runs first must yield to SIGINT.
 	gittest.Write(t, bin, "gate", "#!/bin/sh\ntouch '"+started+"'\nexec sleep 600\n")
-	if err := os.Chmod(filepath.Join(bin, "gate"), 0o755); err != nil { //nolint:gosec // an executable test stub
+	if err := os.Chmod(filepath.Join(bin, "gate"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	gittest.Write(t, dir, "slow.txt", "x\n")
 	gitOut(t, dir, "add", "slow.txt")
 	gitOut(t, dir, "commit", "-q", "-m", "slow gate")
 
-	cmd := exec.CommandContext(t.Context(), os.Args[0]) //nolint:gosec // the test binary, intercepted in TestMain
+	cmd := exec.CommandContext(t.Context(), os.Args[0])
 	cmd.Env = append(os.Environ(),
 		"RGIT_TEST_LAND_SIGINT_DIR="+dir,
 		"XDG_CACHE_HOME="+t.TempDir(),
@@ -3379,7 +3379,7 @@ func TestExecGitDisablesFsmonitor(t *testing.T) {
 	dir, _ := gittest.RepoWithFile(t.Context(), t, "base.txt", "base\n", "base")
 	marker := filepath.Join(t.TempDir(), "ran")
 	hook := filepath.Join(t.TempDir(), "fsmonitor.sh")
-	if err := os.WriteFile(hook, []byte("#!/bin/sh\ntouch "+marker+"\nprintf '\\0'\n"), 0o700); err != nil { //nolint:gosec // test fixture script
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\ntouch "+marker+"\nprintf '\\0'\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	gitOut(t, dir, "config", "core.fsmonitor", hook)
@@ -3891,7 +3891,7 @@ func (p *lockProbe) run(dir string, args ...string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		f, err := os.OpenFile(filepath.Join(gitDir, "rgit-commit.lock"), os.O_CREATE|os.O_RDWR, 0o600) //nolint:gosec // test probe, path built from the repo's own git dir
+		f, err := os.OpenFile(filepath.Join(gitDir, "rgit-commit.lock"), os.O_CREATE|os.O_RDWR, 0o600)
 		if err != nil {
 			return "", err
 		}
@@ -4053,7 +4053,7 @@ func TestPullRebaseAbortKeepsSiblingTrackedEdit(t *testing.T) {
 	if pullRebase(dir, d) {
 		t.Fatal("pullRebase succeeded; want a conflicting rebase")
 	}
-	got, err := os.ReadFile(filepath.Join(dir, "other.txt")) //nolint:gosec // fixture path under t.TempDir
+	got, err := os.ReadFile(filepath.Join(dir, "other.txt"))
 	if err != nil || string(got) != "sibling edit\n" {
 		t.Errorf("other.txt = %q (%v); want the sibling edit kept", got, err)
 	}
@@ -4209,7 +4209,7 @@ func TestExecGit_DisablesCredentialPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	hasPrePushHook(t.Context(), dir)
-	raw, err := os.ReadFile(log) //nolint:gosec // log is under the test's temp dir
+	raw, err := os.ReadFile(log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -4392,7 +4392,7 @@ func TestLandBranchKeepsResolvedMergeOfDescendant(t *testing.T) {
 
 	d, _, _ := landDepsOut(t)
 	runLandOK(t, d, dir, "--branch", "feat")
-	got, err := os.ReadFile(filepath.Join(dir, "base.txt")) //nolint:gosec // fixture path under t.TempDir
+	got, err := os.ReadFile(filepath.Join(dir, "base.txt"))
 	if err != nil || string(got) != "resolved\n" {
 		t.Errorf("base.txt = %q (%v); want the merge's resolution", got, err)
 	}
@@ -4455,7 +4455,7 @@ func TestReleaseBumpsPackageJSONAndPyproject(t *testing.T) {
 		t.Fatalf("code = %v stdout=%q stderr=%q", code, stdout, stderr)
 	}
 	read := func(f string) string {
-		b, err := os.ReadFile(filepath.Join(dir, f)) //nolint:gosec // test fixture path
+		b, err := os.ReadFile(filepath.Join(dir, f))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -4780,7 +4780,7 @@ func TestReleaseSecurityRow(t *testing.T) {
 			if _, _, err := bumpVersionSites(t.Context(), dir, d, tc.major, tc.ver); err != nil {
 				t.Fatal(err)
 			}
-			got, err := os.ReadFile(filepath.Join(dir, "SECURITY.md")) //nolint:gosec // fixture path
+			got, err := os.ReadFile(filepath.Join(dir, "SECURITY.md"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -4824,7 +4824,7 @@ func TestReleaseGoModuleMajor(t *testing.T) {
 				t.Fatal(err)
 			}
 			read := func(f string) string {
-				b, err := os.ReadFile(filepath.Join(dir, f)) //nolint:gosec // fixture path
+				b, err := os.ReadFile(filepath.Join(dir, f))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -4864,7 +4864,7 @@ func TestReleaseGoModuleMajorSkipsExcludedPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	read := func(f string) string {
-		b, err := os.ReadFile(filepath.Join(dir, f)) //nolint:gosec // fixture path
+		b, err := os.ReadFile(filepath.Join(dir, f))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -4891,7 +4891,7 @@ func TestReleaseCargoRelock(t *testing.T) {
 	logf := filepath.Join(t.TempDir(), "cargo.log")
 	bin := t.TempDir()
 	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + strconv.Quote(logf) + "\nexit 1\n"
-	if err := os.WriteFile(filepath.Join(bin, "cargo"), []byte(script), 0o755); err != nil { //nolint:gosec // executable cargo stub
+	if err := os.WriteFile(filepath.Join(bin, "cargo"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -4903,11 +4903,11 @@ func TestReleaseCargoRelock(t *testing.T) {
 	if !strings.Contains(strings.Join(changed, ","), "Cargo.toml version") {
 		t.Errorf("changed = %v", changed)
 	}
-	got, err := os.ReadFile(filepath.Join(dir, "Cargo.toml")) //nolint:gosec // fixture path
+	got, err := os.ReadFile(filepath.Join(dir, "Cargo.toml"))
 	if err != nil || !strings.Contains(string(got), `version = "1.3.0"`) {
 		t.Errorf("Cargo.toml = %q err=%v", got, err)
 	}
-	args, err := os.ReadFile(logf) //nolint:gosec // fixture path
+	args, err := os.ReadFile(logf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -4931,7 +4931,7 @@ func TestReleaseUVLockFailure(t *testing.T) {
 	logf := filepath.Join(t.TempDir(), "uv.log")
 	bin := t.TempDir()
 	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + strconv.Quote(logf) + "\nexit 1\n"
-	if err := os.WriteFile(filepath.Join(bin, "uv"), []byte(script), 0o755); err != nil { //nolint:gosec // executable uv stub
+	if err := os.WriteFile(filepath.Join(bin, "uv"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -4939,7 +4939,7 @@ func TestReleaseUVLockFailure(t *testing.T) {
 	if code := runReleaseWith(t.Context(), dir, []string{"v1.3.0"}, d); code != exitcode.GitFailure {
 		t.Fatalf("code = %v stdout=%q stderr=%q", code, stdout, stderr)
 	}
-	args, err := os.ReadFile(logf) //nolint:gosec // fixture path
+	args, err := os.ReadFile(logf)
 	if err != nil || !strings.Contains(string(args), "lock") {
 		t.Errorf("uv args = %q err=%v", args, err)
 	}

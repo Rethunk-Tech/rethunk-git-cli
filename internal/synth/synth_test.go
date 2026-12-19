@@ -168,7 +168,7 @@ func TestApplyEdits_MatchesWholeBlobSplices(t *testing.T) {
 		}
 		return out
 	}
-	rng := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // a fixed seed keeps the generated batches the same every run
+	rng := rand.New(rand.NewPCG(1, 2))
 	pieces := []string{"a", "b {}", "\n", "\n\n", "\r\n", "\r", "x"}
 	text := func(n int) []byte {
 		var b []byte

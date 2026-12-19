@@ -409,7 +409,7 @@ func TestWorktreeMode_RefusesSymlinkEscape(t *testing.T) {
 	dir := t.TempDir()
 	outside := t.TempDir()
 	secret := filepath.Join(outside, "secret")
-	if err := os.WriteFile(secret, []byte("not in root\n"), 0o755); err != nil { //nolint:gosec // executable mode is the outside file Stat would have reported
+	if err := os.WriteFile(secret, []byte("not in root\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(secret, filepath.Join(dir, "link.go")); err != nil {

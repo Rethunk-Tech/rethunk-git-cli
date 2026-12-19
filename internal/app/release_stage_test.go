@@ -44,7 +44,7 @@ func TestReleaseBumpsOnlyWebExtensionManifest(t *testing.T) {
 			if _, _, err := bumpVersionSites(t.Context(), dir, d, "1", "1.1.0"); err != nil {
 				t.Fatal(err)
 			}
-			b, err := os.ReadFile(filepath.Join(dir, "manifest.json")) //nolint:gosec // test fixture path
+			b, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
 			if err != nil || string(b) != tc.want {
 				t.Errorf("manifest.json = %q, %v; want %q", b, err, tc.want)
 			}
@@ -72,7 +72,7 @@ func TestReleaseBumpsDotnetAndThunderstoreSites(t *testing.T) {
 		t.Fatalf("changed=%v paths=%v err=%v; want 3 sites", changed, paths, err)
 	}
 	for f, c := range files {
-		b, err := os.ReadFile(filepath.Join(dir, f)) //nolint:gosec // test fixture path
+		b, err := os.ReadFile(filepath.Join(dir, f))
 		if err != nil || string(b) != c[1] {
 			t.Errorf("%s = %q, %v; want %q", f, b, err, c[1])
 		}
@@ -147,7 +147,7 @@ func releaseWorktreeBytes(t *testing.T, dir string) string {
 		if info.IsDir() {
 			return nil
 		}
-		body, err := os.ReadFile(path) //nolint:gosec // test fixture walk
+		body, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}
@@ -208,14 +208,14 @@ func TestReleaseExtraSites(t *testing.T) {
 		".claude-plugin/plugin.json": "{\"version\":\"0.2.0\",\"meta\":{\"version\":\"0.1.0\"}}\n",
 		"skills/manifest.json":       "{\"skills\":{\"version\":\"9\"},\"version\":\"0.2.0\"}\n",
 	} {
-		if b, _ := os.ReadFile(filepath.Join(dir, f)); string(b) != want { //nolint:gosec // test fixture path
+		if b, _ := os.ReadFile(filepath.Join(dir, f)); string(b) != want {
 			t.Errorf("%s = %q; want %q", f, b, want)
 		}
 	}
 	if _, _, err := bumpScoped(t.Context(), dir, nil, []releaseSite{{Path: ".claude-plugin/plugin.json", Key: "meta.version"}}, d, "0", "0.3.0"); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := os.ReadFile(filepath.Join(dir, ".claude-plugin/plugin.json")); !strings.Contains(string(b), `"meta":{"version":"0.3.0"}`) { //nolint:gosec // test fixture path
+	if b, _ := os.ReadFile(filepath.Join(dir, ".claude-plugin/plugin.json")); !strings.Contains(string(b), `"meta":{"version":"0.3.0"}`) {
 		t.Errorf("nested key not bumped: %q", b)
 	}
 }
@@ -237,7 +237,7 @@ func TestReleaseExtraSitesTwoKeysAndPatternsInOneFile(t *testing.T) {
 	if len(changed) != 1 || len(paths) != 1 || paths[0] != "plugin.json" {
 		t.Fatalf("json sites changed=%v paths=%v; want one plugin.json", changed, paths)
 	}
-	if b, _ := os.ReadFile(filepath.Join(dir, "plugin.json")); string(b) != "{\"version\":\"0.2.0\",\"meta\":{\"version\":\"0.2.0\"}}\n" { //nolint:gosec // test fixture path
+	if b, _ := os.ReadFile(filepath.Join(dir, "plugin.json")); string(b) != "{\"version\":\"0.2.0\",\"meta\":{\"version\":\"0.2.0\"}}\n" {
 		t.Errorf("plugin.json = %q", b)
 	}
 	changed, paths, err = bumpScoped(t.Context(), dir, nil, []releaseSite{
@@ -250,7 +250,7 @@ func TestReleaseExtraSitesTwoKeysAndPatternsInOneFile(t *testing.T) {
 	if len(changed) != 1 || len(paths) != 1 || paths[0] != "plugin.txt" {
 		t.Fatalf("pattern sites changed=%v paths=%v; want one plugin.txt", changed, paths)
 	}
-	if b, _ := os.ReadFile(filepath.Join(dir, "plugin.txt")); string(b) != "name: x\nversion: 0.2.0\nbuild: 0.2.0\n" { //nolint:gosec // test fixture path
+	if b, _ := os.ReadFile(filepath.Join(dir, "plugin.txt")); string(b) != "name: x\nversion: 0.2.0\nbuild: 0.2.0\n" {
 		t.Errorf("plugin.txt = %q", b)
 	}
 }
@@ -285,7 +285,7 @@ func TestReleaseRefusesTruncatedJSONSiteBeforeChanging(t *testing.T) {
 	if got := gittest.Head(t.Context(), t, dir); got != head {
 		t.Errorf("HEAD moved")
 	}
-	if b, err := os.ReadFile(filepath.Join(dir, "skills/manifest.json")); err != nil || string(b) != trunc { //nolint:gosec // test fixture path
+	if b, err := os.ReadFile(filepath.Join(dir, "skills/manifest.json")); err != nil || string(b) != trunc {
 		t.Errorf("site file changed: %q %v", b, err)
 	}
 }

@@ -93,11 +93,11 @@ func TestAcquireSpawnLock_StaleLockUnlinkFailure(t *testing.T) {
 	dir := t.TempDir()
 	sockPath := filepath.Join(dir, "rgit-test.sock")
 	writeStaleLock(t, sockPath)
-	if err := os.Chmod(dir, 0o555); err != nil { //nolint:gosec // directory must not be writable so Remove of the stale lock fails
+	if err := os.Chmod(dir, 0o555); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := os.Chmod(dir, 0o755); err != nil { //nolint:gosec // restore so TempDir cleanup can remove it
+		if err := os.Chmod(dir, 0o755); err != nil {
 			t.Errorf("restore dir mode: %v", err)
 		}
 	})
@@ -136,7 +136,7 @@ func TestDialStdio_BinaryNotOnPATH(t *testing.T) {
 func TestDialStdio_StartFailureDegrades(t *testing.T) {
 	t.Parallel()
 	bin := filepath.Join(t.TempDir(), "not-a-binary")
-	if err := os.WriteFile(bin, []byte("not a binary"), 0o755); err != nil { //nolint:gosec // executable mode is the behavior under test
+	if err := os.WriteFile(bin, []byte("not a binary"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	spec := serverSpec{name: "test", bin: bin}
@@ -225,7 +225,7 @@ func buildFakeLSP(t *testing.T) string {
 		t.Fatal(err)
 	}
 	bin := filepath.Join(dir, "fake-lsp")
-	cmd := exec.CommandContext(t.Context(), "go", "build", "-o", bin, ".") //nolint:gosec // fixed argv: compile the in-test fake LSP helper
+	cmd := exec.CommandContext(t.Context(), "go", "build", "-o", bin, ".")
 	cmd.Dir = dir
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("go build fake-lsp: %v\n%s", err, out)

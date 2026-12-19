@@ -331,7 +331,7 @@ func TestGenerateOnlyExitsNonZeroWhenSQLSkipped(t *testing.T) {
 		}
 		qt.Assert(t, qt.IsNil(os.Symlink(src, filepath.Join(binDir, name))))
 	}
-	cmd := exec.CommandContext(t.Context(), os.Args[0]) //nolint:gosec // re-execs this test binary, never an untrusted path
+	cmd := exec.CommandContext(t.Context(), os.Args[0])
 	cmd.Env = append(os.Environ(), "PATH="+binDir, generateOnlyChildEnv+"=1")
 	out, err := cmd.CombinedOutput()
 	if err == nil {
@@ -355,7 +355,7 @@ func TestRunInstallWiresGo(t *testing.T) {
 		"  printf 'ARG %s\\n' \"$@\"\n" +
 		"} > \"$RGIT_INSTALL_GO_LOG\"\n" +
 		"exit \"${RGIT_INSTALL_GO_EXIT:-0}\"\n"
-	qt.Assert(t, qt.IsNil(os.WriteFile(stub, []byte(script), 0o755))) //nolint:gosec // executable stub is the behavior under test
+	qt.Assert(t, qt.IsNil(os.WriteFile(stub, []byte(script), 0o755)))
 
 	sqlPkg := filepath.Join(dir, "sqlpkg")
 	qt.Assert(t, qt.IsNil(os.MkdirAll(filepath.Join(sqlPkg, "csrc"), 0o750)))
@@ -369,7 +369,7 @@ func TestRunInstallWiresGo(t *testing.T) {
 	prefix := filepath.Join(dir, "bin")
 
 	qt.Assert(t, qt.IsNil(runInstall(dir, true, sqlPkg, "v1.2.3", prefix)))
-	logged, err := os.ReadFile(logPath) //nolint:gosec // logPath is t.TempDir, not caller input
+	logged, err := os.ReadFile(logPath)
 	qt.Assert(t, qt.IsNil(err))
 	got := string(logged)
 	qt.Assert(t, qt.StringContains(got, "GOBIN="+prefix))
@@ -583,8 +583,8 @@ func TestFinalizeGenerated(t *testing.T) {
 		dir := t.TempDir()
 		final := filepath.Join(dir, "csrc")
 		qt.Assert(t, qt.IsNil(os.MkdirAll(final, 0o750)))
-		qt.Assert(t, qt.IsNil(os.Chmod(dir, 0o555)))   //nolint:gosec // parent must not be writable so Rename(final, old) fails
-		t.Cleanup(func() { _ = os.Chmod(dir, 0o750) }) //nolint:gosec // restore so TempDir cleanup can remove it
+		qt.Assert(t, qt.IsNil(os.Chmod(dir, 0o555)))
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o750) })
 		err := finalizeGenerated(filepath.Join(dir, "staging"), final)
 		qt.Assert(t, qt.IsNotNil(err))
 		qt.Assert(t, qt.StringContains(err.Error(), "move existing"))
@@ -722,7 +722,7 @@ func TestCgoCFlagsWithHash_GoEnvFails(t *testing.T) {
 
 func TestDryRunPrintsWouldBuild(t *testing.T) {
 	t.Parallel()
-	cmd := exec.CommandContext(t.Context(), os.Args[0]) //nolint:gosec // re-execs this test binary, never an untrusted path
+	cmd := exec.CommandContext(t.Context(), os.Args[0])
 	cmd.Env = append(os.Environ(), dryRunChildEnv+"=1")
 	out, err := cmd.CombinedOutput()
 	qt.Assert(t, qt.IsNil(err), qt.Commentf("%s", out))
@@ -734,7 +734,7 @@ func TestDryRunWithoutSQLAdapter(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/rgitinstalltest\n\ngo 1.22\n"), 0o600)))
-	cmd := exec.CommandContext(t.Context(), os.Args[0]) //nolint:gosec // re-execs this test binary, never an untrusted path
+	cmd := exec.CommandContext(t.Context(), os.Args[0])
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), dryRunChildEnv+"=1")
 	out, err := cmd.CombinedOutput()

@@ -34,7 +34,7 @@ func fakeRepoOps(t *testing.T) string {
 	t.Helper()
 	bin, log := t.TempDir(), filepath.Join(t.TempDir(), "calls")
 	script := "#!/bin/sh\necho \"$(basename \"$PWD\") $*\" >> " + log + "\n"
-	if err := os.WriteFile(filepath.Join(bin, "repo-ops"), []byte(script), 0o755); err != nil { //nolint:gosec // test stub must be executable
+	if err := os.WriteFile(filepath.Join(bin, "repo-ops"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))

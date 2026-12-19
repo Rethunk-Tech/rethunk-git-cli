@@ -164,7 +164,7 @@ func TestPeekShebangLine_NestedPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "bin", "script")
-	if err := os.WriteFile(path, []byte("#!/usr/bin/env bash\necho\n"), 0o700); err != nil { //nolint:gosec // executable mode matches a shebang file
+	if err := os.WriteFile(path, []byte("#!/usr/bin/env bash\necho\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	line, exists, ok := peekShebangLine(dir, "bin/script")

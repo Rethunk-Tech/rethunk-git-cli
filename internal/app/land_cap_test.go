@@ -16,7 +16,7 @@ func TestLandNamesPullRequestPolicyOnOtherHost(t *testing.T) {
 	t.Parallel()
 	dir, bare := repoWithOrigin(t)
 	hook := "#!/bin/sh\necho 'TF402455: Pushes to this branch are not permitted; you must use a pull request to update this branch.' >&2\nexit 1\n"
-	if err := os.WriteFile(filepath.Join(bare, "hooks", "pre-receive"), []byte(hook), 0o700); err != nil { //nolint:gosec // a hook must be executable
+	if err := os.WriteFile(filepath.Join(bare, "hooks", "pre-receive"), []byte(hook), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	gittest.Write(t, dir, "ahead.txt", "x\n")
@@ -188,7 +188,7 @@ func TestLandFirstPushRefusedByRuleIsNamed(t *testing.T) {
 	t.Parallel()
 	dir, bare := unpublishedTrunk(t)
 	hook := "#!/bin/sh\necho 'remote: error: GH013: Repository rule violations found for refs/heads/trunk.' >&2\nexit 1\n"
-	if err := os.WriteFile(filepath.Join(bare, "hooks", "pre-receive"), []byte(hook), 0o700); err != nil { //nolint:gosec // a hook must be executable
+	if err := os.WriteFile(filepath.Join(bare, "hooks", "pre-receive"), []byte(hook), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	d, stdout, _ := landDepsOut(t)

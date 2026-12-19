@@ -26,7 +26,7 @@ const fakeLSPEnv = "RGIT_TEST_FAKE_LSP"
 // kills it mid-query and "hang" leaves the query unanswered.
 func fakeLSP(logPath string) {
 	note := func(line string) {
-		f, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600) //nolint:gosec // test log path from the test's own env
+		f, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 		if err != nil {
 			os.Exit(3)
 		}

@@ -332,7 +332,7 @@ func TestGitPathChecker_AsksTheIndexAboutOnlyTheCandidatePath(t *testing.T) {
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.IsFalse(exists))
 
-	got, err := os.ReadFile(log) //nolint:gosec // fixture path under t.TempDir
+	got, err := os.ReadFile(log)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.StringContains(string(got), "-- :(literal)a.go:Sym"))
 }

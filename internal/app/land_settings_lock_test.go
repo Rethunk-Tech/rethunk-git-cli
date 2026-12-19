@@ -40,7 +40,7 @@ func TestSettingsCacheLocksAcrossProcesses(t *testing.T) {
 	home := t.TempDir()
 	path := filepath.Join(home, settingsCacheRel)
 	peer := func() string {
-		cmd := exec.CommandContext(t.Context(), os.Args[0]) //nolint:gosec // re-runs this test binary
+		cmd := exec.CommandContext(t.Context(), os.Args[0])
 		cmd.Dir = home
 		cmd.Env = append(os.Environ(), "RGIT_TEST_SETTINGS_CACHE=1")
 		out, err := cmd.CombinedOutput()

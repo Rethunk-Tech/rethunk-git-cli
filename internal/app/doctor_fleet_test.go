@@ -22,7 +22,7 @@ func TestFleetLagChecks(t *testing.T) {
 
 	bin := t.TempDir()
 	script := "#!/bin/sh\necho 'demo-tool v0.28.0 (abc)'\n"
-	if err := os.WriteFile(filepath.Join(bin, "demo-tool"), []byte(script), 0o700); err != nil { //nolint:gosec // test script must be executable
+	if err := os.WriteFile(filepath.Join(bin, "demo-tool"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -62,7 +62,7 @@ func TestDoctorFleetLagChecksOrder(t *testing.T) {
 		gittest.Commit(t.Context(), t, clone, "init")
 		gitOut(t, clone, "tag", "v2.0.0")
 		script := "#!/bin/sh\necho '" + tool.bin + " v1.0.0'\n"
-		if err := os.WriteFile(filepath.Join(bin, tool.bin), []byte(script), 0o700); err != nil { //nolint:gosec // test script must be executable
+		if err := os.WriteFile(filepath.Join(bin, tool.bin), []byte(script), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
