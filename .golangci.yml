@@ -106,6 +106,8 @@ linters:
         - github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve.Language
     # canon go-golangci-lint-00011
     gomoddirectives:
+      exclude-forbidden: true
+      toolchain-forbidden: true
       replace-local: true
       replace-allow-list:
         - github.com/wailsapp/wails/v3
