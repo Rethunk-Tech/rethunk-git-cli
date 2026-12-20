@@ -234,7 +234,9 @@ func buildFakeLSP(t *testing.T) string {
 }
 
 func TestDialStdio_SuccessfulHandshake(t *testing.T) {
-	t.Parallel()
+	// Not parallel: Setenv. The 150 ms production budget is sized for an idle
+	// machine; under load the spawn+initialize misses it and the test degrades.
+	t.Setenv("RGIT_LSP_DIAL_TIMEOUT", "60s")
 	spec := serverSpec{name: "test", bin: buildFakeLSP(t)}
 	client, degrade := dialStdio(t.Context(), spec, t.TempDir())
 	if degrade || client == nil {
