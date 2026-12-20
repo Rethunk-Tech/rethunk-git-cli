@@ -27,7 +27,7 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
 )
 
-const landUsageLine = "usage: rgit land [--repos DIR...] [--sha SHA] [--no-gate] [--dry-run] [--json [--stream]] [--jobs N] [--install] | rgit land --branch BR... [--repos DIR] [--push] [--keep-worktree] [--json] [--install]"
+const landUsageLine = "usage: rgit land [--repos DIR...] [--sha SHA] [--no-gate] [--dry-run] [--json [--stream]] [--jobs N] [--install] | rgit land --catch-up [--repos DIR...] [--json] | rgit land --branch BR... [--repos DIR] [--push] [--keep-worktree] [--json] [--install]"
 
 var landHelp = landUsageLine + `
 
@@ -52,6 +52,10 @@ A repo waits for the repos it pins, and an umbrella for every repo before it.
 
 SIGUSR1 drains: the repo in flight finishes and each later one is skipped
 ("skipped (draining)"); SIGINT and SIGTERM stop the step in flight.
+
+--catch-up runs only the catch-up below, per repo: no gate, push, PR or install. It takes
+only --repos and --json, exits 0 when there is nothing to do, and with --json prints
+{"repos":[{"repo":DIR,"moved":BOOL,"head":SHA}]}; "moved" says whether HEAD moved.
 
 --dry-run prints, in run order, each repo's route (push, PR or queue), gate status
 ("would run", "would reuse pass" or skipped) and ahead commits, then exits 0
@@ -118,6 +122,7 @@ var landFlags = []landFlag{
 	{"--repos", "DIR...", "", "repositories to land (default: the current directory)"},
 	{"--sha", "SHA", "a commit", "land this ahead commit instead of HEAD (not with --branch)"},
 	{"--no-gate", "", "", "skip the gate; for callers that already gated the commit"},
+	{"--catch-up", "", "", "only fast-forward a clean default branch to origin (dropping applied local commits); no gate, push, PR or install"},
 	{"--dry-run", "", "", "print each repo's order, route, gate status and ahead commits; change nothing"},
 	{"--branch", "BR", "a name", "land local branch BR onto the local default branch (no push); repeat for one gate over several"},
 	{"--push", "", "", "with --branch: also push through the repo's branch rules"},
@@ -603,6 +608,14 @@ func runLandWith(ctx context.Context, dir string, args []string, d landDeps) exi
 		fmt.Fprintln(d.stderr, landUsageLine)
 		return exitcode.InvalidUsage
 	}
+	if p.catchUpOnly {
+		if p.dryRun || len(p.branches) > 0 || d.sha != "" || p.push || p.install || d.noGate || d.stream {
+			fmt.Fprintln(d.stderr, "rgit land: --catch-up combines only with --repos and --json")
+			fmt.Fprintln(d.stderr, landUsageLine)
+			return exitcode.InvalidUsage
+		}
+		return landCatchUp(ctx, p.repos, d.asJSON, d)
+	}
 	if p.dryRun {
 		if len(p.branches) > 0 || d.sha != "" || p.push || p.install {
 			fmt.Fprintln(d.stderr, "rgit land: --dry-run combines only with --repos, --no-gate and --json")
@@ -617,6 +630,7 @@ func runLandWith(ctx context.Context, dir string, args []string, d landDeps) exi
 type parsedLand struct {
 	repos, branches       []string
 	push, install, dryRun bool
+	catchUpOnly           bool
 	argJSON, help         bool
 }
 
@@ -637,6 +651,8 @@ func parseLandArgs(dir string, args []string, d *landDeps) (parsedLand, exitcode
 			p.push = true
 		case a == "--dry-run":
 			p.dryRun = true
+		case a == "--catch-up":
+			p.catchUpOnly = true
 		case a == "--no-gate":
 			d.noGate = true
 		case a == "--keep-worktree":
@@ -904,41 +920,50 @@ var prNumberInSubject = regexp.MustCompile(`#(\d+)`)
 // then installs, so a PR that an earlier land opened and bosun saw merge is picked up before new work.
 // It reports whether the install failed and whether it fetched origin.
 func catchUp(ctx context.Context, r string, d landDeps) (installFailed, fetched bool) {
+	repo, moved, fetched := catchUpMove(ctx, r, d)
+	if !moved {
+		return false, fetched
+	}
+	return installOne(ctx, repo, d), true
+}
+
+// catchUpMove is catchUp without the install: it reports the repo's top level, whether HEAD moved and whether it fetched origin.
+func catchUpMove(ctx context.Context, r string, d landDeps) (repo string, moved, fetched bool) {
 	repo, err := toplevel(r, d)
 	if err != nil {
-		return false, false
+		return "", false, false
 	}
 	def, ok := defaultBranchChecked(repo, d)
 	if cur, err := currentBranch(repo, d); !ok || err != nil || cur != def || len(dirtyTracked(repo, d)) > 0 {
-		return false, false
+		return repo, false, false
 	}
 	remote := upstreamRemote(repo, def, d)
 	if _, err := d.git.run(repo, "fetch", "-q", remote); err != nil {
-		return false, false
+		return repo, false, false
 	}
 	upstream := remote + "/" + def
 	n, err := d.git.run(repo, "rev-list", "--count", upstream+"..HEAD")
 	if err != nil {
-		return false, true
+		return repo, false, true
 	}
 	ahead := strings.TrimSpace(n) != "0"
 	subjects, err := d.git.run(repo, "log", "--format=%s", "HEAD.."+upstream)
 	if err != nil {
-		return false, true
+		return repo, false, true
 	}
 	if strings.TrimSpace(subjects) == "" {
-		return false, true
+		return repo, false, true
 	}
 	// A commit made between the checks above and the reset would be rewound off the branch.
 	lock, err := gitx.New(repo).LockCommits(ctx)
 	if err != nil {
-		return false, true
+		return repo, false, true
 	}
 	unlock := sync.OnceFunc(lock)
 	defer unlock()
 	before := headSHA(repo, d)
 	if ahead && !dropAppliedLocalCommits(repo, upstream, d) {
-		return false, true
+		return repo, false, true
 	}
 	pr := ""
 	for line := range strings.SplitSeq(subjects, "\n") {
@@ -951,7 +976,7 @@ func catchUp(ctx context.Context, r string, d landDeps) (installFailed, fetched 
 	after := headSHA(repo, d)
 	unlock()
 	if after == before {
-		return false, true
+		return repo, false, true
 	}
 	short := gitLine(repo, d, "rev-parse", "--short", "HEAD")
 	merged := ""
@@ -959,7 +984,7 @@ func catchUp(ctx context.Context, r string, d landDeps) (installFailed, fetched 
 		merged = " (merged PR #" + pr + ")"
 	}
 	fmt.Fprintf(d.info(), "%s: caught up to %s%s\n", repo, short, merged)
-	return installOne(ctx, repo, d), true
+	return repo, true, true
 }
 
 // dropAppliedLocalCommits moves HEAD onto upstream when every local-only commit is already there
@@ -3336,4 +3361,28 @@ func pinPublished(sub, sha string, d landDeps) bool {
 func fileExists(p string) bool {
 	_, err := os.Stat(p)
 	return err == nil
+}
+
+type landCatchUpRepo struct {
+	Repo  string `json:"repo"`
+	Moved bool   `json:"moved"`
+	Head  string `json:"head"`
+}
+
+// landCatchUp runs only catchUpMove on each repo; a repo that needs no catch-up reports moved=false.
+func landCatchUp(ctx context.Context, repos []string, asJSON bool, d landDeps) exitcode.Code {
+	out := make([]landCatchUpRepo, 0, len(repos))
+	for _, r := range repos {
+		repo, moved, _ := catchUpMove(ctx, r, d)
+		if repo == "" {
+			repo = r
+		}
+		out = append(out, landCatchUpRepo{Repo: repo, Moved: moved, Head: headSHA(repo, d)})
+	}
+	if asJSON {
+		_ = json.NewEncoder(d.stdout).Encode(struct {
+			Repos []landCatchUpRepo `json:"repos"`
+		}{out})
+	}
+	return exitcode.Success
 }

@@ -5082,3 +5082,34 @@ func TestLandSubmodulePinOnTagOnly(t *testing.T) {
 		})
 	}
 }
+
+// --catch-up moves a squash-merged clone level and reports it, and leaves a local commit that is not upstream alone.
+func TestLandCatchUpOnly(t *testing.T) {
+	t.Parallel()
+	run := func(dir string) (landCatchUpRepo, int) {
+		d, stdout, _ := landDepsOut(t)
+		code := runLandWith(t.Context(), "", []string{"--catch-up", "--json", "--repos", dir}, d)
+		var got struct {
+			Repos []landCatchUpRepo `json:"repos"`
+		}
+		if err := json.Unmarshal([]byte(stdout.String()), &got); err != nil || len(got.Repos) != 1 {
+			t.Fatalf("stdout = %q: %v", stdout.String(), err)
+		}
+		return got.Repos[0], int(code)
+	}
+	dir, bare := repoWithOrigin(t)
+	gittest.Write(t, dir, "feat.txt", "x\n")
+	gittest.Commit(t.Context(), t, dir, "feat: thing")
+	tip := pushToOrigin(t, bare, "feat.txt", "x\n", "feat: thing (#54)")
+	if r, code := run(dir); code != 0 || !r.Moved || r.Head != tip || gittest.Head(t.Context(), t, dir) != tip {
+		t.Errorf("squash-merged: %+v code %d", r, code)
+	}
+	dir, bare = repoWithOrigin(t)
+	pushToOrigin(t, bare, "Makefile", installMakefile, "feat: other (#55)")
+	gittest.Write(t, dir, "local.txt", "x\n")
+	gittest.Commit(t.Context(), t, dir, "local work")
+	before := gittest.Head(t.Context(), t, dir)
+	if r, code := run(dir); code != 0 || r.Moved || r.Head != before {
+		t.Errorf("unapplied local commit: %+v code %d", r, code)
+	}
+}
