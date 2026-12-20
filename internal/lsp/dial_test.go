@@ -233,9 +233,11 @@ func TestDialStdio_CloseLeavesNothingInTMPDIR(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	client, degraded := Dial(ctx, "python", dir)
+	// dialOneShot directly: Dial would go through the keep-alive broker, whose
+	// server (and its scratch dir) deliberately outlives the client's Close.
+	client, degraded := dialOneShot(ctx, servers["python"], dir)
 	if degraded {
-		t.Fatal("Dial degraded with pyright-langserver on PATH")
+		t.Fatal("dialOneShot degraded with pyright-langserver on PATH")
 	}
 	if _, err := client.DocumentSymbols(ctx, path, "python", src); err != nil {
 		t.Fatalf("DocumentSymbols: %v", err)
