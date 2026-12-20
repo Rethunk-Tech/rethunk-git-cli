@@ -5112,4 +5112,15 @@ func TestLandCatchUpOnly(t *testing.T) {
 	if r, code := run(dir); code != 0 || r.Moved || r.Head != before {
 		t.Errorf("unapplied local commit: %+v code %d", r, code)
 	}
+	dir, bare = repoWithOrigin(t)
+	gittest.Write(t, dir, "Makefile", installMakefile)
+	gittest.Commit(t.Context(), t, dir, "feat: install")
+	pushToOrigin(t, bare, "Makefile", installMakefile, "feat: install (#56)")
+	d, stdout, _ := landDepsOut(t)
+	if code := runLandWith(t.Context(), "", []string{"--catch-up", "--install", "--json", "--repos", dir}, d); code != 0 {
+		t.Errorf("--install: code %d", code)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "installed.marker")); err != nil || !strings.Contains(stdout.String(), `"moved":true`) {
+		t.Errorf("--install: marker %v, stdout %q", err, stdout.String())
+	}
 }

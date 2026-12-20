@@ -8,6 +8,7 @@ Notable changes to `rgit`. The format follows
 
 ### Added
 - `rgit land --catch-up` runs only the catch-up (fast-forward a clean default branch to origin, dropping local commits already upstream), with no gate, push, PR or install; `--json` reports `moved` and `head` per repo.
+- `rgit land --catch-up --install` runs the clone's `make install` after a catch-up that moved HEAD.
 
 ### Fixed
 - LSP broker sockets fall back to a short `/tmp/rgit-<uid>-<hash>` directory when a long `XDG_RUNTIME_DIR` or `TMPDIR` would push the socket path past the 108-byte unix limit, and closing a socket client twice returns the same result.

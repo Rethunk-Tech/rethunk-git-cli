@@ -512,7 +512,7 @@ commits stay local. Not with `--branch`. A gate can run only on the checkout,
 so `--sha` is gated when SHA is HEAD and the tracked tree is clean, and is
 refused otherwise (red, exit 1) unless `--no-gate` is given.
 
-`--catch-up` runs only the catch-up step per repo (no gate, push, PR or install) and takes only `--repos` and `--json`. It exits 0 when there is nothing to do; `--json` prints `{"repos":[{"repo":DIR,"moved":BOOL,"head":SHA}]}`.
+`--catch-up` runs only the catch-up step per repo (no gate, push or PR, and no install unless `--install` is given) and takes only `--repos`, `--json` and `--install`. It exits 0 when there is nothing to do and 5 when an install failed; `--json` prints `{"repos":[{"repo":DIR,"moved":BOOL,"head":SHA}]}`.
 
 `--dry-run` prints each repo in run order with its route (push, PR or queue), gate status
 (`would run`, `would reuse pass`, or skipped under `--no-gate`) and ahead commits, then exits 0

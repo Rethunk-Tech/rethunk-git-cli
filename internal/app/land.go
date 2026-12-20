@@ -27,7 +27,7 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
 )
 
-const landUsageLine = "usage: rgit land [--repos DIR...] [--sha SHA] [--no-gate] [--dry-run] [--json [--stream]] [--jobs N] [--install] | rgit land --catch-up [--repos DIR...] [--json] | rgit land --branch BR... [--repos DIR] [--push] [--keep-worktree] [--json] [--install]"
+const landUsageLine = "usage: rgit land [--repos DIR...] [--sha SHA] [--no-gate] [--dry-run] [--json [--stream]] [--jobs N] [--install] | rgit land --catch-up [--repos DIR...] [--json] [--install] | rgit land --branch BR... [--repos DIR] [--push] [--keep-worktree] [--json] [--install]"
 
 var landHelp = landUsageLine + `
 
@@ -53,8 +53,9 @@ A repo waits for the repos it pins, and an umbrella for every repo before it.
 SIGUSR1 drains: the repo in flight finishes and each later one is skipped
 ("skipped (draining)"); SIGINT and SIGTERM stop the step in flight.
 
---catch-up runs only the catch-up below, per repo: no gate, push, PR or install. It takes
-only --repos and --json, exits 0 when there is nothing to do, and with --json prints
+--catch-up runs only the catch-up below, per repo: no gate, push or PR, and no install
+unless --install is given. It takes only --repos, --json and --install, exits 0 when there
+is nothing to do and 5 when an install failed, and with --json prints
 {"repos":[{"repo":DIR,"moved":BOOL,"head":SHA}]}; "moved" says whether HEAD moved.
 
 --dry-run prints, in run order, each repo's route (push, PR or queue), gate status
@@ -122,7 +123,7 @@ var landFlags = []landFlag{
 	{"--repos", "DIR...", "", "repositories to land (default: the current directory)"},
 	{"--sha", "SHA", "a commit", "land this ahead commit instead of HEAD (not with --branch)"},
 	{"--no-gate", "", "", "skip the gate; for callers that already gated the commit"},
-	{"--catch-up", "", "", "only fast-forward a clean default branch to origin (dropping applied local commits); no gate, push, PR or install"},
+	{"--catch-up", "", "", "only fast-forward a clean default branch to origin (dropping applied local commits); no gate, push or PR; install only with --install"},
 	{"--dry-run", "", "", "print each repo's order, route, gate status and ahead commits; change nothing"},
 	{"--branch", "BR", "a name", "land local branch BR onto the local default branch (no push); repeat for one gate over several"},
 	{"--push", "", "", "with --branch: also push through the repo's branch rules"},
@@ -609,12 +610,12 @@ func runLandWith(ctx context.Context, dir string, args []string, d landDeps) exi
 		return exitcode.InvalidUsage
 	}
 	if p.catchUpOnly {
-		if p.dryRun || len(p.branches) > 0 || d.sha != "" || p.push || p.install || d.noGate || d.stream {
-			fmt.Fprintln(d.stderr, "rgit land: --catch-up combines only with --repos and --json")
+		if p.dryRun || len(p.branches) > 0 || d.sha != "" || p.push || d.noGate || d.stream {
+			fmt.Fprintln(d.stderr, "rgit land: --catch-up combines only with --repos, --json and --install")
 			fmt.Fprintln(d.stderr, landUsageLine)
 			return exitcode.InvalidUsage
 		}
-		return landCatchUp(ctx, p.repos, d.asJSON, d)
+		return landCatchUp(ctx, p.repos, d.asJSON, p.install, d)
 	}
 	if p.dryRun {
 		if len(p.branches) > 0 || d.sha != "" || p.push || p.install {
@@ -3369,13 +3370,17 @@ type landCatchUpRepo struct {
 	Head  string `json:"head"`
 }
 
-// landCatchUp runs only catchUpMove on each repo; a repo that needs no catch-up reports moved=false.
-func landCatchUp(ctx context.Context, repos []string, asJSON bool, d landDeps) exitcode.Code {
+// landCatchUp runs only catchUpMove on each repo, then with install the moved repo's install;
+// a repo that needs no catch-up reports moved=false.
+func landCatchUp(ctx context.Context, repos []string, asJSON, install bool, d landDeps) exitcode.Code {
 	out := make([]landCatchUpRepo, 0, len(repos))
+	failed := false
 	for _, r := range repos {
 		repo, moved, _ := catchUpMove(ctx, r, d)
 		if repo == "" {
 			repo = r
+		} else if moved && install && installOne(ctx, repo, d) {
+			failed = true
 		}
 		out = append(out, landCatchUpRepo{Repo: repo, Moved: moved, Head: headSHA(repo, d)})
 	}
@@ -3383,6 +3388,9 @@ func landCatchUp(ctx context.Context, repos []string, asJSON bool, d landDeps) e
 		_ = json.NewEncoder(d.stdout).Encode(struct {
 			Repos []landCatchUpRepo `json:"repos"`
 		}{out})
+	}
+	if failed {
+		return exitcode.LandInstallFailed
 	}
 	return exitcode.Success
 }
