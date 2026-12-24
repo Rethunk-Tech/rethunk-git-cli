@@ -30,7 +30,6 @@ Notable changes to `rgit`. The format follows
 - `rgit release` applies every extra site in the same file in one rewrite so a second key or pattern cannot drop the first.
 - `rgit blame` reuses repository discovery and parsed files across anchors.
 - `rgit context` skips a second HEAD rev-parse on a born branch and reads core.ignorecase, core.filemode and core.sparseCheckout in one git config call.
-- `rgit doctor` lists fleet clone tags concurrently so the lag checks do not wait on each other.
 - Internal existence probes skip did-you-mean scans; ambiguous names still match Resolve.
 - `rgit find` caches declarations by file content to avoid reparsing unchanged files.
 - `rgit land --dry-run` answers ahead and behind from one `rev-list --left-right --count` instead of also listing `@{u}..HEAD`.
@@ -50,7 +49,6 @@ Notable changes to `rgit`. The format follows
 ### Added
 
 - `rgit release run [--push] [--dry-run] [--minor REPO]... REPO...` releases the named repos in `rgit release plan` order: `release --no-push` per layer, `repo-ops apply --local-tags` in the dependents between layers, stop at the first red step, and with `--push` push leaf-first.
-- `rgit doctor` warns when an installed rgit, repo-ops, gate, canon or bosun lags its clone's newest `v*` tag, naming the reinstall command where documented.
 - `rgit release` accepts a local tag placed after the unpushed `chore(release)` commit when only dependency bumps lie between, and pushes it as is.
 - `rgit release plan REPO...` prints the release order, lagging pins and push-before lines of several repos, read-only.
 - `[release] sites` in `.rgit.toml` bumps extra version files (JSON key path or regexp, path or glob).

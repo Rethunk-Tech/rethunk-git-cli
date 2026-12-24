@@ -78,7 +78,6 @@ func runDoctor(ctx context.Context, dir string, args []string, stdout, stderr io
 	}
 
 	essential, fatal := runEnvironmentChecks(ctx)
-	essential = append(essential, fleetLagChecks(ctx, fleetClones, fleetTools)...)
 
 	lspServers := lsp.Servers()
 	servers := make([]prereq.Check, 0, len(lspServers))
