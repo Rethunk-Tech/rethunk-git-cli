@@ -94,6 +94,8 @@ var servers = map[string]serverSpec{
 				"runBuildScripts": false,
 			},
 			"procMacro": map[string]any{"enable": false},
+			// on by default, and run once when a crate is opened: `cargo check --workspace`
+			"checkOnSave": false,
 		},
 	},
 	"shell": bashLSSpec,

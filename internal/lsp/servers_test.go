@@ -261,4 +261,8 @@ func assertRustAnalyzerInitOptions(t *testing.T, opts map[string]any) {
 	if !ok || enable {
 		t.Errorf("procMacro.enable = %v (present=%v), want false", procMacro["enable"], ok)
 	}
+	check, ok := opts["checkOnSave"].(bool)
+	if !ok || check {
+		t.Errorf("checkOnSave = %v (present=%v), want false", opts["checkOnSave"], ok)
+	}
 }
