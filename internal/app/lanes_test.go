@@ -951,8 +951,26 @@ func TestRun_CommitRootTargetNamesUntrackedFiles(t *testing.T) {
 	_, stderr, code := runApp(t, "-C", dir, "commit", "-m", "chore: x", ".")
 
 	qt.Assert(t, qt.Equals(code, exitcode.NothingToCommit))
-	qt.Assert(t, qt.StringContains(stderr, "1 untracked files are not staged by the root target"))
+	qt.Assert(t, qt.StringContains(stderr, "1 untracked files are not in this commit"))
 	qt.Assert(t, qt.StringContains(stderr, "new.txt"))
+}
+
+func TestRun_CommitNamesUntrackedFilesItLeavesOut(t *testing.T) {
+	t.Parallel()
+	dir := tempRepo(t)
+	writeAppFile(t, dir, "pkg/named.go", "package pkg\n")
+	writeAppFile(t, dir, "pkg/forgotten.go", "package pkg\n")
+
+	_, stderr, code := runApp(t, "-C", filepath.Join(dir, "pkg"), "commit", "-m", "feat: x", "named.go")
+
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr: %s", stderr))
+	qt.Assert(t, qt.StringContains(stderr, "1 untracked files are not in this commit"))
+	qt.Assert(t, qt.StringContains(stderr, "  pkg/forgotten.go\n"))
+	qt.Assert(t, qt.Not(qt.StringContains(stderr, "named.go")))
+
+	_, stderr, code = runApp(t, "-C", dir, "commit", "-m", "feat: y", "pkg/forgotten.go")
+	qt.Assert(t, qt.Equals(code, exitcode.Success), qt.Commentf("stderr: %s", stderr))
+	qt.Assert(t, qt.Not(qt.StringContains(stderr, "untracked")))
 }
 
 func TestRun_ReeditMessageRefused(t *testing.T) {

@@ -7,6 +7,7 @@ Notable changes to `rgit`. The format follows
 ## [Unreleased]
 
 ### Added
+- `rgit commit` names the untracked files it leaves out for every target, not only for `.`.
 - `rgit land --catch-up` runs only the catch-up (fast-forward a clean default branch to origin, dropping local commits already upstream), with no gate, push, PR or install; `--json` reports `moved` and `head` per repo.
 - `rgit land --catch-up --install` runs the clone's `make install` after a catch-up that moved HEAD.
 
