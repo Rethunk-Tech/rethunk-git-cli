@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -20,7 +21,12 @@ func runCompletionShell(t *testing.T, shell, script, body string) string {
 	dir := t.TempDir()
 	repo := filepath.Join(dir, "repo")
 	stub := "#!/bin/sh\ndir=\"\"\nif [ \"$1\" = -C ]; then dir=$2; shift 2; fi\n[ \"$dir\" = \"" + repo + "\" ] || exit 0\n[ \"$1\" = symbols ] || exit 0\ncase \"$2\" in *.css) printf 'a:hover\\nbody\\n';; *.ts) printf 'describe:p.it:adds two\\nother\\n';; *.js) printf '%s\\n' '$(echo INJECTED)' safe;; *) printf 'Bar\\nBaz\\n';; esac\nexit 0\n"
-	if err := os.WriteFile(filepath.Join(dir, "rgit"), []byte(stub), 0o700); err != nil {
+	// No parallel test may fork while the stub is open for writing: its child would hold the file, and
+	// the shell's exec would fail with ETXTBSY, which the completion script silences.
+	syscall.ForkLock.RLock()
+	err = os.WriteFile(filepath.Join(dir, "rgit"), []byte(stub), 0o700)
+	syscall.ForkLock.RUnlock()
+	if err != nil {
 		t.Fatal(err)
 	}
 	scriptPath := filepath.Join(dir, "completion")
