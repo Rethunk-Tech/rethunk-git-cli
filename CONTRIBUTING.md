@@ -153,5 +153,3 @@ per fact; the other links.
 - **An `@-reference` in `AGENTS.md` is a budget line.** `CLAUDE.md` is a
   symlink to `AGENTS.md`, so every `@path` loads in every session;
   `AGENTS.md` has none and links every doc, `CONTRIBUTING.md` included.
-
-Doc-linter exemptions: [`.doc-audit.json`](.doc-audit.json).

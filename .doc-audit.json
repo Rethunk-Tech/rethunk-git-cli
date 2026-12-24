@@ -1,6 +1,0 @@
-{
-  "skip": [
-    "stale-ref"
-  ],
-  "_comment": "stale-ref: example filenames in docs (auth.go, script.sh) are illustrative code references, not real repo paths."
-}
