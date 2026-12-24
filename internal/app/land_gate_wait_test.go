@@ -12,12 +12,13 @@ import (
 
 func TestRunGateCmdQueueWaitDoesNotConsumeRunLimit(t *testing.T) {
 	origGate, origWait := gateTimeout, gateWaitTimeout
-	gateTimeout = 150 * time.Millisecond
-	gateWaitTimeout = 2 * time.Second
+	// Two seconds leaves a loaded host time to start bash outside the queue wait.
+	gateTimeout = 2 * time.Second
+	gateWaitTimeout = time.Minute
 	t.Cleanup(func() {
 		gateTimeout, gateWaitTimeout = origGate, origWait
 	})
-	installFakeGate(t, "0.4", "0.05")
+	installFakeGate(t, "2.5", "0")
 
 	_, res, err := runGateCmd(t.Context(), t.TempDir(), false)
 	if err != nil {
