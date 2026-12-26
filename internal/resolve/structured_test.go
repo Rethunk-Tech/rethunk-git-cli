@@ -148,10 +148,17 @@ func assertLinearDepth(t *testing.T, ext string, depth int, src func(int) string
 		}
 		return time.Since(start)
 	}
-	small := measure(depth / 8)
-	large := measure(depth)
-	if limit := max(24*small, time.Second); large > limit {
-		t.Fatalf("nested %s scales too slowly: %d levels %s, %d levels %s (limit %s)", ext, depth/8, small, depth, large, limit)
+	// One pause on a shared CI runner can stretch either side, so only a miss on every try is a failure.
+	for try := 1; ; try++ {
+		small := measure(depth / 8)
+		large := measure(depth)
+		limit := max(24*small, time.Second)
+		if large <= limit {
+			return
+		}
+		if try == 3 {
+			t.Fatalf("nested %s scales too slowly: %d levels %s, %d levels %s (limit %s)", ext, depth/8, small, depth, large, limit)
+		}
 	}
 }
 
