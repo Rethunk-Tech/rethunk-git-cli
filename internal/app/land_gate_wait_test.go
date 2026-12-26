@@ -20,7 +20,7 @@ func TestRunGateCmdQueueWaitDoesNotConsumeRunLimit(t *testing.T) {
 	})
 	installFakeGate(t, "2.5", "0")
 
-	_, res, err := runGateCmd(t.Context(), t.TempDir(), false)
+	_, res, err := runGateCmd(t.Context(), t.TempDir())
 	if err != nil {
 		t.Fatalf("queue wait longer than gateTimeout must not kill the run: %v", err)
 	}
@@ -38,7 +38,7 @@ func TestRunGateCmdWaitLimitKillsQueue(t *testing.T) {
 	})
 	installFakeGate(t, "1", "0")
 
-	out, _, err := runGateCmd(t.Context(), t.TempDir(), false)
+	out, _, err := runGateCmd(t.Context(), t.TempDir())
 	if err == nil {
 		t.Fatal("stuck queue must hit gateWaitTimeout")
 	}
@@ -60,7 +60,7 @@ func TestRunGateCmdRunLimitStillKills(t *testing.T) {
 	})
 	installFakeGate(t, "0", "1")
 
-	_, _, err := runGateCmd(t.Context(), t.TempDir(), false)
+	_, _, err := runGateCmd(t.Context(), t.TempDir())
 	if err == nil {
 		t.Fatal("long run must hit gateTimeout")
 	}

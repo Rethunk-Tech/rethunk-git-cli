@@ -79,7 +79,7 @@ func gateHasResultFlag(ctx context.Context) bool {
 
 // runGateCmd runs a bare gate in dir and lets gate decide pass reuse. The result is read from this
 // invocation's own --result file, never from an older record; nil when gate wrote none.
-func runGateCmd(ctx context.Context, dir string, pushFollows bool) (string, *gateResult, error) {
+func runGateCmd(ctx context.Context, dir string) (string, *gateResult, error) {
 	if !gateHasResultFlag(ctx) {
 		return "", nil, errGateNoResult
 	}
@@ -94,9 +94,9 @@ func runGateCmd(ctx context.Context, dir string, pushFollows bool) (string, *gat
 	args := []string{"-C", dir, "--fuzz", "--result", resultPath}
 	// A pre-push hook that runs gate turns --isolate on by itself, and gate
 	// reuses only a pass that ran the same way, so gate here as the hook
-	// will and the push does not run everything a second time. Without a push
-	// no hook runs, so there is nothing to match.
-	if pushFollows && hasPrePushHook(ctx, dir) {
+	// will and the push does not run everything a second time. A land without a
+	// push isolates too: a deploy or a push that follows it can take its pass.
+	if hasPrePushHook(ctx, dir) {
 		args = append(args, "--isolate")
 	}
 	runCtx, cancel := context.WithCancel(ctx)

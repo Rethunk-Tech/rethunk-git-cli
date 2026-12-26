@@ -108,7 +108,7 @@ func TestReleaseRunStopsOnRedGateAndRefusesMajor(t *testing.T) { //nolint:parall
 	leaf, mid, top := fleet(t)
 	log := fakeRepoOps(t)
 	d, stdout, stderr := releaseDeps(t)
-	d.gate = func(dir string, _ bool) (string, error) {
+	d.gate = func(dir string) (string, error) {
 		if filepath.Base(dir) == filepath.Base(mid) {
 			return "red", errors.New("exit 1")
 		}

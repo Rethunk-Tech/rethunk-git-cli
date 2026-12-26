@@ -101,7 +101,7 @@ func TestLandFirstPush(t *testing.T) {
 
 	d, stdout, _ := landDepsOut(t)
 	gated := 0
-	d.gate = func(string, bool) (string, error) {
+	d.gate = func(string) (string, error) {
 		gated++
 		return "", nil
 	}
@@ -217,7 +217,7 @@ func TestLandShaAndReleaseFirstPush(t *testing.T) {
 	gitOut(t, dir, "config", "url."+bare+".insteadOf", "git@github.com:acme/demo.git")
 	d, stdout, _ := landDepsOut(t)
 	d.gh = &fakeGH{rules: []string{"creation"}}
-	d.gate = func(string, bool) (string, error) {
+	d.gate = func(string) (string, error) {
 		t.Error("the gate ran for a branch that cannot be created")
 		return "", nil
 	}
@@ -248,7 +248,7 @@ func TestReleaseFirstPushRetryAfterRedGate(t *testing.T) {
 	t.Parallel()
 	dir, bare := unpublishedTrunk(t)
 	d, _, _ := landDepsOut(t)
-	d.gate = func(string, bool) (string, error) { return "red", errors.New("gate failed") }
+	d.gate = func(string) (string, error) { return "red", errors.New("gate failed") }
 	if code := runReleaseWith(t.Context(), dir, []string{"v0.1.0"}, d); code == exitcode.Success {
 		t.Fatal("release with a red gate succeeded")
 	}

@@ -23,7 +23,7 @@ func TestReleaseRetryAfterFixCommitMakesNoSecondReleaseCommit(t *testing.T) {
 	t.Parallel()
 	dir, bare := releaseRepo(t)
 	d, _, _ := releaseDeps(t)
-	d.gate = func(string, bool) (string, error) { return "red", errors.New("exit 1") }
+	d.gate = func(string) (string, error) { return "red", errors.New("exit 1") }
 	if code := runReleaseWith(t.Context(), dir, []string{"v0.2.0"}, d); code != exitcode.LandRed {
 		t.Fatalf("first code = %v", code)
 	}
@@ -124,7 +124,7 @@ func TestReleaseMovedTagAfterDependencyBumps(t *testing.T) {
 			dir, bare := releaseRepo(t)
 			base := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
 			d, _, _ := releaseDeps(t)
-			d.gate = func(string, bool) (string, error) { return "red", errors.New("exit 1") }
+			d.gate = func(string) (string, error) { return "red", errors.New("exit 1") }
 			if code := runReleaseWith(t.Context(), dir, []string{"v0.2.0"}, d); code != exitcode.LandRed {
 				t.Fatalf("first code = %v", code)
 			}

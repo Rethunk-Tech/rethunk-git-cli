@@ -202,7 +202,7 @@ func TestLandPlainGate(t *testing.T) {
 			gittest.Commit(t.Context(), t, dir, "ahead")
 			before := gittest.Head(t.Context(), t, bare)
 			d, stdout, _ := landDepsOut(t)
-			d.gate = func(dir string, _ bool) (string, error) { return c.gate(dir) }
+			d.gate = func(dir string) (string, error) { return c.gate(dir) }
 			code := landRepos(t.Context(), []string{dir}, false, false, d)
 			if code != c.wantCode || !strings.Contains(stdout.String(), c.line) {
 				t.Fatalf("code = %v stdout=%q; want %v with %q", code, stdout.String(), c.wantCode, c.line)
@@ -227,7 +227,7 @@ func TestLandSkipsUmbrellaWhenSubmoduleRepoRed(t *testing.T) {
 	before := gittest.Head(t.Context(), t, umbBare)
 
 	d, stdout, _ := landDepsOut(t)
-	d.gate = func(dir string, _ bool) (string, error) {
+	d.gate = func(dir string) (string, error) {
 		if dir == sub {
 			return "gate: failed: unit -> /x.log\n", errors.New("exit 1")
 		}
@@ -878,7 +878,7 @@ func TestLandBranchesTwoShareOneGate(t *testing.T) {
 	}
 	d, _, _ := landDepsOut(t)
 	gates := 0
-	d.gate = func(string, bool) (string, error) { gates++; return "", nil }
+	d.gate = func(string) (string, error) { gates++; return "", nil }
 	runLandOK(t, d, dir, "--branch", "a", "--branch", "b")
 	if gates != 1 {
 		t.Errorf("gate ran %d times; want 1", gates)
@@ -909,7 +909,7 @@ func TestLandBranchesRedGateRestoresTips(t *testing.T) {
 	gittest.Write(t, dir, "main.txt", "main\n")
 	gittest.Commit(t.Context(), t, dir, "advance main")
 	d, _, stderr := landDepsOut(t)
-	d.gate = func(string, bool) (string, error) { return "red", errors.New("red") }
+	d.gate = func(string) (string, error) { return "red", errors.New("red") }
 	args := []string{"--branch", "a", "--branch", "b", "--branch", "c"}
 	if code := runLandWith(t.Context(), dir, args, d); code != exitcode.LandGateRed {
 		t.Fatalf("code = %v stderr=%q", code, stderr.String())
@@ -919,7 +919,7 @@ func TestLandBranchesRedGateRestoresTips(t *testing.T) {
 			t.Errorf("%s moved from %s to %s", name, tip, got)
 		}
 	}
-	d.gate = func(string, bool) (string, error) { return "", nil }
+	d.gate = func(string) (string, error) { return "", nil }
 	if code := runLandWith(t.Context(), dir, args, d); code != exitcode.Success {
 		t.Fatalf("retry code = %v stderr=%q", code, stderr.String())
 	}
@@ -935,7 +935,7 @@ func TestLandBranchesDefaultMovedDuringGate(t *testing.T) {
 	}
 	beforeMain := gittest.Head(t.Context(), t, dir)
 	d, _, stderr := landDepsOut(t)
-	d.gate = func(string, bool) (string, error) {
+	d.gate = func(string) (string, error) {
 		gittest.Write(t, dir, "during.txt", "during\n")
 		gittest.Commit(t.Context(), t, dir, "during gate")
 		return "", nil
@@ -971,7 +971,7 @@ func TestLandBranchesGateIncludesAdvancedMain(t *testing.T) {
 	gittest.Commit(t.Context(), t, dir, "advance main")
 	mainTip := gittest.Head(t.Context(), t, dir)
 	d, _, stderr := landDepsOut(t)
-	d.gate = func(wt string, _ bool) (string, error) {
+	d.gate = func(wt string) (string, error) {
 		if _, err := d.git.run(wt, "merge-base", "--is-ancestor", mainTip, "HEAD"); err != nil {
 			t.Error("gate did not include advanced main")
 		}
@@ -991,7 +991,7 @@ func TestLandBranchesConflictLeavesDefault(t *testing.T) {
 	before := gittest.Head(t.Context(), t, dir)
 	d, _, stderr := landDepsOut(t)
 	gates := 0
-	d.gate = func(string, bool) (string, error) { gates++; return "", nil }
+	d.gate = func(string) (string, error) { gates++; return "", nil }
 	code := runLandWith(t.Context(), dir, []string{"--branch", "a", "--branch", "b"}, d)
 	if code != 2 {
 		t.Fatalf("code = %v stderr=%q; want 2", code, stderr.String())
@@ -1106,7 +1106,7 @@ func TestLandBranchUnrunnableGatePrintsReason(t *testing.T) {
 	dir, _ := repoWithOrigin(t)
 	featWorktree(t, dir)
 	d, _, stderr := landDepsOut(t)
-	d.gate = func(string, bool) (string, error) { return "", errors.New("gate: not on PATH") }
+	d.gate = func(string) (string, error) { return "", errors.New("gate: not on PATH") }
 	if code := runLandWith(t.Context(), dir, []string{"--branch", "feat", "--push"}, d); code != 3 {
 		t.Fatalf("code = %v; want 3", code)
 	}
@@ -1140,7 +1140,7 @@ func TestLandBranchRedGateExit3(t *testing.T) {
 
 	n := 0
 	d, stdout, stderr := landDepsOut(t)
-	d.gate = func(string, bool) (string, error) {
+	d.gate = func(string) (string, error) {
 		n++
 		return "stub-gate-fail\ngate: failed: unit -> /x.log\n", errors.New("exit 1")
 	}
@@ -1219,7 +1219,7 @@ func TestLandCreatedWorktreeRemovedOnRedGate(t *testing.T) {
 	dir, _ := repoWithOrigin(t)
 	branchNoWorktree(t, dir, "feat", "feat.txt", "feat\n")
 	d, _, stderr := landDepsOut(t)
-	d.gate = func(string, bool) (string, error) {
+	d.gate = func(string) (string, error) {
 		return "stub-gate-fail\n", errors.New("exit 1")
 	}
 	code := runLandWith(t.Context(), dir, []string{"--branch", "feat"}, d)
@@ -1248,7 +1248,7 @@ func TestLandExistingWorktreeKeptOnRedGate(t *testing.T) {
 	dir, _ := repoWithOrigin(t)
 	wt, _ := featWorktree(t, dir)
 	d, _, stderr := landDepsOut(t)
-	d.gate = func(string, bool) (string, error) {
+	d.gate = func(string) (string, error) {
 		return "stub-gate-fail\n", errors.New("exit 1")
 	}
 	code := runLandWith(t.Context(), dir, []string{"--branch", "feat"}, d)
@@ -1270,7 +1270,7 @@ func TestLandBranchesCreatedWorktreesRemovedOnRedGate(t *testing.T) {
 	branchNoWorktree(t, dir, "a", "a.txt", "a\n")
 	branchNoWorktree(t, dir, "b", "b.txt", "b\n")
 	d, _, stderr := landDepsOut(t)
-	d.gate = func(string, bool) (string, error) {
+	d.gate = func(string) (string, error) {
 		return "stub-gate-fail\n", errors.New("exit 1")
 	}
 	code := runLandWith(t.Context(), dir, []string{"--branch", "a", "--branch", "b"}, d)
@@ -1394,7 +1394,7 @@ func TestGateLandBranchLinksIgnoredEnvLocal(t *testing.T) {
 	gitOut(t, dir, "worktree", "add", "-b", "feat", wt)
 
 	d := testLandDeps(t)
-	d.gate = func(gateDir string, _ bool) (string, error) {
+	d.gate = func(gateDir string) (string, error) {
 		if _, err := os.ReadFile(filepath.Join(gateDir, "apps", "web", ".env.local")); err != nil {
 			return "missing env", err
 		}
@@ -1431,7 +1431,7 @@ func TestGateLandBranchLeavesExistingEnvLocal(t *testing.T) {
 	}
 
 	d := testLandDeps(t)
-	d.gate = func(gateDir string, _ bool) (string, error) {
+	d.gate = func(gateDir string) (string, error) {
 		body, err := os.ReadFile(filepath.Join(gateDir, "apps", "web", ".env.local"))
 		if err != nil {
 			return "missing env", err
@@ -2198,7 +2198,7 @@ func testLandDeps(t *testing.T) landDeps {
 	d := defaultLandDeps(t.Context(), &strings.Builder{}, &strings.Builder{})
 	d.cacheHome = func() string { return cache }
 	d.jobs = 1
-	d.gate = func(string, bool) (string, error) { return "", nil }
+	d.gate = func(string) (string, error) { return "", nil }
 	d.clock = &fakeClock{now: time.Date(2026, 11, 18, 0, 0, 0, 0, time.UTC)}
 	d.pid = 1
 	return d
@@ -2480,7 +2480,7 @@ func TestLandBranchPushRefusesToRebaseAfterGate(t *testing.T) {
 			mainBefore := strings.TrimSpace(gitOut(t, dir, "rev-parse", "main"))
 			moveOnce := true
 			d, stdout, stderr := landDepsOut(t)
-			d.gate = func(string, bool) (string, error) {
+			d.gate = func(string) (string, error) {
 				if !moveOnce {
 					return "ok\n", nil
 				}
@@ -2618,7 +2618,7 @@ func TestLandRedGateReportsReasonLogAndJSON(t *testing.T) {
 	}
 
 	d, stdout, _ := landDepsOut(t)
-	d.gate = func(dir string, _ bool) (string, error) {
+	d.gate = func(dir string) (string, error) {
 		return "", errors.New("exec: \"gate\": executable file not found in $PATH")
 	}
 	if code := landRepos(t.Context(), []string{a2, b2}, true, false, d); code != 1 {
@@ -2928,7 +2928,7 @@ func TestGateHeadRefusesDirtyTree(t *testing.T) {
 	gittest.Write(t, dir, "base.txt", "sibling edit\n")
 	d := testLandDeps(t)
 	gated := false
-	d.gate = func(string, bool) (string, error) {
+	d.gate = func(string) (string, error) {
 		gated = true
 		return "", nil
 	}
@@ -2971,7 +2971,7 @@ func TestLandHonestErrors(t *testing.T) {
 	gittest.Write(t, dir, "ahead.txt", "x\n")
 	gittest.Commit(t.Context(), t, dir, "ahead")
 	d, stdout, _ := landDepsOut(t)
-	d.gate = func(dir string, _ bool) (string, error) {
+	d.gate = func(dir string) (string, error) {
 		gittest.Write(t, dir, "base.txt", "gate edit\n")
 		return "", nil
 	}
@@ -2982,7 +2982,7 @@ func TestLandHonestErrors(t *testing.T) {
 	gitOut(t, dir, "checkout", "-q", "--", "base.txt")
 
 	stdout.Reset()
-	d.gate = func(dir string, _ bool) (string, error) {
+	d.gate = func(dir string) (string, error) {
 		gittest.Write(t, dir, "stray.txt", "gate output\n")
 		return "", nil
 	}
@@ -2994,7 +2994,7 @@ func TestLandHonestErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	d.gate = func(string, bool) (string, error) {
+	d.gate = func(string) (string, error) {
 		other := t.TempDir()
 		gitOut(t, other, "clone", "-q", bare, "o")
 		o := filepath.Join(other, "o")
@@ -3046,7 +3046,7 @@ func TestLandBranchGateEditRefused(t *testing.T) {
 	before := gittest.Head(t.Context(), t, dir)
 
 	d, _, stderr := landDepsOut(t)
-	d.gate = func(dir string, _ bool) (string, error) {
+	d.gate = func(dir string) (string, error) {
 		gittest.Write(t, dir, "feat.txt", "gate edit\n")
 		return "", nil
 	}
@@ -3128,36 +3128,51 @@ func TestHasPrePushHook(t *testing.T) {
 
 // A pre-push hook that runs gate must find land's pass: both gate the same root.
 func TestLandBranchPushHookReusesGatePass(t *testing.T) {
-	t.Setenv("GATE_STATE_DIR", t.TempDir())
-	// gate otherwise first waits up to 2m per run for a busy machine's load to fall.
-	t.Setenv("GATE_NO_LOAD_WAIT", "1")
 	if _, err := exec.LookPath("gate"); err != nil {
 		t.Skip("gate not installed")
 	}
 	if help, _ := exec.CommandContext(t.Context(), "gate", "--help").CombinedOutput(); !strings.Contains(string(help), "--fuzz") || !strings.Contains(string(help), "--result") {
 		t.Skip("installed gate has no --fuzz or --result")
 	}
-	dir, _ := repoWithOrigin(t)
-	gittest.Write(t, dir, ".gate.toml", "[gates.ok]\nrun = \"true\"\n")
-	gitOut(t, dir, "add", ".gate.toml")
-	gitOut(t, dir, "commit", "-q", "-m", "gate config")
-	gitOut(t, dir, "push", "-q")
-	hookLog := filepath.Join(t.TempDir(), "hook.log")
-	gittest.InstallHook(t, dir, "pre-push", "#!/bin/sh\ngate >"+hookLog+" 2>&1\n")
-	_, _ = featWorktree(t, dir)
+	for _, tc := range []struct {
+		name  string
+		flags []string
+		want  string
+	}{
+		{"land pushes", []string{"--push"}, "unchanged"},
+		{"pushed after a local land", nil, "reused the pass"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("GATE_STATE_DIR", t.TempDir())
+			// gate otherwise first waits up to 2m per run for a busy machine's load to fall.
+			t.Setenv("GATE_NO_LOAD_WAIT", "1")
+			dir, _ := repoWithOrigin(t)
+			gittest.Write(t, dir, ".gate.toml", "[gates.ok]\nrun = \"true\"\n")
+			gitOut(t, dir, "add", ".gate.toml")
+			gitOut(t, dir, "commit", "-q", "-m", "gate config")
+			gitOut(t, dir, "push", "-q")
+			hookLog := filepath.Join(t.TempDir(), "hook.log")
+			gittest.InstallHook(t, dir, "pre-push", "#!/bin/sh\ngate >"+hookLog+" 2>&1\n")
+			_, _ = featWorktree(t, dir)
 
-	d, _, _ := landDepsOut(t)
-	d.gate = func(dir string, p bool) (string, error) {
-		out, _, err := runGateCmd(t.Context(), dir, p)
-		return out, err
-	}
-	runLandOK(t, d, dir, "--branch", "feat", "--push")
-	b, err := os.ReadFile(hookLog)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(b), "unchanged") {
-		t.Errorf("hook re-ran the gate: %q", b)
+			d, _, _ := landDepsOut(t)
+			d.gate = func(dir string) (string, error) {
+				out, _, err := runGateCmd(t.Context(), dir)
+				return out, err
+			}
+			runLandOK(t, d, dir, append([]string{"--branch", "feat"}, tc.flags...)...)
+			if len(tc.flags) == 0 {
+				// The push that comes later runs the hook on main.
+				gitOut(t, dir, "push", "-q")
+			}
+			b, err := os.ReadFile(hookLog)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(b), tc.want) {
+				t.Errorf("hook re-ran the gate: %q", b)
+			}
+		})
 	}
 }
 
@@ -3282,7 +3297,7 @@ func TestLandCancelledContextStopsChildrenAndPolling(t *testing.T) {
 	if _, err := d.git.run("", "--version"); err == nil {
 		t.Error("git ran under a cancelled context")
 	}
-	if _, err := d.gate(t.TempDir(), false); err == nil {
+	if _, err := d.gate(t.TempDir()); err == nil {
 		t.Error("gate ran under a cancelled context")
 	}
 	if _, err := runGH(ctx, "", "--version"); err == nil {
@@ -3335,7 +3350,7 @@ func TestLandBranchJSONOnFailure(t *testing.T) {
 	dir, _ := repoWithOrigin(t)
 	_, _ = branchWorktree(t, dir, "feat", "f.txt", "f\n")
 	d, stdout, _ := landDepsOut(t)
-	d.gate = func(string, bool) (string, error) { return "gate: failed: unit\n", errors.New("exit 1") }
+	d.gate = func(string) (string, error) { return "gate: failed: unit\n", errors.New("exit 1") }
 	code := runLandWith(t.Context(), dir, []string{"--branch", "feat", "--json"}, d)
 	var got landBranchJSON
 	if err := json.Unmarshal([]byte(stdout.String()), &got); err != nil {
@@ -3428,7 +3443,7 @@ func TestGateHeadRefusesUnreadableState(t *testing.T) {
 		d := testLandDeps(t)
 		d.git = failVerb{gitRunner: d.git, verb: verb}
 		gated := false
-		d.gate = func(string, bool) (string, error) { gated = true; return "", nil }
+		d.gate = func(string) (string, error) { gated = true; return "", nil }
 		line, _, ok := gateHead(dir, d)
 		if ok || gated || !strings.Contains(line, "cannot read") && !strings.Contains(line, "cannot list") {
 			t.Errorf("%s: ok=%v gated=%v line=%q", verb, ok, gated, line)
@@ -3444,7 +3459,7 @@ func TestGateLandBranchRefusesEditBeforeGate(t *testing.T) {
 	gittest.Write(t, wt, "base.txt", "edited after prep\n")
 	d, _, stderr := landDepsOut(t)
 	gated := false
-	d.gate = func(string, bool) (string, error) { gated = true; return "", nil }
+	d.gate = func(string) (string, error) { gated = true; return "", nil }
 	_, code := gateLandBranch(landBranchPrep{repo: dir, branch: "feat", def: "main", wt: wt, gated: strings.TrimSpace(tip)}, d)
 	if code != exitcode.LandSkipped || gated || !strings.Contains(stderr.String(), "tracked files changed before the gate") {
 		t.Errorf("code=%v gated=%v stderr=%q", code, gated, stderr.String())
@@ -3528,7 +3543,7 @@ func TestLandRedNamesConfigErrorFromResult(t *testing.T) {
 	gittest.Write(t, dir, "ahead.txt", "x\n")
 	gittest.Commit(t.Context(), t, dir, "ahead")
 	d, _, _ := landDepsOut(t)
-	d.gate = func(string, bool) (string, error) { return "", errors.New("exit 2") }
+	d.gate = func(string) (string, error) { return "", errors.New("exit 2") }
 	d.gateResult = func(string) *gateResult { return &gateResult{Code: 2, Error: "bad .gate.toml: unknown key"} }
 	line, _, ok := gateHead(dir, d)
 	if ok || !strings.Contains(line, "gate failed: bad .gate.toml: unknown key") {
@@ -3558,7 +3573,7 @@ func TestGateHeadRedShowsDiagnosticWhenLogUnwritable(t *testing.T) {
 	}
 	d := testLandDeps(t)
 	d.cacheHome = func() string { return blocker }
-	d.gate = func(string, bool) (string, error) { return "unit exploded\n", errors.New("exit 1") }
+	d.gate = func(string) (string, error) { return "unit exploded\n", errors.New("exit 1") }
 	line, logPath, ok := gateHead(dir, d)
 	if ok || logPath != "" || !strings.Contains(line, "log not written") || !strings.Contains(line, "unit exploded") {
 		t.Errorf("ok=%v logPath=%q line=%q", ok, logPath, line)
@@ -3597,7 +3612,7 @@ func TestLandPushRefusedWhenGateEditsTree(t *testing.T) {
 	gittest.Commit(t.Context(), t, dir, "ahead")
 	before := strings.TrimSpace(gitOut(t, bare, "rev-parse", "main"))
 	d, stdout, _ := landDepsOut(t)
-	d.gate = func(dir string, _ bool) (string, error) {
+	d.gate = func(dir string) (string, error) {
 		gittest.Write(t, dir, "base.txt", "sibling edit during the gate\n")
 		return "", nil
 	}
@@ -3616,7 +3631,7 @@ func TestGateHeadReusesRecordedPass(t *testing.T) {
 	head := gittest.Head(t.Context(), t, dir)
 	d, stdout, _ := landDepsOut(t)
 	gated := 0
-	d.gate = func(string, bool) (string, error) {
+	d.gate = func(string) (string, error) {
 		gated++
 		return "", nil
 	}
@@ -3672,7 +3687,7 @@ func TestLandSkipsConsumerOfRedPinnedRepo(t *testing.T) {
 	t.Parallel()
 	app, lib := pinnedPair(t)
 	d, stdout, _ := landDepsOut(t)
-	d.gate = func(dir string, _ bool) (string, error) {
+	d.gate = func(dir string) (string, error) {
 		if dir == lib {
 			return "gate: failed: unit -> /x.log\n", errors.New("exit 1")
 		}
@@ -3693,7 +3708,7 @@ func TestLandDryRunPlansWithoutActing(t *testing.T) {
 	libTip := strings.TrimSpace(gitOut(t, lib, "rev-parse", "--short", "HEAD"))
 	d, stdout, _ := landDepsOut(t)
 	gated := false
-	d.gate = func(string, bool) (string, error) {
+	d.gate = func(string) (string, error) {
 		gated = true
 		return "", nil
 	}
@@ -3841,7 +3856,7 @@ func TestLandSerializesPerRepo(t *testing.T) {
 	gitOut(t, dir, "commit", "-q", "-m", "new")
 	var gates, inFlight, maxInFlight atomic.Int32
 	waiting := &firstWrite{ch: make(chan struct{})}
-	gate := func(string, bool) (string, error) {
+	gate := func(string) (string, error) {
 		gates.Add(1)
 		n := inFlight.Add(1)
 		for m := maxInFlight.Load(); n > m && !maxInFlight.CompareAndSwap(m, n); m = maxInFlight.Load() {
@@ -4102,7 +4117,7 @@ func TestLandDrainSkipsReposNotStarted(t *testing.T) {
 	d, stdout, _ := landDepsOut(t)
 	d.draining = new(atomic.Bool)
 	gated := 0
-	d.gate = func(string, bool) (string, error) {
+	d.gate = func(string) (string, error) {
 		gated++
 		d.draining.Store(true)
 		return "", nil
@@ -4178,7 +4193,7 @@ func TestLandRepos_InterruptKeepsPushedLines(t *testing.T) {
 	d.gh = &fakeGH{}
 	d.clock = &fakeClock{now: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
 	n := 0
-	d.gate = func(string, bool) (string, error) {
+	d.gate = func(string) (string, error) {
 		n++
 		if n == 2 {
 			cancel()
@@ -4249,7 +4264,7 @@ func TestLandOneRefusesHeadMovedAfterReusedPass(t *testing.T) {
 	gittest.Write(t, dir, "ahead.txt", "x\n")
 	gittest.Commit(t.Context(), t, dir, "ahead")
 	d := testLandDeps(t)
-	d.gate = func(string, bool) (string, error) {
+	d.gate = func(string) (string, error) {
 		gittest.Write(t, dir, "sibling.txt", "s\n")
 		gittest.Commit(t.Context(), t, dir, "sibling")
 		return "", nil
@@ -4449,7 +4464,7 @@ func TestLandStreamStartLines(t *testing.T) {
 			gittest.Write(t, dir, "base.txt", "more\n")
 			gitOut(t, dir, "commit", "-q", "-am", "more")
 			d, stdout, _ := landDepsOut(t)
-			d.gate = func(string, bool) (string, error) {
+			d.gate = func(string) (string, error) {
 				if tc.red {
 					return "boom\n", errors.New("exit 1")
 				}
@@ -4562,7 +4577,7 @@ func TestReleaseRetriesAfterRedGateWithoutDuplicateCommit(t *testing.T) {
 	gitOut(t, dir, "push", "origin", "HEAD")
 
 	d, stdout, stderr := releaseDeps(t)
-	d.gate = func(string, bool) (string, error) { return "gate: failed: unit\n", errors.New("exit 1") }
+	d.gate = func(string) (string, error) { return "gate: failed: unit\n", errors.New("exit 1") }
 	if code := runReleaseWith(t.Context(), dir, []string{"v0.3.0"}, d); code != exitcode.LandRed {
 		t.Fatalf("first code = %v stdout=%q stderr=%q", code, stdout, stderr)
 	}
@@ -4715,7 +4730,7 @@ func TestReleaseRedGateAndPRRouteDoNotTag(t *testing.T) {
 		seedReleasable(t, dir)
 		origin := strings.TrimSpace(gitOut(t, bare, "rev-parse", "main"))
 		d, stdout, stderr := releaseDeps(t)
-		d.gate = func(string, bool) (string, error) {
+		d.gate = func(string) (string, error) {
 			return "", errors.New("gate red")
 		}
 		if code := runReleaseWith(t.Context(), dir, []string{"v1.3.0"}, d); code != exitcode.LandRed {
@@ -5035,7 +5050,7 @@ func TestLandRunsIndependentReposTogether(t *testing.T) {
 	d.jobs = 2
 	d.stream = true
 	d.asJSON = true
-	d.gate = func(dir string, _ bool) (string, error) {
+	d.gate = func(dir string) (string, error) {
 		mu.Lock()
 		if dir == umb {
 			umbSawFinished = finished

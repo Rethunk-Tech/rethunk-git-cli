@@ -476,7 +476,7 @@ type landDeps struct {
 	git      gitRunner
 	gh       gitHub
 	clock    landClock
-	gate     func(dir string, pushFollows bool) (string, error)
+	gate     func(dir string) (string, error)
 	// gateResult is the --result file of the latest gate run in dir; nil when none was written.
 	gateResult func(dir string) *gateResult
 	// wouldReuse reports whether a bare gate run in dir would reuse a stored pass of head.
@@ -563,9 +563,9 @@ func defaultLandDeps(ctx context.Context, stdout, stderr io.Writer) landDeps {
 		git:      execGit{ctx: ctx, step: step},
 		gh:       newGHSettingsCache(newGHCLI(ctx, step), githubSettingsPath()),
 		clock:    realClock{},
-		gate: func(dir string, pushFollows bool) (string, error) {
+		gate: func(dir string) (string, error) {
 			setLandStep(step, "gate")
-			out, res, err := runGateCmd(ctx, dir, pushFollows)
+			out, res, err := runGateCmd(ctx, dir)
 			results.set(dir, res)
 			return out, err
 		},
@@ -1645,7 +1645,7 @@ func gateHeadSHA(repo string, d landDeps) (gated, line, logPath string, ok bool)
 	headBefore, statusBefore := base.head, base.status
 	gated = strings.TrimSpace(headBefore)
 	d.starting("gate")
-	out, gateErr := d.gate(repo, true)
+	out, gateErr := d.gate(repo)
 	logdir := filepath.Join(d.cacheHome(), "land")
 	sum := sha256.Sum256([]byte(repo))
 	logPath = filepath.Join(logdir, filepath.Base(repo)+"-"+hex.EncodeToString(sum[:4])+"-"+strconv.Itoa(d.pid)+".log")
@@ -2199,7 +2199,6 @@ func gateLandBranch(prep landBranchPrep, d landDeps) (string, exitcode.Code) {
 	// Linked worktrees omit gitignored env files the main checkout uses for the build.
 	links := linkIgnoredEnvFiles(prep.repo, prep.wt, d)
 	defer unlinkLandEnvLinks(links)
-	pushFollows := !prep.noPush
 	headBefore, statusBefore := base.head, base.status
 	if prep.gated != "" && strings.TrimSpace(headBefore) != strings.TrimSpace(prep.gated) {
 		fmt.Fprintf(d.stderr, "%s: error: %s moved before the gate; nothing landed, re-run\n", prep.wt, prep.branch)
@@ -2212,7 +2211,7 @@ func gateLandBranch(prep landBranchPrep, d landDeps) (string, exitcode.Code) {
 		}
 		return exitcode.Success
 	}
-	out, gateErr := d.gate(prep.wt, pushFollows)
+	out, gateErr := d.gate(prep.wt)
 	if gateErr != nil && out == "" {
 		out = gateErr.Error() + "\n"
 	}
