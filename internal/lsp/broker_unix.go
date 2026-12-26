@@ -282,8 +282,9 @@ func runBroker(sockPath, repoRoot, specJSON string) int {
 	// its files are not this one's to remove.
 	defer func() {
 		if ownsSocket() {
-			_ = os.Remove(sockPath)          //nolint:gosec // as above
+			// The socket last: once it is gone a new broker may bind the path and write its own pidfile.
 			_ = os.Remove(pidPath(sockPath)) //nolint:gosec // as above
+			_ = os.Remove(sockPath)          //nolint:gosec // as above
 		}
 	}()
 
