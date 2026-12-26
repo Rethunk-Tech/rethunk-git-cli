@@ -4408,9 +4408,11 @@ func TestLandStreamEmitsRepoLinesThenFinalObject(t *testing.T) {
 		t.Fatalf("code = %v stdout=%q", code, stdout.String())
 	}
 	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
-	if len(lines) != 3 {
-		t.Fatalf("lines = %q; want 2 repo lines and the final object", lines)
+	// Neither repo is ahead, so neither starts a step.
+	if len(lines) != 4 || lines[0] != `{"starts":true}` {
+		t.Fatalf("lines = %q; want the header, 2 repo lines and the final object", lines)
 	}
+	lines = lines[1:]
 	var final landJSON
 	if err := json.Unmarshal([]byte(lines[2]), &final); err != nil || len(final.Repos) != 2 {
 		t.Fatalf("final = %q err=%v", lines[2], err)
@@ -4425,6 +4427,49 @@ func TestLandStreamEmitsRepoLinesThenFinalObject(t *testing.T) {
 	d.stderr = &stderr
 	if code := runLandWith(t.Context(), "", []string{"--stream", a}, d); code != exitcode.InvalidUsage {
 		t.Errorf("--stream without --json: code = %v", code)
+	}
+}
+
+// TestLandStreamStartLines pins the lines that move a repo out of the queue: before its gate and before its push.
+func TestLandStreamStartLines(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		red   bool
+		steps []string
+	}{
+		{"gated", nil, false, []string{"gate", "push"}},
+		{"no gate", []string{"--no-gate"}, false, []string{"push"}},
+		{"red gate", nil, true, []string{"gate"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir, _ := repoWithOrigin(t)
+			gittest.Write(t, dir, "base.txt", "more\n")
+			gitOut(t, dir, "commit", "-q", "-am", "more")
+			d, stdout, _ := landDepsOut(t)
+			d.gate = func(string, bool) (string, error) {
+				if tc.red {
+					return "boom\n", errors.New("exit 1")
+				}
+				return "", nil
+			}
+			runLandWith(t.Context(), "", append(append([]string{"--json", "--stream"}, tc.args...), dir), d)
+			lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
+			if len(lines) != len(tc.steps)+3 {
+				t.Fatalf("lines = %q; want header, %v, result, final", lines, tc.steps)
+			}
+			var res landStreamLine
+			if err := json.Unmarshal([]byte(lines[len(lines)-2]), &res); err != nil || res.Repo.Path == "" {
+				t.Fatalf("result line = %q err=%v", lines[len(lines)-2], err)
+			}
+			for i, step := range tc.steps {
+				if want := `{"start":{"path":"` + res.Repo.Path + `","step":"` + step + `"}}`; lines[i+1] != want {
+					t.Errorf("line %d = %s; want %s", i+1, lines[i+1], want)
+				}
+			}
+		})
 	}
 }
 

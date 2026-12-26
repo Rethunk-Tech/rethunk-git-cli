@@ -129,7 +129,7 @@ var landFlags = []landFlag{
 	{"--push", "", "", "with --branch: also push through the repo's branch rules"},
 	{"--keep-worktree", "", "", "with --branch: leave BR's worktree and branch in place after the land"},
 	{"--json", "", "", "one JSON object on stdout"},
-	{"--stream", "", "", "with --json: first one {\"repo\":{...}} line per repo as it is decided"},
+	{"--stream", "", "", "with --json: first {\"starts\":true}, then {\"start\":{path,step}} as a repo gates or pushes and {\"repo\":{...}} as it is decided"},
 	{"--jobs", "N", "a count", "repos landed at once (default: a quarter of the CPUs, at least 2)"},
 	{"--install", "", "", "after a direct push, make install from that HEAD"},
 }
@@ -493,6 +493,10 @@ type landDeps struct {
 	lockAfter  time.Duration
 	// stream is --stream: landRepos also writes each repo's result as a {"repo":...} line as it is decided.
 	stream bool
+	// onStart writes a --stream start line for the repo at path; nil writes none. repo is the one
+	// landOne is working on.
+	onStart func(path, step string)
+	repo    string
 	// jobs is --jobs: how many independent repos land at once; 0 lands one at a time.
 	jobs int
 	// fetched is set when catchUp has just fetched origin for the repo landOne is about to read.
@@ -515,7 +519,24 @@ func (d landDeps) info() io.Writer {
 	return d.stdout
 }
 
-// landStreamLine is one --stream line: the same object as an entry of landJSON.Repos.
+// landStartLine is the --stream line written as a repo starts its gate or a push.
+type landStartLine struct {
+	Start landStart `json:"start"`
+}
+
+type landStart struct {
+	Path string `json:"path"`
+	Step string `json:"step"` // "gate" or "push"
+}
+
+// starting reports that the repo being landed is about to run step.
+func (d landDeps) starting(step string) {
+	if d.onStart != nil {
+		d.onStart(d.repo, step)
+	}
+}
+
+// landStreamLine is one --stream result line: the same object as an entry of landJSON.Repos.
 type landStreamLine struct {
 	Repo landJSONRepo `json:"repo"`
 }
@@ -1221,6 +1242,7 @@ func landOne(r string, d landDeps) landResult {
 	}
 	defer unlock()
 	res := landResult{Repo: repo}
+	d.repo = repo
 
 	def, ok := defaultBranchChecked(repo, d)
 	if !ok {
@@ -1622,6 +1644,7 @@ func gateHeadSHA(repo string, d landDeps) (gated, line, logPath string, ok bool)
 	}
 	headBefore, statusBefore := base.head, base.status
 	gated = strings.TrimSpace(headBefore)
+	d.starting("gate")
 	out, gateErr := d.gate(repo, true)
 	logdir := filepath.Join(d.cacheHome(), "land")
 	sum := sha256.Sum256([]byte(repo))
@@ -2894,6 +2917,7 @@ func pushDropped(out string) bool {
 // pushRetryingDrop pushes, and once more when the connection dropped: the hook's pass is then
 // stamped, so the second push connects fresh and the hook returns at once.
 func pushRetryingDrop(d landDeps, dir string, args ...string) (string, error) {
+	d.starting("push")
 	out, err := d.git.run(dir, args...)
 	if err != nil && pushDropped(out) {
 		return d.git.run(dir, args...)

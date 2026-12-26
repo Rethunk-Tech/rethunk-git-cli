@@ -812,7 +812,7 @@ first colon. Failure (no repo, not on
 | `--source REV` | (`symbols`) List `REV:FILE` instead of the worktree; files only. |
 | `--porcelain` | (`symbols`) NUL records. |
 | `--json` | Global. One object on stdout for `diff`, `commit`, `log`, `context`, `languages`, `doctor`, `symbols`, `find`, `land`. Before or after the command. Other commands: 129. |
-| `land --stream` | With `--json`: also one `{"repo":{...}}` line per repo as it is decided, before the final object. Needs `--json`. |
+| `land --stream` | With `--json`: JSON lines before the final object. `{"starts":true}` first; `{"start":{"path":P,"step":"gate"}}` or `"step":"push"` as a repo leaves the queue and again as it pushes (a push tried again by another route repeats it); `{"repo":{...}}` as each repo is decided. Only `repo` lines are results. A repo skipped before its gate has no `start` line. Needs `--json`. |
 | `--json` | (`symbols`) One object. Exclusive with `--porcelain`. |
 | `--bodies N` | (`find`) Print bodies for the top N hits (default 3). |
 | `--names` | (`find`) Header lines only. |

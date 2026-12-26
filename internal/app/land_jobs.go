@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"sync"
 )
 
@@ -46,6 +47,10 @@ func newLandRun(ctx context.Context, ordered []string, deps map[string][]string,
 }
 
 func (l *landRun) landAll() {
+	if l.d.stream {
+		// Tells a reader that start lines follow, so a repo without one is still queued.
+		_, _ = io.WriteString(l.d.stdout, "{\"starts\":true}\n")
+	}
 	var wg sync.WaitGroup
 	for i, repo := range l.ordered {
 		// Slots go out in order, so --jobs 1 lands exactly as one at a time did; a waiting repo
@@ -101,6 +106,12 @@ func (l *landRun) landRepo(r string) landResult {
 	}
 	od := l.d
 	od.known = resolveKnown(r, l.d)
+	if l.d.stream {
+		// One Encode is one Write, so the shared lock keeps the line whole.
+		od.onStart = func(path, step string) {
+			_ = json.NewEncoder(l.d.stdout).Encode(landStartLine{Start: landStart{Path: path, Step: step}})
+		}
+	}
 	if l.d.sha == "" {
 		failed, fetched := catchUp(l.ctx, r, od)
 		od.fetched = fetched
