@@ -8,7 +8,7 @@ require (
 	github.com/go-quicktest/qt v1.102.0
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/spf13/pflag v1.1.0
-	github.com/tree-sitter-grammars/tree-sitter-markdown v0.5.1
+	github.com/tree-sitter-grammars/tree-sitter-markdown v0.5.4
 	github.com/tree-sitter-grammars/tree-sitter-toml v0.7.0
 	github.com/tree-sitter-grammars/tree-sitter-yaml v0.7.2
 	github.com/tree-sitter/go-tree-sitter v0.25.0
@@ -37,10 +37,10 @@ require (
 	github.com/tree-sitter/tree-sitter-zsh v0.0.0-00010101000000-000000000000 // indirect
 )
 
-// v0.63.5's binding test imports this path. No module publishes it.
+// georgeharker's binding test imports this path. No module publishes it.
 replace github.com/tree-sitter/tree-sitter-zsh => ./internal/resolve/third_party/tree-sitter-zsh
 
 replace github.com/tree-sitter/go-tree-sitter => ./internal/resolve/third_party/go-tree-sitter
 
-// v0.5.1 plus upstream v0.5.4's scanner serialize cap; v0.5.4 has no Go-usable module.
+// Upstream v0.5.4 sources plus the Go bindings upstream dropped after v0.5.1.
 replace github.com/tree-sitter-grammars/tree-sitter-markdown => ./internal/resolve/third_party/tree-sitter-markdown
