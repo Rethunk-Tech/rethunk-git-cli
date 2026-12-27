@@ -25,9 +25,9 @@ env:
   # npm 0.27.1 tarball (registry.npmjs.org/tree-sitter-cli/-/tree-sitter-cli-0.27.1.tgz).
   TREE_SITTER_CLI_VERSION: "0.27.1"
   TREE_SITTER_CLI_INTEGRITY: "sha512-WFPEjxwscCjZP9uYj0rxT2TyGBkDcXUkGTthrMpxZFGvzXEYsbC3J0633Ps8dd2mMsdsbU8oVwmQ148lLHI7Xw=="
-  # debian:bookworm-slim OCI index (linux/amd64 + linux/arm64): docker run
+  # debian:trixie-slim OCI index (linux/amd64 + linux/arm64): docker run
   # --platform=linux/arm64 needs the index, not a single-arch manifest.
-  DEBIAN_BOOKWORM_SLIM: debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc
+  DEBIAN_TRIXIE_SLIM: debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 
 jobs:
   # No darwin job: fleet workflows run no macOS runners, and zig cannot
@@ -139,9 +139,9 @@ jobs:
           trap 'rm -rf "$work"' EXIT
           cp "$bin" "$work/rgit"
           chmod +x "$work/rgit"
-          docker run --rm --platform=linux/arm64 -v "$work:/artifact:ro" "$DEBIAN_BOOKWORM_SLIM" \
+          docker run --rm --platform=linux/arm64 -v "$work:/artifact:ro" "$DEBIAN_TRIXIE_SLIM" \
             /artifact/rgit --version
-          langs=$(docker run --rm --platform=linux/arm64 -v "$work:/artifact:ro" "$DEBIAN_BOOKWORM_SLIM" \
+          langs=$(docker run --rm --platform=linux/arm64 -v "$work:/artifact:ro" "$DEBIAN_TRIXIE_SLIM" \
             /artifact/rgit languages)
           grep -q '^sql' <<<"$langs" || {
             echo "::error::release artifact has no sql grammar"; exit 1;
