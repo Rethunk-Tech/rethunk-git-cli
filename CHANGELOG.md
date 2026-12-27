@@ -6,6 +6,8 @@ Notable changes to `rgit`. The format follows
 
 ## [Unreleased]
 
+## [4.2.0] - 2026-12-27
+
 ### Added
 - `rgit land --json --stream` writes `{"starts":true}`, then a `{"start":{"path":...,"step":"gate"|"push"}}` line as each repo starts its gate or a push.
 - `rgit commit` names the untracked files it leaves out for every target, not only for `.`.
