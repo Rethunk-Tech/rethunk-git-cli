@@ -57,9 +57,8 @@ func runDiff(ctx context.Context, dir string, args []string, stdout, stderr io.W
 	registerDiffFlags(fs, &f)
 
 	help := "usage: rgit diff [flags] [target...]\n\n" +
-		"Show what is committable -- staged, unstaged, and untracked -- broken\n" +
-		"down by symbol. Filter with a FILE:NAME anchor or a pathspec.\n\n" +
-		fs.FlagUsages() +
+		"List staged, unstaged and untracked changes by symbol. Targets: paths or FILE:NAME symbols.\n\n" +
+		flagHelp(fs) +
 		"\nFull reference: docs/USAGE.md\n"
 	if code, done := parseFlagsOrHelp(fs, args, stdout, stderr, help); done {
 		return code

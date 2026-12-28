@@ -13,18 +13,13 @@ import (
 
 const releaseRunHelp = `usage: rgit release run [--push] [--dry-run] [--minor REPO]... REPO...
 
-Releases the named repos in the order of rgit release plan, leaves first. Per layer, each repo
-with commits since its newest tag gets "rgit release vNEXT --no-push" (gate, local tag, nothing
-published). Before the next layer, "repo-ops apply --local-tags" runs in each dependent of a
-released repo (it bumps the pins to the unpushed local tag and commits them); it is skipped
-with a note when repo-ops is not on PATH. The first red gate or failed step stops the run with
-everything done so far left local. Without --push nothing is pushed. With --push, after the
-whole chain is green, each released repo is pushed in layer order, one at a time, never forced.
+Release each repo with commits since its newest tag, in "rgit release plan" order, raising the
+patch. Dependents' pins are bumped between layers (repo-ops, when on PATH). The first failure
+stops the run. Major bumps are refused: a human runs those with rgit release.
 
-NEXT is the newest tag with its patch raised; --minor REPO raises the minor instead (repeatable).
-A major bump (--major, or a /vN module path change) stays a human release: run it by hand.
-A cycle, or a repo that is not a git repo, is refused. --dry-run prints the ordered release,
-apply and push actions and changes nothing.
+  --push        push each released repo once the whole chain is green (default: all local)
+  --minor REPO  raise REPO's minor instead (repeatable)
+  --dry-run     print the ordered actions; change nothing
 `
 
 // planLayers groups repos into dependency layers, leaves first; ok is false on a cycle.

@@ -31,81 +31,33 @@ const landUsageLine = "usage: rgit land [--repos DIR...] [--sha SHA] [--no-gate]
 
 var landHelp = landUsageLine + `
 
-Gate, then push each repo's ahead commits the way its GitHub branch rules require: a
-direct push when the default branch is open, or a timestamped land/ branch,
-PR, and merge (or merge-queue) request when it is not. One summary line per
-repo; exit 1 if any repo is red, 4 if a PR is neither queued nor set to auto-merge,
-5 if an install or catch-up install failed, 14 if a repo was skipped because it
-needs action (dirty tracked files, wrong branch, behind origin, no upstream, not
-a repo, or not started after SIGUSR1; see docs/CODES.md). Each repo's full gate (gate in the repo
-directory) runs on HEAD first; a red gate pushes nothing for that repo, and
-its line names the failing gates and the log path. If HEAD or the tree
-changes during the gate, nothing is pushed.
+Gate each repo, then push its ahead commits as its branch rules require: directly, or by a
+land/ branch, PR and merge (or queue) request. A red gate pushes nothing. A clean default
+branch that is only behind is fast-forwarded first. PRs are not watched.
 
-The push goes where a bare git push would (branch.DEF.pushRemote, then
-remote.pushDefault, then the upstream remote). A default branch with no upstream
-and a single remote that lacks it is published there with its upstream set.
---branch run from a linked worktree lands in the main checkout.
-
-Repos land concurrently, --jobs N at a time (default: a quarter of the CPUs, at least 2).
-A repo waits for the repos it pins, and an umbrella for every repo before it.
-
-SIGUSR1 drains: the repo in flight finishes and each later one is skipped
-("skipped (draining)"); SIGINT and SIGTERM stop the step in flight.
-
---catch-up runs only the catch-up below, per repo: no gate, push or PR, and no install
-unless --install is given. It takes only --repos, --json and --install, exits 0 when there
-is nothing to do and 5 when an install failed, and with --json prints
-{"repos":[{"repo":DIR,"moved":BOOL,"head":SHA}]}; "moved" says whether HEAD moved.
-
---dry-run prints, in run order, each repo's route (push, PR or queue), gate status
-("would run", "would reuse pass" or skipped) and ahead commits, then exits 0
-without catch-up, gating or pushing. It takes only --repos, --no-gate and --json.
-A repo that pins another run repo's unpushed commit by git+ssh SHA (package.json,
-go.mod) runs after it, and is skipped if that repo went red.
-
-After a successful --branch land, BR's worktree is removed and BR deleted; a
-worktree holding only ignored files (node_modules, tmp/) goes too, unless it has
-tracked or untracked changes, a stash for BR, or a process with its cwd in it
-(the message names which). --keep-worktree leaves both in place.
-
---sha SHA lands that ahead commit (an ancestor of HEAD) instead of HEAD:
-the same direct, PR or queue route, no rebase, dirty tree allowed, local
-default branch left alone. Only HEAD on a clean tree can be gated from the
-checkout, so any other --sha is refused unless --no-gate is given.
-
---branch BR lands local branch BR onto the default branch in one repo
-(--repos DIR, or the current directory). Repeat --branch to land several:
-each is rebased in the order given onto the one before, the gate runs once
-on the combined result, and only then does the default branch move, so a
-rebase conflict (the branch is named) or a red gate (it names the last
-branch, which holds them all) merges nothing. Not with --push. By default it rebases onto the
-local default branch, runs the gate, and fast-forwards it even from a
-checkout whose uncommitted changes touch none of BR's files, then stops:
-no push, land/ branch, PR, or watch. Last stdout line: <repo> <branch>
-<sha> <gate log> local. --push pushes through the repo's branch rules
-instead; its last line ends <direct|PR|queue>. --push without --branch
-is a usage error. Exit 1 on a red push or a moved origin, 2 on rebase
-conflict, 3 on a red gate, 4 if a merge-queue PR does not enqueue, 5 if
---install fails, 13 if the checkout's dirty files overlap BR's, 14 if the
-branch's worktree is dirty or the gate edited tracked files.
-
-Before anything else, a clean default branch that is behind its remote and not
-ahead is fast-forwarded and installed: "DIR: caught up to SHA", with
-" (merged PR #N)" when a new commit subject carries #N.
-
---install runs make install from each directly pushed, clean HEAD after
-every repo in the run has been pushed. A merged or queued PR is not
-installed.
-
-A push rejected because origin moved is never rebased and retried: land
-exits 1 with "origin moved; nothing pushed, re-run" on stderr ("origin moved
-during the gate" with --branch), so only verified commits are pushed.
-
-Control returns after the push or the merge/queue request. PRs not yet
-merged are not watched by land: it prints the PR line and returns.
+--branch lands local branch BR on the local default branch: rebase, gate, fast-forward, no
+push; then BR and its worktree are removed.
 
 Flags:
+  --repos DIR...  repositories to land (default: the current directory)
+  --sha SHA       land this ahead commit instead of HEAD; needs --no-gate unless it is a clean HEAD
+  --no-gate       skip the gate, for a commit already gated
+  --catch-up      only fast-forward a clean default branch; no gate or push
+  --dry-run       print each repo's order, route, gate status and commits; change nothing
+  --branch BR     land BR locally; repeat to land several behind one gate
+  --push          with --branch: also push (one BR only)
+  --keep-worktree with --branch: keep BR and its worktree
+  --json          one JSON object on stdout
+  --stream        with --json: also a line as each repo starts and ends
+  --jobs N        repos at once (default: a quarter of the CPUs, at least 2)
+  --install       make install after a direct push
+  -h, --help      show this help and exit
+
+Exit: 1 red gate or push, or origin moved (re-run); 4 PR not queued; 5 install failed;
+14 repo needs action (dirty, wrong branch, behind). With --branch: 2 rebase conflict,
+3 red gate, 13 dirty files overlap BR, 14 dirty worktree. All: docs/CODES.md
+
+Full reference: docs/USAGE.md
 ` + landFlagTable() + `
 Full reference: docs/USAGE.md
 `

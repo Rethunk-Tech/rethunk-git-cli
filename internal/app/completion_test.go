@@ -147,7 +147,7 @@ func TestCompletionFlags_MatchLiveFlagSets(t *testing.T) {
 		{"diff", runDiffHelp(), rgitDiffFlags, []string{"-h", "--help"}},
 		{"commit", runCommitHelp(), rgitCommitFlags, []string{"-h", "--help", "-S"}},
 		{"show", runShowHelpText(), rgitShowFlags, []string{"-h", "--help"}},
-		{"blame", runBlameHelpText(), rgitBlameFlags, []string{"-h", "--help", "-w", "-M", "-C", "-e", "-s", "-l", "-t", "-f", "-n", "-c", "--root", "--line-porcelain", "--since", "--ignore-rev", "--ignore-revs-file"}},
+		{"blame", runBlameHelpText(), rgitBlameFlags, []string{"-h", "--help", "-w", "-M", "-C", "-e", "-s", "-l", "-t", "-f", "-n", "-c", "--root", "--line-porcelain", "--date", "--since", "--ignore-rev", "--ignore-revs-file"}},
 		{"log", runLogHelpText(), rgitLogFlags, []string{"-h", "--help", "--after", "--before", "--oneline", "-S", "-G", "--skip", "--committer", "--no-merges", "--merges", "--reverse", "-i", "--all"}},
 		{"context", runContextHelpText(), rgitContextFlags, []string{"-h", "--help"}},
 		{"languages", runLanguagesHelp(), rgitLanguagesFlags, []string{"-h", "--help"}},

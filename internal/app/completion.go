@@ -105,10 +105,10 @@ const rgitSubcommands = "diff commit show blame log context languages doctor com
 // output (pflag's own FlagUsages rendering of the live FlagSet, not a
 // second hand copy) and fails the suite the moment either list drifts from
 // what diff.go or commit.go actually registers.
-const rgitDiffFlags = "--unstaged --staged --cached --range --porcelain --json --exit-code --quiet -p --patch --stat --name-only --name-status -w --ignore-all-space -b --ignore-space-change --ignore-blank-lines --color --no-color -U --unified --pathspec-from-file --pathspec-file-nul --sym --file -h --help"
+const rgitDiffFlags = "--unstaged --staged --cached --range --porcelain --json --exit-code --quiet -p --patch --name-only --name-status -w --ignore-all-space -b --ignore-space-change --ignore-blank-lines --color --no-color -U --unified --pathspec-from-file --pathspec-file-nul --sym --file -h --help"
 
-const rgitCommitFlags = "-m --message -F --message-file -s --signoff --no-signoff --cleanup --allow-empty-message --no-edit --trailer --amend --allow-empty " +
-	"--dry-run -n --no-verify --fixup --squash -C --reuse-message -c --reedit-message --author --date --reset-author --porcelain --json -q --quiet --verbose " +
+const rgitCommitFlags = "-m --message -F --message-file -s --signoff --no-signoff --cleanup --allow-empty-message --trailer --amend --allow-empty " +
+	"--dry-run -n --no-verify --fixup --squash -C --reuse-message --author --date --reset-author --porcelain --json -q --quiet --verbose " +
 	"-S --gpg-sign --no-gpg-sign -i --include -o --only --stage-only --pathspec-from-file --pathspec-file-nul --sym --file -h --help"
 
 // rgitLanguagesFlags, rgitDoctorFlags, rgitCompletionFlags, rgitShowFlags,
@@ -130,7 +130,7 @@ const (
 	rgitContextFlags    = "--json --brief -h --help"
 	rgitSymbolsFlags    = "--for-commit --with-lines --with-filename --limit --match --source --porcelain --json -h --help"
 	rgitFindFlags       = "--bodies --limit --names --json -h --help"
-	rgitReleaseFlags    = "--repo --dry-run -h --help"
+	rgitReleaseFlags    = "--repo --dry-run --no-push -h --help"
 	rgitLandFlags       = "--repos --branch --sha --no-gate --catch-up --dry-run --push --keep-worktree --json --stream --jobs --install -h --help"
 )
 

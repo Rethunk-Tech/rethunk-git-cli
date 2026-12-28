@@ -25,72 +25,20 @@ import (
 
 const contextHelp = `usage: rgit context [--json] [--brief]
 
-One-call repository orientation for an agent's first turn: the same
-per-file, per-symbol diffstat "rgit diff" itself reports for everything
-committable (staged, unstaged, and untracked), then recent commit
-subjects -- as a single, fixed-shape record stream. Replaces the separate
-status, diffstat, diff, and log calls an agent would otherwise make before
-editing.
+First-turn orientation in one call: branch, changed symbols and the last 20 commits.
 
---json lists those same records as one JSON object: see
-docs/CODES.md#rgit-context---json. Without it, the text stream below is
-what is written.
---brief prints the B record with dirty and untracked file counts
-appended, and omits every other record. Any other argument is refused.
+--json   the same records as one JSON object
+--brief  only the B record, with dirty and untracked counts
 
-Records, one per line, tab-separated, no header:
-
-  B<TAB>BRANCH<TAB>UPSTREAM<TAB>AHEAD<TAB>BEHIND
-      At most one, first when present: the current branch, its upstream
-      tracking ref (empty when none is configured), and how many commits
-      ahead/behind it (both 0 when there is no upstream). Absent entirely on
-      an unborn branch or detached HEAD.
-
-  H<TAB>SHA
-      One detached-HEAD record with the full commit object id. Absent on an
-      unborn branch.
-
-  S<TAB>OP
-      One active sequencer operation: merge, cherry-pick, revert, rebase, or
-      bisect.
-
-  W<TAB>stash
-      One when the repository has a stash ref.
-
-  W<TAB>sparse
-      One when core.sparseCheckout is true.
-
-  W<TAB>warning<TAB>TEXT
-      One per non-fatal diff diagnostic. TEXT omits the human [warning]
-      prefix that remains on stderr.
-
-context never dials a language server, so it has no W<TAB>ts-only record
-and no extent-disagreement warnings; rgit commit still cross-checks.
-
-  F<TAB>FILE<TAB>SYMBOL<TAB>STATUS<TAB>ADDED<TAB>DELETED
-      One per "rgit diff --porcelain" row -- identical fields, with this
-      stream's own leading type tag. See docs/CODES.md#output-records for
-      what STATUS carries.
-
-  T<TAB>FILE<TAB>WHERE
-      One per changed file, in F-row order: where its change sits, staged,
-      unstaged, both, or untracked.
-
-  C<TAB>HASH<TAB>SUBJECT
-      One per recent commit, newest first, bounded to the last 20.
-      HASH is 12 hex characters; --json carries the full 40.
-
-  X<TAB>TRUNCATED<TAB>COUNT
-      At most one, always last: this many records were withheld because
-      the stream reached its byte budget.
-
-The text stream is capped at 16 KiB. B or H sorts first (a single record, cost
-next to nothing), then S, W diagnostics, F rows, T rows, and C rows. F rows survive
-truncation before C rows do: the diff section has no natural bound of its own,
-while commits are already bounded up front (the most recent 20, via git's own
--n) and cost little to drop. The X record names how many rows were withheld.
---json encodes those same records after that cap, so the two forms list the
-same facts; the JSON text itself is not measured against the cap.
+Tab-separated records, capped at 16 KiB:
+  B  BRANCH UPSTREAM AHEAD BEHIND
+  H  SHA (detached HEAD)
+  S  operation in progress: merge, cherry-pick, revert, rebase or bisect
+  W  stash, sparse, or warning TEXT
+  F  FILE SYMBOL STATUS ADDED DELETED
+  T  FILE WHERE (staged, unstaged, both or untracked)
+  C  HASH SUBJECT
+  X  TRUNCATED COUNT (records withheld by the cap)
 
 Full reference: docs/USAGE.md
 `

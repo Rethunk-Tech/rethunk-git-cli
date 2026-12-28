@@ -26,28 +26,12 @@ import (
 
 const doctorHelp = `usage: rgit doctor [--porcelain | --json] [--deep]
 
-Report environment health: git on PATH, the optional gate and gh (rgit land
-runs and uses them), the optional tree-sitter CLI (only needed to rebuild
-with SQL support), which language servers this binary can
-reach for the extent cross-check, and which grammars it was compiled with.
+Check git, gate, gh, the tree-sitter CLI, language servers and built-in grammars.
+Fails only when rgit cannot work; a missing language server is informational.
 
-Exits non-zero only when rgit genuinely cannot function -- a missing
-language server or the tree-sitter CLI is informational, since degraded
-[ts-only] resolution is normal and documented, not an error.
-
---deep dials each language server for real -- the identical handshake rgit
-commit performs for the cross-check -- and reports "reachable"
-or "degraded" in its detail column instead of the default's bare "on PATH"
-answer, which is not proof a server actually answers. Slower, and not the
-default for exactly that reason: a cold CI host with no servers installed
-should stay instant.
-
---porcelain lists stable tab-separated records instead of the aligned
-human report: see docs/CODES.md#output-records. Grammars are not repeated
-here -- "rgit languages --porcelain" already covers them.
-
---json lists those same checks as one JSON object: see
-docs/CODES.md#rgit-doctor---json. Mutually exclusive with --porcelain.
+--deep       start each language server and report whether it answers (slower)
+--porcelain  tab-separated records
+--json       one JSON object
 
 Full reference: docs/USAGE.md
 `

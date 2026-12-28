@@ -24,27 +24,18 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/util"
 )
 
-const findHelp = `usage: rgit find [--bodies N] [--limit N] [--names] [--json] <query> [dir-or-file...] (parsers: use --json for JSON records)
+const findHelp = `usage: rgit find [--bodies N] [--limit N] [--names] [--json] <query> [dir-or-file...]
 
-Find declared symbols matching <query> in tracked and untracked-not-ignored files
-under each dir, or in a named file (default: the repository root) and print their code. Extensionless shebang scripts are
-included, as with symbols.
+Find declared symbols by name and print their code. Ranked exact, prefix, substring, then
+fuzzy (prsShl finds parseShell); a dotted query also matches Class.method.
+Searches the whole repository by default, ignored files excepted.
 
-Match order is exact name, case-insensitive exact, prefix, substring, then
-subsequence (fuzzy: prsShl matches parseShell). A query with a dot also
-matches Receiver.Method / Class.method qualified names.
+--bodies N  print code for the top N hits (default 3)
+--limit N   print at most N hits (default 20)
+--names     print no code
+--json      one JSON object per hit
 
---bodies N  Print each hit's own bytes -- the same extent show would -- for
-            the top N hits (default 3). Remaining hits print the header only.
---limit N   Print at most N hits (default 20), after ranking.
---names     Print header lines only, ignoring --bodies.
---json      List each hit as one JSON object: see
-            docs/CODES.md#rgit-find---json.
-
-Each text hit starts with a header line "path:start-end kind name". Hits
-beyond --bodies omit the body; --names omits every body.
-
-Exit 0 when at least one symbol matches, 1 when none do.
+Exit 1 when nothing matches.
 
 Full reference: docs/USAGE.md
 `

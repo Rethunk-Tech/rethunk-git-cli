@@ -43,93 +43,29 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve"
 )
 
-const logHelp = `usage: rgit log [A..B] FILE:SYMBOL... [--source <rev>] [--since=DATE] [--until=DATE] [-n N|--max-count=N|-N] [--author=PATTERN] [--grep=PATTERN] [--first-parent] [--follow-rename] [FILTER...] [--porcelain | --json | -p|--patch]
-       rgit log [REV|A..B] [--since=DATE] [--until=DATE] [-n N|--max-count=N|-N] [--author=PATTERN] [--grep=PATTERN] [--first-parent] [--follow] [FILTER...] [--porcelain | --json | -p|--patch] [PATH...]
+const logHelp = `usage: rgit log [A..B] FILE:SYMBOL... [flags]
+       rgit log [REV|A..B] [flags] [PATH...]
 
-FILTER is any of --after=DATE, --before=DATE, --oneline, -S STRING, -G REGEX,
---skip=N, --committer=PATTERN, --no-merges, --merges, --reverse, -i, --all.
+Commits that changed a symbol, newest first, one line each; without a symbol, plain history.
+The symbol is found at HEAD, or at B of A..B.
 
-History of one symbol: one record per commit whose own diff touched its
-current extent, newest first. Patch-free by default -- plain
-"git log -L" always prints the full patch body for every touching commit,
-which is exactly the flood this command exists to avoid.
+--source <rev>       find the symbol in <rev>:FILE and start there
+--follow-rename      follow a symbol through renames (-n then applies per segment)
+--follow             the same for exactly one PATH
+-n, --max-count=N    at most N commits (also -N)
+--since=DATE         also --after
+--until=DATE         also --before
+--author=PATTERN
+--grep=PATTERN       commits whose message matches
+--first-parent
+-p, --patch          git's patch output
+--porcelain          HASH<TAB>SUBJECT records
+--json               one JSON object, with author and date
 
-The anchor is resolved once, against HEAD -- never the worktree -- since
-history is a question about what has already been committed, and git log
--L itself walks HEAD's own history with no notion of the worktree at all.
---source <rev> resolves against <rev>:FILE instead, the same read show and
-blame --source use, then runs git log -L on that extent starting at <rev>.
-Both spellings (--source REV and --source=REV). FILE is the path's current
-name. Combined with --follow-rename, the walk starts at <rev> and still
-re-resolves at each later rename boundary. An unknown revision is exit 128;
-a path absent at a known one is exit 3.
-Plain git log -L already follows a rename when git's similarity heuristic
-detects one, but a rename that also reshuffles the symbol can silently stop
-short. --follow-rename re-resolves the anchor's extent at each rename
-boundary and continues under the pre-rename path (docs/LIMITATIONS.md).
+Forwarded to git: --committer=PATTERN --no-merges --merges --reverse --all --oneline --skip=N
+-S STRING -G REGEX -i
 
-PATH... with no FILE:SYMBOL positional is ordinary, non-anchored git
-history, with or without a date. Every positional is classified with the
-same six-rule table as commit and diff, so an existing path that contains
-a colon stays a pathspec. A positional that is no existing path but is
-a revision or an A..B / A...B range selects the history walked, as in git
-log; a deleted file is still a path; anything else is exit 129. With no
-argument at all, log is plain git log: the repository's history.
-
-Several FILE:SYMBOL anchors run one after another under a FILE:SYMBOL header
-line; --porcelain records then lead with FILE:SYMBOL<TAB> and --json records
-carry an "anchor" field instead.
-
-FILTER flags are git log's own and are forwarded unchanged (--oneline is
-accepted and changes nothing, as the default output already is one line a
-commit; --after and --before are --since and --until). A flag git refuses
-beside -L is git's refusal.
-
---follow continues one path's history past renames, forwarded to git's
-own --follow. It requires exactly one path; zero paths, or two or more,
-is exit 129. A FILE:SYMBOL anchor does not take --follow; that form's
-rename walk is --follow-rename.
-
---since=DATE bounds either form. Forwarded to git's own --since unparsed,
-so anything git accepts there ("2024-01-01", "2 weeks ago") works here too.
-
---until=DATE bounds the selected form's other end, alone or combined with
---since. With no path and a date bound, the unanchored form is the whole
-repository's history in that window, matching plain "git log --since=DATE".
-
--n, --max-count=N limits either form to at most N commits, forwarded to
-git's own count limit. Under --follow-rename the limit applies per rename
-segment, so the total can exceed N. Without -n, history is unbounded.
-
---follow-rename walks the file's rename history: at each commit that
-renamed it, the anchor's extent is re-resolved against the pre-rename blob
-just before the rename, and history continues under that path. Without it,
-plain "git log -L" rename following still applies when similarity detects
-the rename, but reordering across the boundary can still lose the thread.
-
--N is git's short spelling of -n N. A count, a date or a filter below with
-no path lists the whole repository's history, as plain git log does.
-
---author=PATTERN keeps commits whose author matches, and
---grep=PATTERN those whose message matches; each repeats and is forwarded
-to git unparsed.
-
---first-parent follows only the first parent of each merge, as in git.
-
-A..B or A...B beside FILE:SYMBOL walks that range instead of HEAD's whole
-history; the anchor is resolved at B. Not with --source or --follow-rename.
-
---porcelain lists stable tab-separated HASH<TAB>SUBJECT records instead of
-the aligned "<abbrev-hash> <subject>" default.
-
---json lists those same commits, each with its author and date, as one
-JSON object: see
-docs/CODES.md#rgit-log---json. Mutually exclusive with --porcelain and
-with -p/--patch.
-
--p, --patch opts into the real patch body for each commit -- git's own
-log output, unmodified, not a second record shape rgit invents.
-Mutually exclusive with --porcelain and with --json.
+Exit: 3 symbol not found, 4 ambiguous, 9 no grammar for the language, 128 unknown revision.
 
 Full reference: docs/USAGE.md
 `

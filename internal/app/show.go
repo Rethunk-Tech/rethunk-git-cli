@@ -19,37 +19,16 @@ import (
 
 const showHelp = `usage: rgit show FILE:SYMBOL... [--source <rev>] [--follow-rename] [--porcelain]
 
-Print each named symbol's own bytes -- exactly the extent the anchor resolves
-to, with no trailing newline the file did not already carry.
+Print each symbol's exact bytes from the worktree (HEAD if the file is gone).
 
---source <rev>  Read <rev>:FILE instead of the worktree, the only way to read
-                a symbol as of a tag, branch, or commit. FILE is the path's
-                current name. Combined with --follow-rename, the walk starts
-                at <rev> and still re-resolves at each later rename boundary.
---follow-rename Re-resolves the symbol at each rename boundary and prints its
-                bytes from the oldest path segment. With no rename, reads the
-                committed blob rather than a dirty worktree. A plain path is
-                refused (exit 129).
---porcelain     Frame every extent the way several are framed, so a script
-                need not special-case an argument list that happens to hold
-                one. Single-anchor and multi-anchor output are both framed;
-                this is the machine-readable framing scripts should parse.
+--source <rev>   read <rev>:FILE instead
+--follow-rename  print the symbol as it was under the file's oldest name
+--porcelain      frame a single symbol too
 
-With one anchor and no --porcelain, stdout is those bytes and nothing else,
-so it pipes. With several, each extent is framed by a header line
-"FILE:ANCHOR<TAB>NBYTES" followed by exactly NBYTES bytes: a symbol's own text
-can contain anything, including a line that looks like a header, so the length
-is what makes the stream unambiguous rather than a delimiter that could
-collide.
+Several symbols are framed by "FILE:ANCHOR<TAB>NBYTES" lines, each followed by NBYTES bytes.
+If any symbol fails to resolve, nothing is printed.
 
-By default a symbol is read from the worktree file, falling back to its HEAD
-blob when the worktree copy is gone -- the same source blame resolves against,
-so what this prints is what commit would stage.
-
-Every anchor is resolved before any byte is written, so a failure anywhere in
-the list leaves stdout untouched rather than half a stream. An anchor that
-does not resolve is exit 3 (or 4 if ambiguous, 9 if the language has no
-grammar) -- never a silently widened whole-file dump.
+Exit: 3 symbol not found, 4 ambiguous, 9 no grammar for the language, 128 unknown revision.
 
 Full reference: docs/USAGE.md
 `

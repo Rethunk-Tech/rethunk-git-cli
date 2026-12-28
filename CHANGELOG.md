@@ -6,6 +6,9 @@ Notable changes to `rgit`. The format follows
 
 ## [Unreleased]
 
+### Changed
+- `--help` of every command is shorter: usage, flags and exit codes. `docs/USAGE.md` keeps the detail.
+
 ## [4.2.0] - 2026-12-27
 
 ### Added

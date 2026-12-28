@@ -16,41 +16,18 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/resolve"
 )
 
-const blameHelp = `usage: rgit blame FILE:SYMBOL... [--source <rev>] [--follow-rename] [-p|--porcelain|--line-porcelain] [-w] [-M[N]] [-C[N]] [-e] [-s] [-l] [-t] [-f] [-n] [-c] [--root] [--date=FORMAT] [--since=DATE] [--ignore-rev REV] [--ignore-revs-file FILE]
+const blameHelp = `usage: rgit blame FILE:SYMBOL... [--source <rev>] [--follow-rename] [git blame flags]
 
-Blame bounded to one symbol's own extent: git blame -L over just the lines
-the anchor resolves to, never the whole file. Several anchors are blamed
-one after another, stopping at the first that fails. By default that extent is the
-current worktree file. If the worktree file is gone, the default resolves
-against its HEAD blob.
-An anchor that does not resolve is exit 3 (or 4 if ambiguous, 9 if the
-language has no grammar) -- never a silently widened, whole-file blame.
+git blame limited to each symbol's own lines, read from the worktree (HEAD if the file is gone).
 
---source <rev>  Blame <rev>:FILE instead: the lines the anchor resolves to
-                in that revision's blob, via the same read show --source
-                uses. FILE is the path's current name. Combined with
-                --follow-rename, the walk starts at <rev> and still
-                re-resolves at each later rename boundary.
-                An unknown revision is exit 128; a path absent at a known
-                one is exit 3.
---follow-rename walks the file's rename history, re-resolving the symbol at
-each rename boundary against committed blobs, never the dirty worktree.
-Without it, blame stops at the current file name.
+--source <rev>    resolve and blame <rev>:FILE instead
+--follow-rename   follow the symbol through renames, committed versions only
+-p, --porcelain   git's porcelain format
 
--p, --porcelain passes straight through to git's own "git blame --porcelain"
-format (see docs/CODES.md#output-records) -- both spellings, matching git
-blame's own flag exactly: unlike "git log -p" or "git diff -p", git blame's
-"-p" already means "--porcelain", not "patch" (blame has no patch mode of
-its own to opt into; it annotates lines, it does not diff them). The
-default is git's own human-readable blame output, likewise unmodified.
+Forwarded to git: --line-porcelain -w -M[N] -C[N] -e -s -l -t -f -n -c --root --date=FORMAT
+--since=DATE --ignore-rev REV --ignore-revs-file FILE
 
--w, -M[N], -C[N], -e, -s, -l, -t, -f, -n, -c, --root, --line-porcelain,
---date=FORMAT, --since=DATE, --ignore-rev REV and --ignore-revs-file FILE
-are git blame's own, forwarded as typed and as often as typed (-C -C -C is
-git's third level): ignore whitespace, detect moved or copied lines, show
-the author email, drop author and time, long hashes, raw timestamps, file
-names, line numbers, the older output format, boundary roots, a per-line
-porcelain, the date format, a date bound, and revisions to skip.
+Exit: 3 symbol not found, 4 ambiguous, 9 no grammar for the language, 128 unknown revision.
 
 Full reference: docs/USAGE.md
 `

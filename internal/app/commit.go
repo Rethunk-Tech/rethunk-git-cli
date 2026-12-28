@@ -180,12 +180,9 @@ func runCommit(ctx context.Context, dir string, args []string, stdout, stderr io
 	registerCommitFlags(fs, &f)
 
 	help := "usage: rgit commit [flags] [target...]\n\n" +
-		"Commit named targets -- pathspecs and/or FILE:NAME symbol anchors\n" +
-		"(e.g. auth.go:ValidateToken) -- and only those; already-staged work\n" +
-		"stays uncommitted unless -i/--include. --stage-only stages and stops.\n" +
-		"Un-staging is plain git: \"git restore --staged FILE\" is per file, so a\n" +
-		"half-staged symbol comes out with its whole file.\n\n" +
-		fs.FlagUsages() +
+		"Commit only the named targets: paths or FILE:NAME symbols (auth.go:ValidateToken);\n" +
+		"other staged work stays staged.\n\n" +
+		flagHelp(fs) +
 		"\nFull reference: docs/USAGE.md\n"
 	if tok, packed := packedGPGSign(fs, args); packed {
 		fmt.Fprintf(stderr, "rgit: commit: %s packs -S behind another flag; write -s -S\n", tok)

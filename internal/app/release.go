@@ -20,48 +20,25 @@ const releaseUsageLine = "usage: rgit release [COMPONENT] vX.Y.Z [--repo PATH] [
 
 const releaseHelp = releaseUsageLine + `
 
-Cut one version (vX.Y.Z or vN.M): bump every version site to X.Y.Z, commit "chore(release): vX.Y.Z",
-land it (gate, then push; stops if red), tag vX.Y.Z on the pushed commit, push the
-tag, then make install as land --install does. The tag's message is vX.Y.Z plus the
-"## [X.Y.Z]" section of CHANGELOG.md.
+Bump every version site, commit "chore(release): vX.Y.Z", land it (gate, then push), tag the
+pushed commit with its CHANGELOG.md section, push the tag, make install. A rerun of the same
+version picks up where a failed one stopped.
 
-Refused before anything changes: the tag exists locally or on the remote, tracked
-files are dirty, the default branch is behind its upstream, HEAD is not the
-default branch, or CHANGELOG.md has no "## [X.Y.Z]" section and no entries under
-"## [Unreleased]". A red gate leaves no tag; the same release then lands the unpushed
-chore(release) commit, even under later fixes. A failed tag push leaves the local tag;
-the same release pushes it. A local tag after the unpushed chore(release) commit, with only dependency
-bumps (chore(deps/build(deps/deps subjects, or manifest and lockfile changes) between, is accepted: the
-commits land and the tag is pushed as it is. With --no-push (or RGIT_RELEASE_NO_PUSH=1) everything but publishing runs: bump, commit,
-the gate, the local tag, the local install. The commit push, the tag push and the [release]
-hooks are held; a later plain release of the same version pushes both, then runs the hooks.
-A land that goes to a PR instead of a direct push stops
-before the tag: tag after it merges.
+Refused before any change: the tag exists, tracked files are dirty, the branch is behind or not
+the default, or CHANGELOG.md has no entries under "## [Unreleased]" or "## [X.Y.Z]".
+A land that opens a PR stops before the tag: tag after it merges.
 
-Version sites bumped when present (each printed; "no version site found" if none):
-  package.json "version"; manifest.json "version" (only with "manifest_version");
-  pyproject.toml [project]/[tool.poetry] version (then uv lock
-  when uv.lock exists); Cargo.toml [package] version (then cargo update -p NAME, offline,
-  when Cargo.lock exists); a tracked Go file's var Version = "..."; build/config.yml
-  info.version (any depth); the "| X.Y.x (current) | Yes |" row of SECURITY.md (a new row is inserted
-  and the old one loses "(current)"); CHANGELOG.md "## [Unreleased]" (a dated
-  "## [X.Y.Z]" heading goes under a fresh one); extra files named by [release] sites in .rgit.toml
-  (path or glob, plus key = "a.b" JSON key path or pattern = regexp whose first group is the version),
-  refused before any change when a path, key or match is missing. A Go module whose path ends in /vN
-  and whose new major is higher is rewritten to /vM in go.mod and every tracked .go
-  file. vendor/, testdata/ and third_party/ Go files are skipped; more than one
-  remaining var Version is refused. Go CLIs versioned from git describe need no file.
-
-rgit release plan REPO... prints the release order of several repos (read-only; see its --help).
-rgit release run [--push] [--minor REPO]... REPO... releases the repos in plan order (see its --help).
-
-COMPONENT names a [release.COMPONENT] table of .rgit.toml: the tag is its tag-prefix plus
-vX.Y.Z (cli-v1.2.3), and only the sites and CHANGELOG.md under its paths are bumped.
+COMPONENT names a [release.COMPONENT] table of .rgit.toml (tag: its prefix plus vX.Y.Z).
 
 Flags:
   --repo PATH  repository to release (default: the current directory)
-  --dry-run    run the refusal checks and print each bump site, the land route and the tag; write nothing
+  --dry-run    run the checks; print each bump site, the route and the tag; write nothing
+  --no-push    everything but publishing; a later plain release of the version publishes
+               (also RGIT_RELEASE_NO_PUSH=1)
   -h, --help   show this help and exit
+
+rgit release plan REPO...   print the release order of several repos
+rgit release run REPO...    release several in that order
 
 Full reference: docs/USAGE.md
 `
