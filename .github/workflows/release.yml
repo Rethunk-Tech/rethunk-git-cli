@@ -57,7 +57,7 @@ jobs:
           persist-credentials: false
 
       # No restored cache: a poisoned entry would otherwise reach the published binaries.
-      - uses: Rethunk-Tech/gh-actions/setup-go@f0d929d6021298eb90360c8630c208e854957def # v1.39
+      - uses: Rethunk-Tech/gh-actions/setup-go@dcd8d1d8718ba599e0bf9a24d5745bc20e891c7d # v1.40
         with:
           # cgo grammars: the default CGO-off Windows compile cannot build rgit; the zig cross job covers Windows.
           run-windows-compile: "false"
