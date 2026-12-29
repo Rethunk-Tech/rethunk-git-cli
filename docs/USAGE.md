@@ -315,8 +315,8 @@ built with go1.27.1, linux/amd64
 ```
 
 Stamped via `-ldflags "-X main.version=vX.Y.Z"`. Else the toolchain
-embed: `go install …@vX.Y.Z` reports the tag; `go build` in a checkout
-reports `git describe --tags --always --dirty`. Neither: `dev`. Scripts
+embed: `go build` in a checkout reports `git describe --tags --always
+--dirty`. Neither: `dev`. Scripts
 parse the first line only. Line 2 is gated grammars; line 3 is
 toolchain/platform.
 
