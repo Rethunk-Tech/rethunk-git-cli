@@ -370,6 +370,10 @@ missing tool or clone is skipped). Exits 0 unless rgit
 cannot function — a missing server, CLI, or below-floor git is
 informational.
 
+In a repository with a `lefthook.yml`, a `git hooks` row (kind `env`) is `MISSING` when `lefthook` is not
+on `PATH` or a hook the file declares is not installed where git looks (`core.hooksPath`, or the common
+git folder for a linked worktree). The detail names the command to run; `doctor` changes nothing.
+
 `--porcelain` / `--json`: [`CODES.md`](CODES.md#rgit-doctor---porcelain).
 Exclusive (129). No grammar rows — `languages --porcelain` owns those.
 

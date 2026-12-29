@@ -2674,3 +2674,9 @@ func SplitNUL(out []byte) []string {
 	}
 	return fields
 }
+
+// HasConfig reports whether git config key is set at any level.
+func (r *Repo) HasConfig(ctx context.Context, key string) bool {
+	_, ok, err := r.optionalLine(ctx, "config", "--get", key)
+	return ok && err == nil
+}

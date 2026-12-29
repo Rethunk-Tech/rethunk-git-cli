@@ -3,7 +3,9 @@ package app
 import (
 	"encoding/json"
 	"maps"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +13,7 @@ import (
 	"github.com/go-quicktest/qt"
 
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/exitcode"
+	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gittest"
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/prereq"
 )
 
@@ -146,4 +149,58 @@ func TestWithGHAuth(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A lefthook.yml whose hooks git will not run says so, from git's own hooks folder.
+func TestRun_DoctorHooks(t *testing.T) {
+	bin := t.TempDir()
+	lefthook := filepath.Join(bin, "lefthook")
+	qt.Assert(t, qt.IsNil(os.WriteFile(lefthook, []byte("#!/bin/sh\n"), 0o700)))
+	gitBin, err := exec.LookPath("git")
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.IsNil(os.Symlink(gitBin, filepath.Join(bin, "git"))))
+	t.Setenv("PATH", bin)
+
+	dir, _ := gittest.New(t.Context(), t)
+	row := func(at string) string {
+		out, _, code := runApp(t, "-C", at, "doctor", "--porcelain")
+		qt.Assert(t, qt.Equals(code, exitcode.Success))
+		for line := range strings.Lines(out) {
+			if strings.HasPrefix(line, "env\tgit hooks\t") {
+				return strings.TrimSuffix(line, "\n")
+			}
+		}
+		return ""
+	}
+	install := func(hooks, name string) {
+		qt.Assert(t, qt.IsNil(os.MkdirAll(hooks, 0o750)))
+		qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(hooks, name), []byte("#!/bin/sh\nlefthook run "+name+"\n"), 0o700)))
+	}
+
+	qt.Assert(t, qt.Equals(row(dir), ""))
+
+	gittest.Write(t, dir, "lefthook.yml", "min_version: 2.0.0\npre-commit:\n  jobs: []\npre-push:\n  jobs: []\n")
+	install(filepath.Join(dir, ".git", "hooks"), "pre-commit")
+	got := row(dir)
+	qt.Assert(t, qt.StringContains(got, "MISSING\tpre-push not installed -- run `lefthook install` in "))
+
+	install(filepath.Join(dir, ".git", "hooks"), "pre-push")
+	qt.Assert(t, qt.StringContains(row(dir), "\tok\tpre-commit, pre-push"))
+
+	// A linked worktree runs the common folder's hooks.
+	gittest.Git(t.Context(), t, dir, "add", "lefthook.yml")
+	gittest.Commit(t.Context(), t, dir, "hooks")
+	wt := filepath.Join(t.TempDir(), "wt")
+	gittest.Git(t.Context(), t, dir, "worktree", "add", wt)
+	qt.Assert(t, qt.StringContains(row(wt), "\tok\t"))
+
+	gittest.Git(t.Context(), t, dir, "config", "core.hooksPath", "githooks")
+	qt.Assert(t, qt.StringContains(row(dir), "MISSING\tpre-commit, pre-push not installed"))
+	qt.Assert(t, qt.StringContains(row(dir), "core.hooksPath"))
+	install(filepath.Join(dir, "githooks"), "pre-commit")
+	install(filepath.Join(dir, "githooks"), "pre-push")
+	qt.Assert(t, qt.StringContains(row(dir), "\tok\t"))
+
+	qt.Assert(t, qt.IsNil(os.Remove(lefthook)))
+	qt.Assert(t, qt.StringContains(row(dir), "MISSING\tlefthook not on PATH"))
 }

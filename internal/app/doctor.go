@@ -26,7 +26,7 @@ import (
 
 const doctorHelp = `usage: rgit doctor [--porcelain | --json] [--deep]
 
-Check git, gate, gh, the tree-sitter CLI, language servers and built-in grammars.
+Check git, gate, gh, the tree-sitter CLI, lefthook hooks, language servers and built-in grammars.
 Fails only when rgit cannot work; a missing language server is informational.
 
 --deep       start each language server and report whether it answers (slower)
@@ -62,6 +62,9 @@ func runDoctor(ctx context.Context, dir string, args []string, stdout, stderr io
 	}
 
 	essential, fatal := runEnvironmentChecks(ctx)
+	if hooks, ok := hooksCheck(ctx, dir); ok {
+		essential = append(essential, hooks)
+	}
 
 	lspServers := lsp.Servers()
 	servers := make([]prereq.Check, 0, len(lspServers))
