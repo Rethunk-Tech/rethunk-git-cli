@@ -775,7 +775,7 @@ first colon. Failure (no repo, not on
 | `--reedit-message`, `-c` | Refused (129): they need an editor. |
 | `-a`, `--all` | Not supported; name `.` for the tracked-only whole-repo target. |
 | `--push` | Removed (129): run `rgit land` after committing. |
-| `--stage-only` | Stage into the real index and stop: no message, no hooks. Needs a target. Exclusive with `--include`, `--only`, `--amend`, `--allow-empty`, `-m`/`-F`, `--fixup`, `--squash`, `--reuse-message`. No unstage of one symbol — `git restore --staged FILE` takes the whole file. |
+| `--stage-only` | Stage into the real index and stop: no message, no hooks. Needs a target. Exclusive with `--include`, `--only`, `--amend`, `--allow-empty`, `-m`/`-F`, `--fixup`, `--squash`, `--reuse-message`. No unstage of one symbol — `git restore --staged FILE` takes the whole file. A path is staged when its index entry differs from the worktree, or is unmerged (a resolved deletion too), even if the worktree equals `HEAD`. If that leaves a stopped rebase, cherry-pick or revert with nothing to commit, a notice names the command that moves on. |
 | `--dry-run` | Preview; needs no message. No objects, no staging, no hooks. Same `+N/-M` as `diff`. |
 | `-n`, `--no-verify` | Skip hooks. |
 | `--fixup <commit>` | Autosquash (`amend:`/`reword:` forwarded). Generates its subject; `-m`/`-F` append. |

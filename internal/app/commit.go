@@ -799,6 +799,20 @@ func (r *commitRun) stageOnlyOutput(results []synth.TargetResult) exitcode.Code 
 	return exitcode.Success
 }
 
+// hintEmptyStop names the command that moves on when staging left a stopped rebase, cherry-pick
+// or revert with nothing to commit. Stderr keeps --porcelain and --json clean.
+func (r *commitRun) hintEmptyStop(ctx context.Context, repo *gitx.Repo) {
+	op, _, err := repo.SequencerOp(ctx)
+	// A rebase continues past an emptied commit; cherry-pick and revert refuse to.
+	next := map[string]string{"rebase": "--continue", "cherry-pick": "--skip", "revert": "--skip"}[op]
+	if err != nil || next == "" || r.f.quiet {
+		return
+	}
+	if staged, err := repo.DiffNumstat(ctx, "--cached", "HEAD"); err == nil && len(staged) == 0 {
+		fmt.Fprintf(r.stderr, "[notice] nothing left to commit here: run `git %s %s`\n", op, next)
+	}
+}
+
 // warnUntracked names the untracked files this commit leaves out: a new file
 // forgotten here is an intermediate commit that does not build.
 func (r *commitRun) warnUntracked(ctx context.Context, repo *gitx.Repo, results []synth.TargetResult) {
@@ -937,7 +951,9 @@ func (r *commitRun) stageTargets(ctx context.Context, root, prefix string, repo 
 			fmt.Fprintf(r.stderr, "rgit: %s\n", msg)
 			return results, nil, code, true
 		}
-		return results, nil, r.stageOnlyOutput(results), true
+		code := r.stageOnlyOutput(results)
+		r.hintEmptyStop(ctx, repo)
+		return results, nil, code, true
 	}
 
 	var stageErr error

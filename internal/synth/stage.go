@@ -359,6 +359,12 @@ func (p *Plan) planPathspec(ctx context.Context, repo *gitx.Repo, root string, t
 	// change down this way, and the two are supposed to agree.
 	files, warnings := pathspecFileCounts(ctx, repo, root, gitSpec, literal, reads)
 	p.CountingWarnings = append(p.CountingWarnings, warnings...)
+	if p.base == "" {
+		var err error
+		if files, err = withIndexDiff(ctx, repo, gitSpec, files); err != nil {
+			return err
+		}
+	}
 	switch quiet := len(files) == 0 && len(warnings) == 0; {
 	case !quiet:
 	case isPatternSpec(t.Pathspec, gitSpec):
@@ -413,6 +419,24 @@ func (p *Plan) planPathspec(ctx context.Context, repo *gitx.Repo, root string, t
 		})
 	}
 	return nil
+}
+
+// withIndexDiff adds the paths whose index entry differs from the worktree. Staging into the real
+// index has these to stage even when the worktree matches HEAD: a change undone or a conflict
+// resolved mid-rebase.
+func withIndexDiff(ctx context.Context, repo *gitx.Repo, gitSpec string, files []pathFile) ([]pathFile, error) {
+	entries, err := repo.DiffNumstat(ctx, "--no-renames", "--ignore-submodules=dirty", "--", gitSpec)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range entries {
+		if !slices.ContainsFunc(files, func(f pathFile) bool { return f.path == e.Path }) {
+			a, _ := strconv.Atoi(e.Added) // "-" for binary
+			d, _ := strconv.Atoi(e.Deleted)
+			files = append(files, pathFile{path: e.Path, added: a, deleted: d})
+		}
+	}
+	return files, nil
 }
 
 // isPatternSpec reports whether spec is a magic pathspec or a glob git reads
@@ -985,11 +1009,14 @@ func (p *Plan) StageInto(ctx context.Context, repo *gitx.Repo, root string, inde
 		if err != nil {
 			return err
 		}
-		if len(staged) > 0 {
-			literals := make([]string, len(staged))
-			for i, path := range staged {
-				literals[i] = ":(literal)" + path
+		var literals []string
+		for _, path := range staged {
+			// AddTracked already staged a deletion; naming the gone path again is fatal to git add.
+			if _, err := os.Lstat(filepath.Join(root, path)); err == nil {
+				literals = append(literals, ":(literal)"+path)
 			}
+		}
+		if len(literals) > 0 {
 			if err := index.Add(ctx, literals...); err != nil {
 				return err
 			}

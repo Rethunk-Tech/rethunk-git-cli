@@ -9,6 +9,9 @@ Notable changes to `rgit`. The format follows
 ### Added
 - `rgit commit` (with `--stage-only`) and `rgit land` refuse files that add a complete set of merge conflict markers; `--allow-conflict-markers` passes text that is meant to be there.
 
+### Fixed
+- `rgit commit --stage-only` and `-i` stage a path whose index entry differs from a worktree that equals `HEAD`, and a conflict resolved by deleting a file `HEAD` also deleted. `--stage-only` names the command that moves on when a rebase, cherry-pick or revert is left with nothing to commit.
+
 ### Changed
 - `--help` of every command is shorter: usage, flags and exit codes. `docs/USAGE.md` keeps the detail.
 
