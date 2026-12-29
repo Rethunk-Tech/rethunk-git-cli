@@ -27,7 +27,7 @@ import (
 	"github.com/Rethunk-Tech/rethunk-git-cli/v4/internal/gitx"
 )
 
-const landUsageLine = "usage: rgit land [--repos DIR...] [--sha SHA] [--no-gate] [--dry-run] [--json [--stream]] [--jobs N] [--install] | rgit land --catch-up [--repos DIR...] [--json] [--install] | rgit land --branch BR... [--repos DIR] [--push] [--keep-worktree] [--json] [--install]"
+const landUsageLine = "usage: rgit land [--repos DIR...] [--sha SHA] [--no-gate] [--allow-conflict-markers] [--dry-run] [--json [--stream]] [--jobs N] [--install] | rgit land --catch-up [--repos DIR...] [--json] [--install] | rgit land --branch BR... [--repos DIR] [--push] [--keep-worktree] [--allow-conflict-markers] [--json] [--install]"
 
 var landHelp = landUsageLine + `
 
@@ -42,6 +42,7 @@ Flags:
   --repos DIR...  repositories to land (default: the current directory)
   --sha SHA       land this ahead commit instead of HEAD; needs --no-gate unless it is a clean HEAD
   --no-gate       skip the gate, for a commit already gated
+  --allow-conflict-markers  land commits that add conflict marker text
   --catch-up      only fast-forward a clean default branch; no gate or push
   --dry-run       print each repo's order, route, gate status and commits; change nothing
   --branch BR     land BR locally; repeat to land several behind one gate
@@ -75,6 +76,7 @@ var landFlags = []landFlag{
 	{"--repos", "DIR...", "", "repositories to land (default: the current directory)"},
 	{"--sha", "SHA", "a commit", "land this ahead commit instead of HEAD (not with --branch)"},
 	{"--no-gate", "", "", "skip the gate; for callers that already gated the commit"},
+	{allowMarkersFlag, "", "", "land commits that add conflict marker text"},
 	{"--catch-up", "", "", "only fast-forward a clean default branch to origin (dropping applied local commits); no gate, push or PR; install only with --install"},
 	{"--dry-run", "", "", "print each repo's order, route, gate status and ahead commits; change nothing"},
 	{"--branch", "BR", "a name", "land local branch BR onto the local default branch (no push); repeat for one gate over several"},
@@ -432,11 +434,12 @@ type landDeps struct {
 	// gateResult is the --result file of the latest gate run in dir; nil when none was written.
 	gateResult func(dir string) *gateResult
 	// wouldReuse reports whether a bare gate run in dir would reuse a stored pass of head.
-	wouldReuse func(dir, head string) bool
-	cacheHome  func() string
-	pid        int
-	sha        string
-	noGate     bool
+	wouldReuse   func(dir, head string) bool
+	cacheHome    func() string
+	pid          int
+	sha          string
+	noGate       bool
+	allowMarkers bool
 	// keepWorktree is --keep-worktree: a successful --branch land removes neither BR's worktree nor BR.
 	keepWorktree bool
 	asJSON       bool
@@ -583,7 +586,7 @@ func runLandWith(ctx context.Context, dir string, args []string, d landDeps) exi
 		return exitcode.InvalidUsage
 	}
 	if p.catchUpOnly {
-		if p.dryRun || len(p.branches) > 0 || d.sha != "" || p.push || d.noGate || d.stream {
+		if p.dryRun || len(p.branches) > 0 || d.sha != "" || p.push || d.noGate || d.allowMarkers || d.stream {
 			fmt.Fprintln(d.stderr, "rgit land: --catch-up combines only with --repos, --json and --install")
 			fmt.Fprintln(d.stderr, landUsageLine)
 			return exitcode.InvalidUsage
@@ -629,6 +632,8 @@ func parseLandArgs(dir string, args []string, d *landDeps) (parsedLand, exitcode
 			p.catchUpOnly = true
 		case a == "--no-gate":
 			d.noGate = true
+		case a == allowMarkersFlag:
+			d.allowMarkers = true
 		case a == "--keep-worktree":
 			d.keepWorktree = true
 		case a == "--json":
@@ -1336,8 +1341,13 @@ func landFirstPush(repo, def, remote, sha string, d landDeps) landResult {
 			return res
 		}
 	}
+	empty := gitLine(repo, d, "hash-object", "-t", "tree", os.DevNull)
+	if why := landMarkers(repo, d, empty+".."+gated); why != "" {
+		res.Lines = []string{repo + ": red (" + why + ")"}
+		return res
+	}
 	// Every pin is new to a remote with no branch, so the range starts at the empty tree.
-	flag, refusal := pushSubmodulePin(repo, gitLine(repo, d, "hash-object", "-t", "tree", os.DevNull)+".."+gated, d)
+	flag, refusal := pushSubmodulePin(repo, empty+".."+gated, d)
 	if refusal != "" {
 		res.Lines = []string{summaryRed(repo, refusal)}
 		return res
@@ -1721,6 +1731,12 @@ func landByRules(repo, def string, d landDeps, opts landPushOpts) landResult {
 	}
 	res.Slug = slug
 	opts.slug = slug
+	// Three dots: what these commits add, not what the remote changed since.
+	if why := landMarkers(repo, d, strings.Replace(logRange, "..", "...", 1)); why != "" {
+		res.Kind = landRed
+		res.Lines = []string{repo + ": red (" + why + ")"}
+		return res
+	}
 	var rules []string
 	if slug != "" {
 		rules = lookupRules(slug, def, d)
@@ -2237,6 +2253,10 @@ func ffLandBranch(prep landBranchPrep, noPush bool, d landDeps) exitcode.Code {
 	}
 	if code := refuseDefaultMovedDuringGate(prep, d); code != exitcode.Success {
 		return code
+	}
+	if why := landMarkers(prep.repo, d, prep.def+"..."+prep.gated); why != "" {
+		fmt.Fprintf(d.stderr, "error: %s not landed: %s\n", prep.branch, why)
+		return exitcode.GitFailure
 	}
 	// Merge the gated commit, not the branch name, which a later commit may have moved.
 	if out, err := d.git.run(prep.repo, "merge", "--ff-only", prep.gated); err != nil {

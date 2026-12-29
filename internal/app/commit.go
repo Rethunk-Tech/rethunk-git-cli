@@ -37,6 +37,7 @@ type commitFlags struct {
 	trailers      []string
 	amend         bool
 	allowEmpty    bool
+	allowMarkers  bool
 	push          bool
 	all           bool
 	dryRun        bool
@@ -292,7 +293,7 @@ func runCommit(ctx context.Context, dir string, args []string, stdout, stderr io
 	// failure, not just hook rejections -- git reports both the same way,
 	// and the snapshot already holds any pre-existing staged work, so
 	// restoring it destroys nothing either way. Exit code is unchanged.
-	res, err := repo.Commit(ctx, opts)
+	res, err := r.commitChecked(ctx, repo, only, opts, targetCount)
 	summary, stdoutHooks := splitCommitStdout(res.Stdout)
 	r.writeHookOutput(stderrNotInError(res.Stderr, err), stdoutHooks, err != nil)
 	if err != nil {
@@ -306,6 +307,22 @@ func runCommit(ctx context.Context, dir string, args []string, stdout, stderr io
 	}
 
 	return emitLeft(ctx, repo, stdout, stderr, r.leftMode(), jsonSHA, targetResults)
+}
+
+// commitChecked commits unless the index it is built from adds conflict markers, refused like a
+// commit git itself rejects so the caller rolls staging back. A message-only amend takes nothing
+// from the index.
+func (r *commitRun) commitChecked(ctx context.Context, repo *gitx.Repo, only *gitx.OnlyIndex, opts gitx.CommitOptions, targetCount int) (gitx.Result, error) {
+	if !r.f.allowMarkers && (!r.f.only || targetCount > 0) {
+		index := repo
+		if only != nil {
+			index = only.Repo
+		}
+		if why := markerRefusal(index.StagedConflictMarkers(ctx, nil)); why != "" {
+			return gitx.Result{}, fmt.Errorf("nothing committed: %s", why)
+		}
+	}
+	return repo.Commit(ctx, opts)
 }
 
 // symbolOnlyPaths is the set of files committed by symbol; a file also named
@@ -440,6 +457,7 @@ func registerCommitFlags(fs *pflag.FlagSet, f *commitFlags) {
 	fs.StringArrayVar(&f.trailers, "trailer", nil, "append a trailer TOKEN:VALUE (repeatable)")
 	fs.BoolVar(&f.amend, "amend", false, "amend the previous commit")
 	fs.BoolVar(&f.allowEmpty, "allow-empty", false, "permit a commit with no changes")
+	fs.BoolVar(&f.allowMarkers, "allow-conflict-markers", false, "permit adding conflict marker text")
 	fs.BoolVar(&f.push, "push", false, "removed: run `rgit land` after committing")
 	_ = fs.MarkHidden("push")
 	fs.BoolVarP(&f.all, "all", "a", false, "refused: name . for the tracked whole-repo target")
@@ -913,7 +931,7 @@ func (r *commitRun) stageTargets(ctx context.Context, root, prefix string, repo 
 	// there is no failure left to roll back. Apply is already atomic through
 	// its temp index.
 	if f.stageOnly {
-		if err := plan.Apply(ctx, repo, root); err != nil {
+		if err := r.stageChecked(ctx, root, repo, plan); err != nil {
 			fold, _ := repo.IgnoreCase(ctx)
 			code, msg := mapStageError(err, fold)
 			fmt.Fprintf(r.stderr, "rgit: %s\n", msg)
@@ -947,6 +965,29 @@ func (r *commitRun) stageTargets(ctx context.Context, root, prefix string, repo 
 		return results, snap, code, true
 	}
 	return results, snap, exitcode.Success, false
+}
+
+// stageChecked is --stage-only's staging: a file that would add conflict markers goes back to how
+// the index had it, so a conflicted path stays unmerged and `git rebase --continue` refuses.
+func (r *commitRun) stageChecked(ctx context.Context, root string, repo *gitx.Repo, plan *synth.Plan) error {
+	if r.f.allowMarkers {
+		return plan.Apply(ctx, repo, root)
+	}
+	snap, err := synth.SnapshotIndex(ctx, root)
+	if err != nil {
+		return err
+	}
+	if err := plan.ApplyWithSnapshot(ctx, repo, root, snap); err != nil {
+		return err
+	}
+	why := markerRefusal(repo.StagedConflictMarkers(ctx, targetResultPaths(plan.Results)))
+	if why == "" {
+		return nil
+	}
+	if err := snap.Restore(ctx); err != nil {
+		return fmt.Errorf("%s\nrestoring the index: %w", why, err)
+	}
+	return fmt.Errorf("nothing staged: %s", why)
 }
 
 // summarize prints the post-commit report and returns the committed SHA

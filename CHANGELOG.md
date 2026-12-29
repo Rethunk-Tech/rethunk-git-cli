@@ -6,6 +6,9 @@ Notable changes to `rgit`. The format follows
 
 ## [Unreleased]
 
+### Added
+- `rgit commit` (with `--stage-only`) and `rgit land` refuse files that add a complete set of merge conflict markers; `--allow-conflict-markers` passes text that is meant to be there.
+
 ### Changed
 - `--help` of every command is shorter: usage, flags and exit codes. `docs/USAGE.md` keeps the detail.
 

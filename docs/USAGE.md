@@ -517,7 +517,7 @@ refused otherwise (red, exit 1) unless `--no-gate` is given.
 `--dry-run` prints each repo in run order with its route (push, PR or queue), gate status
 (`would run`, `would reuse pass`, or skipped under `--no-gate`) and ahead commits, then exits 0
 without catch-up, gate or push; `--json` prints the same as one object. It combines only with
-`--repos`, `--no-gate` and `--json`. A repo whose `package.json` or `go.mod` change pins another
+`--repos`, `--no-gate` and `--json`. Each real land also applies the [conflict marker refusal](#conflict-markers), skipped by `--allow-conflict-markers`. A repo whose `package.json` or `go.mod` change pins another
 run repo's unpushed commit by SHA runs after that repo, and is skipped if that repo is red.
 
 `--branch BR` lands local branch BR onto the default branch in one repo
@@ -764,6 +764,7 @@ first colon. Failure (no repo, not on
 | `--no-signoff` | Forwarded; wins over `--signoff` and `commit.signoff`. |
 | `--cleanup=MODE` | Forwarded (`strip`, `whitespace`, `verbatim`, `scissors`, `default`). |
 | `--allow-empty-message` | Forwarded. |
+| `--allow-conflict-markers` | Skip the [conflict marker refusal](#conflict-markers). |
 | `--no-edit` | Accepted no-op: rgit never opens an editor. |
 | `--trailer TOKEN:VALUE` | Repeatable, forwarded. |
 | `--amend` | Amend previous. No `-m`/`-F`: reuse HEAD (`--no-edit`). No targets: amend the index as it stands. |
@@ -847,6 +848,15 @@ $ rgit commit -m "fix(auth): reject expired tokens" \
 before decode. Closes #42." \
               auth.go:ValidateToken
 ```
+
+### Conflict markers
+
+`commit` (with `--stage-only`) and `land` refuse a file that **adds** a complete marker set: lines
+starting `<<<<<<<`, then `=======`, then `>>>>>>>`, in that order. They name the file and lines.
+`--stage-only` then leaves the index as it was. Text already in the file, a lone `=======`
+underline, and lines a merge, pick or rebase brings from the other side do not count. Pass
+`--allow-conflict-markers` for fixtures and docs that need the text; `land` needs it again for the
+commits that add them.
 
 **Invalid combinations:** `--include` + `--only`; `--stage-only` with any
 of its exclusions (including `--include`);
