@@ -12,6 +12,7 @@ Notable changes to `rgit`. The format follows
 
 ### Fixed
 - `rgit commit --stage-only` and `-i` stage a path whose index entry differs from a worktree that equals `HEAD`, and a conflict resolved by deleting a file `HEAD` also deleted. `--stage-only` names the command that moves on when a rebase, cherry-pick or revert is left with nothing to commit.
+- `rgit land` no longer overwrites an ignored file, such as a `.env`, when the branch or the remote brings a tracked file of that name: it refuses and names the file.
 
 ### Changed
 - `--help` of every command is shorter: usage, flags and exit codes. `docs/USAGE.md` keeps the detail.

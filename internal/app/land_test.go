@@ -3495,6 +3495,51 @@ func TestLandFastForwardUsesUpstreamRemote(t *testing.T) {
 	}
 }
 
+// TestLandKeepsIgnoredFile pins that neither merge overwrites an ignored file the incoming commits track.
+func TestLandKeepsIgnoredFile(t *testing.T) {
+	t.Parallel()
+	holdsEnv := func(t *testing.T, dir string) {
+		t.Helper()
+		if b, err := os.ReadFile(filepath.Join(dir, ".env")); err != nil || string(b) != "mine\n" {
+			t.Errorf(".env = %q, %v; want it untouched", b, err)
+		}
+	}
+	setup := func(t *testing.T) (string, string) {
+		t.Helper()
+		dir, bare := repoWithOrigin(t)
+		gittest.Write(t, dir, ".git/info/exclude", ".env\n")
+		gittest.Write(t, dir, ".env", "mine\n")
+		return dir, bare
+	}
+	t.Run("catch-up", func(t *testing.T) {
+		t.Parallel()
+		dir, bare := setup(t)
+		pushToOrigin(t, bare, ".env", "theirs\n", "track env")
+		d, _, stderr := landDepsOut(t)
+		fastForwardDefaultAfterMerge(dir, "main", d)
+		holdsEnv(t, dir)
+		if !strings.Contains(stderr.String(), "left main") {
+			t.Errorf("stderr = %q", stderr.String())
+		}
+	})
+	t.Run("branch", func(t *testing.T) {
+		t.Parallel()
+		dir, _ := setup(t)
+		wt, _ := featWorktree(t, dir)
+		gittest.Write(t, wt, ".env", "theirs\n")
+		gitOut(t, wt, "add", "-f", ".env")
+		gitOut(t, wt, "commit", "-q", "-m", "track env")
+		d, _, stderr := landDepsOut(t)
+		if code := runLandWith(t.Context(), dir, []string{"--branch", "feat"}, d); code == exitcode.Success {
+			t.Error("landed over an ignored file")
+		}
+		holdsEnv(t, dir)
+		if !strings.Contains(stderr.String(), ".env") {
+			t.Errorf("stderr = %q", stderr.String())
+		}
+	})
+}
+
 // TestCleanupLandBranchKeepsResetWarning pins that resetToRemote's warning reaches the caller's result on the --branch PR route.
 func TestCleanupLandBranchKeepsResetWarning(t *testing.T) {
 	t.Parallel()

@@ -2259,7 +2259,7 @@ func ffLandBranch(prep landBranchPrep, noPush bool, d landDeps) exitcode.Code {
 		return exitcode.GitFailure
 	}
 	// Merge the gated commit, not the branch name, which a later commit may have moved.
-	if out, err := d.git.run(prep.repo, "merge", "--ff-only", prep.gated); err != nil {
+	if out, err := ffMerge(prep.repo, prep.gated, d); err != nil {
 		if overlap := mergeOverlapFiles(prep.repo, prep.branch, d); noPush && prep.dirty && len(overlap) > 0 {
 			fmt.Fprintf(d.stderr, "error: %s has uncommitted changes to %s; %s not landed\n",
 				prep.repo, strings.Join(overlap, ", "), prep.branch)
@@ -3259,7 +3259,13 @@ func fastForwardDefaultAfterMerge(repo, def string, d landDeps) {
 }
 
 func ffOnly(repo, remote, def string, d landDeps) (string, error) {
-	return d.git.run(repo, "merge", "--ff-only", remote+"/"+def)
+	return ffMerge(repo, remote+"/"+def, d)
+}
+
+// ffMerge refuses, where git's default overwrites, when the merge brings a file the checkout holds as an
+// ignored one: that copy (a .env, say) exists nowhere else.
+func ffMerge(repo, ref string, d landDeps) (string, error) {
+	return d.git.run(repo, "merge", "--ff-only", "--no-overwrite-ignore", ref)
 }
 
 func gitErrDetail(out string, err error) string {
