@@ -10,7 +10,7 @@ require (
 	github.com/spf13/pflag v1.1.0
 	github.com/tree-sitter-grammars/tree-sitter-markdown v0.5.4
 	github.com/tree-sitter-grammars/tree-sitter-toml v0.7.0
-	github.com/tree-sitter-grammars/tree-sitter-yaml v0.7.2
+	github.com/tree-sitter-grammars/tree-sitter-yaml v0.8.0
 	github.com/tree-sitter/go-tree-sitter v0.25.0
 	github.com/tree-sitter/tree-sitter-bash v0.25.1
 	github.com/tree-sitter/tree-sitter-css v0.25.0
