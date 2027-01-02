@@ -71,10 +71,6 @@ Persistent caches live under `$XDG_CACHE_HOME` (default `~/.cache`). Repository 
 | `rgit-index-*` beside the index | Short-lived copy while staging, plus git's own `index.lock` |
 | `rgit-<uid>` in `$XDG_RUNTIME_DIR` (or system temp) | One socket per kept-alive server, gopls included (`rgit-broker-*`), each with its spawn lock and pidfile; `0700`, owner-verified before dial (`internal/lsp/dial.go`) |
 
-## Self-hosting
-
-`rgit` commits its own changes, so a fix under `internal/synth` or `internal/resolve` is inert until `make install` replaces the binary: a fixed defect that still reproduces means comparing `rgit --version` with HEAD. Keep one install at the default prefix; a second copy earlier on `PATH` shadows it.
-
 ## Gate budget
 
 `.gate.toml` runs `go build -race ./...` first, then lint, `go test -race -short ./...`, and govulncheck (`GOFLAGS=-race`) in parallel once build finishes (each declares `needs = ["build"]`, which a subset run such as `gate run xcheck` pulls in). Concurrent gates that each compile the cgo grammars cost about 115 CPU-s apiece; `needs` keeps that to one compile. Gitleaks, actionlint, shellcheck and the install-script check overlap the build. A SQL-tag lane (`rgit_sql`) over the packages holding tagged files runs beside test; CI runs it in the full job. CI's full test run and `make xcheck` are `e2e = true` gates (`gate --e2e`): they need every language server and add about 25 s.

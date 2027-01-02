@@ -202,6 +202,10 @@ rgit doctor --deep | grep -Eq 'not on PATH|degraded' && echo "degraded" || echo 
 
 A clean repo prints nothing and exits 0.
 
+## Self-hosting
+
+`rgit` commits its own changes, so a fix under `internal/synth` or `internal/resolve` is inert until `make install` replaces the binary: a fixed defect that still reproduces means comparing `rgit --version` with HEAD. Keep one install at the default prefix; a second copy earlier on `PATH` shadows it.
+
 ## Uninstall
 
 ```bash
