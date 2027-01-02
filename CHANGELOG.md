@@ -7,6 +7,8 @@ Notable changes to `rgit`. The format follows
 ## [Unreleased]
 
 ### Added
+- `rgit restore-lockfiles` restores lockfiles that changed while no manifest did.
+- `rgit setup-worktree` links `node_modules` and copies `.env` files into a linked worktree, overwriting nothing.
 - `rgit doctor` reports a `git hooks` row when a repository's `lefthook.yml` declares hooks git will not run, with the command that installs them.
 - `rgit commit` (with `--stage-only`) and `rgit land` refuse files that add a complete set of merge conflict markers; `--allow-conflict-markers` passes text that is meant to be there.
 

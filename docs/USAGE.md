@@ -570,6 +570,23 @@ bare repository is refused (exit 129), since there is no checkout to fast-forwar
 | Local ff-merge refused: the dirty checkout edits files BR changes | the overlapping paths | 13 |
 | Default branch moved during the gate | the new commits; rerun | 15 |
 
+## Restore lockfiles
+
+`rgit restore-lockfiles` restores each tracked lockfile (`go.sum`, `go.work.sum`, `bun.lock`,
+`bun.lockb`, `yarn.lock`, `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`,
+`Cargo.lock`, `uv.lock`, `poetry.lock`) that has an unstaged change, as resolver churn from an
+unrelated command leaves. It keeps one whose manifest is modified, staged or untracked at or
+below its directory, and leaves alone a lockfile that is staged, deleted, unmerged or untracked.
+Do not run it when the lockfile change is the work, such as an update within existing ranges.
+
+## Set up a worktree
+
+After `git worktree add`, `rgit -C <worktree> setup-worktree` symlinks each ignored
+`node_modules` of the main checkout and copies its ignored `.env`, `.env.local` and
+`.env.*.local` files. Whatever is already there stays. A `node_modules` is skipped when its
+`package.json` has `link:` dependencies, or when git would not ignore the symlink (the pattern
+`node_modules/` matches only a directory). It refuses the main checkout.
+
 ## Release
 
 ```console
