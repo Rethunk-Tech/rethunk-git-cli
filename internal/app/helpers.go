@@ -25,6 +25,7 @@ Flags:
 Full reference: docs/USAGE.md
 `
 
+//nolint:gosec // help text naming .env files, not a credential
 const setupWorktreeHelp = `usage: rgit setup-worktree
 
 Run in a linked worktree (or with -C): symlink the main checkout's ignored node_modules
@@ -49,6 +50,17 @@ var lockManifests = map[string][]string{
 	"Cargo.lock":          {"Cargo.toml"},
 	"uv.lock":             {"pyproject.toml"},
 	"poetry.lock":         {"pyproject.toml"},
+}
+
+// runHelper dispatches the helper commands, neither of which takes --json.
+func runHelper(ctx context.Context, asJSON bool, dir string, args []string, stdout, stderr io.Writer) exitcode.Code {
+	if code := refuseUnsupportedJSON(asJSON || hasJSONFlag(args[1:]), args[0], stderr); code != exitcode.Success {
+		return code
+	}
+	if args[0] == "setup-worktree" {
+		return runSetupWorktree(ctx, dir, args[1:], stdout, stderr)
+	}
+	return runRestoreLockfiles(ctx, dir, args[1:], stdout, stderr)
 }
 
 // helperRepo handles the shared --help and no-argument surface, then opens the repository.
@@ -87,7 +99,7 @@ func runRestoreLockfiles(ctx context.Context, dir string, args []string, stdout,
 			continue
 		}
 		// A deleted or unmerged lockfile is not resolver churn.
-		if _, err := os.Lstat(filepath.Join(root, lock)); err != nil {
+		if _, err := os.Lstat(filepath.Join(root, lock)); err != nil { //nolint:gosec // a path git status listed
 			continue
 		}
 		if unmerged, err := repo.IsUnmerged(ctx, lock); err != nil || unmerged {
@@ -100,7 +112,7 @@ func runRestoreLockfiles(ctx context.Context, dir string, args []string, stdout,
 			fmt.Fprintf(stdout, "kept %s: %s changed\n", lock, dirty[i])
 			continue
 		}
-		if out, err := git.run(root, "restore", "--worktree", "--", ":(literal)"+lock); err != nil {
+		if out, err := git.run(root, "restore", "--worktree", "--", ":(literal)"+lock); err != nil { //nolint:contextcheck // git carries ctx
 			fmt.Fprintf(stderr, "rgit: restore %s: %s\n", lock, out)
 			return exitcode.GitFailure
 		}
@@ -156,7 +168,7 @@ func runSetupWorktree(ctx context.Context, dir string, args []string, stdout, st
 // would see the symlink (a "node_modules/" ignore pattern matches only directories).
 func linkNodeModules(main, wt, rel string, d landDeps, stdout io.Writer) {
 	dst := filepath.Join(wt, rel)
-	if _, err := os.Lstat(dst); !os.IsNotExist(err) {
+	if _, err := os.Lstat(dst); !os.IsNotExist(err) { //nolint:gosec // a path inside the worktree
 		return
 	}
 	manifest, _ := os.ReadFile(filepath.Join(main, filepath.Dir(rel), "package.json")) //nolint:gosec // inside the repository
@@ -169,7 +181,7 @@ func linkNodeModules(main, wt, rel string, d landDeps, stdout io.Writer) {
 		return
 	}
 	if _, err := d.git.run(wt, "check-ignore", "-q", "--", rel); err != nil {
-		_ = os.Remove(dst)
+		_ = os.Remove(dst) //nolint:gosec // the symlink made above
 		fmt.Fprintf(stdout, "skipped %s: git would not ignore the symlink; ignore it as node_modules, without a slash\n", rel)
 		return
 	}
@@ -186,7 +198,7 @@ func copyNew(src, dst string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil { //nolint:gosec // inside the worktree
 		return false, err
 	}
 	f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm()) //nolint:gosec // inside the worktree

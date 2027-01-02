@@ -170,16 +170,8 @@ func Run(ctx context.Context, version string, args []string, stdout, stderr io.W
 			return code
 		}
 		return runRelease(ctx, dir, args[1:], stdout, stderr)
-	case "restore-lockfiles":
-		if code := refuseUnsupportedJSON(asJSON || hasJSONFlag(args[1:]), "restore-lockfiles", stderr); code != exitcode.Success {
-			return code
-		}
-		return runRestoreLockfiles(ctx, dir, args[1:], stdout, stderr)
-	case "setup-worktree":
-		if code := refuseUnsupportedJSON(asJSON || hasJSONFlag(args[1:]), "setup-worktree", stderr); code != exitcode.Success {
-			return code
-		}
-		return runSetupWorktree(ctx, dir, args[1:], stdout, stderr)
+	case "restore-lockfiles", "setup-worktree":
+		return runHelper(ctx, asJSON, dir, args, stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "rgit: unknown command %q\n", args[0])
 		if hint := unknownCommandHint(args[0]); hint != "" {
